@@ -2,7 +2,7 @@
 
 A browser-based 3D workspace for procedural mannequin fitting and everyday apparel prototyping. The project focuses on lower-body garment construction, material appearance, cloth draping, and legwear simulation.
 
-The fitting proxy is a deliberately simplified, neutral mannequin. It is not a character portrait or an anatomical reference, and it omits intimate anatomical detail. The interface and defaults are intended for technical garment and material studies.
+The mannequin provides a consistent fitting surface for garment construction, material development, and cloth simulation.
 
 ## Features
 
