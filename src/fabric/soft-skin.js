@@ -3,9 +3,18 @@ import {createBodyDynamics} from './body-dynamics.js';
 import {createBodyZones} from './body-zones.js';
 
 // Hand outline in the tangent plane, [across, up] in scene units (about 4.5 per metre).
-const HAND = [-0.12, 0, 0.12].flatMap(x => [[x, -0.1], [x, 0.03]])
-  .concat([-0.135, -0.045, 0.045, 0.135].flatMap(x => [[x, 0.14], [x, 0.22], [x, 0.3]]))
-  .concat([[-0.2, -0.04], [-0.26, 0.04]]);
+const HAND = (() => {
+  // Densely sampled, so the contact is one continuous shape and not a row of dots.
+  const points = [];
+  const line = (x0, y0, x1, y1) => {
+    const steps = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 0.035);
+    for (let k = 0; k <= steps; k++) points.push([x0 + (x1 - x0) * k / steps, y0 + (y1 - y0) * k / steps]);
+  };
+  for (let x = -0.135; x <= 0.136; x += 0.045) line(x, -0.1, x, 0.07);
+  for (const x of [-0.135, -0.045, 0.045, 0.135]) line(x, 0.07, x * 1.1, 0.3);
+  line(-0.135, -0.07, -0.26, 0.05);
+  return points;
+})();
 
 /**
  * Soft-body layer for the parametric skin.
@@ -27,6 +36,7 @@ const HAND = [-0.12, 0, 0.12].flatMap(x => [[x, -0.1], [x, 0.03]])
  */
 
 const FIXED_STEP = 1 / 60;
+const CONTACT_BLUR = 12;
 // Share of the velocity difference to the neighbours removed each step. Flesh
 // moves as a mass; this damps the fine ripples that make a surface look rubbery.
 const VISCOSITY = 0.3;
@@ -573,6 +583,21 @@ export function createSoftSkin({
       rim.push(rimProfile(x) * window * facing);
       weight.push(window * facing);
     });
+    // Soft tissue spreads pressure: blur the contact so no ridge or dimple is left.
+    const slotAt = new Map(indices.map((index, k) => [index, k]));
+    for (const field of press.hand ? [dent, rim, weight] : []) {
+      for (let pass = 0; pass < CONTACT_BLUR; pass++) {
+        const source = field.slice();
+        indices.forEach((index, k) => {
+          let sum = source[k], n = 1;
+          for (let p = neighbourStart[index]; p < neighbourStart[index + 1]; p++) {
+            const other = slotAt.get(neighbour[p]);
+            if (other !== undefined) { sum += source[other]; n++; }
+          }
+          field[k] = sum / n;
+        });
+      }
+    }
     press.vertices = Int32Array.from(indices);
     press.dent = Float32Array.from(dent);
     press.rim = Float32Array.from(rim);
