@@ -115,6 +115,7 @@ try {
       drapeConstraints: app.fabric.getDrape().constraintCount,
       legwearCount: legwear.length,
       legwearVertices: legwear.map(mesh => mesh.geometry.attributes.position.count),
+      softSkin: app.softSkin ? {...app.softSkin.metrics} : null,
       renderer: app.renderer.getContext().getParameter(app.renderer.getContext().VERSION)
     };
   });
@@ -135,6 +136,10 @@ try {
   assert.equal(metrics.legwearCount, 2, 'Both independent legwear panels should be present');
   assert.deepEqual(metrics.legwearVertices, [129 * 185, 129 * 185]);
   assert.ok(metrics.drapeConstraints > 10000);
+  assert.ok(metrics.softSkin, 'The fitting surface should carry a soft-body skin');
+  assert.equal(metrics.softSkin.firmness, 55, 'Skin firmness should start at its default');
+  assert.ok(metrics.softSkin.vertexCount >= metrics.bodyVertices, 'Soft skin should cover every body vertex');
+  assert.ok(metrics.softSkin.linkCount > metrics.softSkin.vertexCount, 'Soft skin should couple neighbouring vertices');
 
   assert.ok(await page.locator('#materialPanel').isHidden(), 'Material panel should start closed');
   await page.locator('#materials').click();
@@ -142,7 +147,7 @@ try {
 
   await page.selectOption('#skirtCut', 'aLine');
   await page.selectOption('#skirtMaterial', 'satin');
-  for (const [id, value] of [['wind', '82'], ['denier', '38'], ['elasticity', '78']]) {
+  for (const [id, value] of [['wind', '82'], ['denier', '38'], ['elasticity', '78'], ['skinFirmness', '20']]) {
     await page.locator('#' + id).evaluate((input, nextValue) => {
       input.value = nextValue;
       input.dispatchEvent(new Event('input', {bubbles: true}));
@@ -155,6 +160,56 @@ try {
   assert.equal(await page.locator('#skirtCut').inputValue(), 'aLine');
   assert.equal(await page.locator('#skirtMaterial').inputValue(), 'satin');
   assert.ok(await page.locator('#fabricStatus').textContent());
+  assert.equal(await page.locator('#skinFirmnessValue').textContent(), '20', 'Skin firmness readout should follow the slider');
+  assert.equal(await page.evaluate(() => window.__FABRIC_APP__.softSkin.metrics.firmness), 20,
+    'Skin firmness slider should reach the soft skin');
+
+  // Soft-body skin: a real pointer press and drag on the bare torso, then recovery.
+  await page.locator('#skirtToggle').click();
+  const skinProbe = await page.evaluate(() => {
+    const app = window.__FABRIC_APP__;
+    const mesh = app.body.bodyMesh;
+    const position = mesh.geometry.getAttribute('position');
+    let front = 0;
+    for (let i = 1; i < position.count; i++) if (position.getY(i) > position.getY(front)) front = i;
+    const rect = app.renderer.domElement.getBoundingClientRect();
+    const projected = new app.camera.position.constructor().fromBufferAttribute(position, front)
+      .applyMatrix4(mesh.matrixWorld).project(app.camera);
+    return {
+      index: front,
+      x: rect.left + (projected.x + 1) / 2 * rect.width,
+      y: rect.top + (1 - projected.y) / 2 * rect.height
+    };
+  });
+  await page.mouse.move(skinProbe.x, skinProbe.y);
+  await page.mouse.down();
+  await page.waitForTimeout(500);
+  // Depth is read before the drag: the drag moves the dent away from this vertex.
+  const skinDepth = await page.evaluate(index => window.__FABRIC_APP__.softSkin.depthAt(window.__FABRIC_APP__.body.bodyMesh, index),
+    skinProbe.index);
+  await page.mouse.move(skinProbe.x + 30, skinProbe.y, {steps: 4});
+  await page.waitForTimeout(400);
+  const skinPressed = await page.evaluate(() => ({...window.__FABRIC_APP__.softSkin.metrics}));
+  const skinStatus = await page.locator('#fabricStatus').textContent();
+  await page.mouse.up();
+  // Software WebGL runs below real time and the solver only advances per frame.
+  await page.waitForFunction(() => window.__FABRIC_APP__.softSkin.metrics.awakeVertexCount === 0, null, {timeout: 30000});
+  const skinReleased = await page.evaluate(index => window.__FABRIC_APP__.softSkin.depthAt(window.__FABRIC_APP__.body.bodyMesh, index),
+    skinProbe.index);
+  assert.equal(skinPressed.pressCount, 1, 'Pressing the bare skin should start one skin press');
+  assert.match(skinStatus, /Skin pressed/, 'Pressing the skin should explain the interaction');
+  assert.ok(skinPressed.maxDisplacement > 0.001, 'A skin press should dent the fitting surface');
+  assert.ok(skinPressed.maxDisplacement < 0.08, 'A skin dent should stay within the tissue limits');
+  assert.ok(skinDepth > 0.001, 'The pressed torso vertex should be pushed inward');
+  assert.ok(skinPressed.awakeVertexCount > 10, 'A skin press should wake the tissue around it');
+  assert.ok(Math.abs(skinReleased) < 1e-4, 'Released skin should return to the fitting shape and go back to sleep');
+  for (const [id, value] of [['skinFirmness', '55']]) {
+    await page.locator('#' + id).evaluate((input, nextValue) => {
+      input.value = nextValue;
+      input.dispatchEvent(new Event('input', {bubbles: true}));
+    }, value);
+  }
+  await page.locator('#skirtToggle').click();
 
   const viewShots = await page.evaluate(() => {
     const app = window.__FABRIC_APP__;
@@ -206,7 +261,8 @@ try {
     page: '/',
     timestamp: new Date().toISOString(),
     metrics,
-    interactions: ['cut', 'material', 'wind', 'denier', 'elasticity', 'repair', 'reset'],
+    interactions: ['cut', 'material', 'wind', 'denier', 'elasticity', 'skinFirmness', 'skinPress', 'repair', 'reset'],
+    softSkin: {pressed: skinPressed, releasedDepth: skinReleased, pressedDepth: skinDepth},
     bodyViews: Object.keys(viewShots),
     bodyValidation: {
       finitePositions: metrics.nonFinitePositions === 0,

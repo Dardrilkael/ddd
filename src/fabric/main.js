@@ -84,6 +84,23 @@ const cameraDirection = new THREE.Vector3();
 const dragWorld = new THREE.Vector3();
 const skirtTarget = () => skirtVisible ? fabric.skirtMeshes() : [];
 const legwearTarget = () => legwearVisible ? fabric.hosieryMeshes() : [];
+// Bare skin is picked only when no garment sits in front of it.
+const skinMeshes = () => fabric.softSkin ? body.meshes : [];
+const skinNormalMatrix = new THREE.Matrix3();
+const skinToBody = new THREE.Matrix4();
+let skinPointer = null;
+
+function skinLocalNormal(hit) {
+  const geometry = hit.object.geometry;
+  const normalAttribute = geometry.getAttribute('normal');
+  const face = hit.face;
+  skinToBody.copy(bodyGroup.matrixWorld).invert().multiply(hit.object.matrixWorld);
+  skinNormalMatrix.getNormalMatrix(skinToBody);
+  if (face && face.normal.lengthSq() > 1e-12) return face.normal.clone().applyMatrix3(skinNormalMatrix).normalize();
+  // A degenerate triangle still has a usable stitched vertex normal.
+  return new THREE.Vector3().fromBufferAttribute(normalAttribute, face ? face.a : 0)
+    .applyMatrix3(skinNormalMatrix).normalize();
+}
 
 let statusTimeout = 0;
 function setStatus(message) {
@@ -102,7 +119,7 @@ function updatePointer(event) {
 function beginPointer(event) {
   if (event.button !== 0 || activeDrag) return;
   updatePointer(event);
-  const hits = raycaster.intersectObjects([...skirtTarget(), ...legwearTarget()], false);
+  const hits = raycaster.intersectObjects([...skirtTarget(), ...legwearTarget(), ...skinMeshes()], false);
   if (!hits.length) return;
   const hit = hits[0];
   camera.getWorldDirection(cameraDirection);
@@ -126,11 +143,28 @@ function beginPointer(event) {
       controls.enabled = false;
       setStatus('Hosiery pinned · pull gently to stretch the knit');
       event.preventDefault();
+      return;
+    }
+  }
+  const softSkin = fabric.softSkin;
+  if (softSkin && body.meshes.includes(hit.object)) {
+    const local = bodyGroup.worldToLocal(hit.point.clone());
+    const press = softSkin.beginPress(local, skinLocalNormal(hit));
+    if (press >= 0) {
+      activeDrag = {kind: 'skin', press};
+      controls.enabled = false;
+      setStatus('Skin pressed · drag to knead the soft tissue');
+      event.preventDefault();
     }
   }
 }
 function movePointer(event) {
   if (!activeDrag) return;
+  if (activeDrag.kind === 'skin') {
+    // Resolved once per frame in the animation loop, below.
+    skinPointer = event;
+    return;
+  }
   updatePointer(event);
   if (!raycaster.ray.intersectPlane(dragPlane, dragWorld)) return;
   if (activeDrag.kind === 'drape') {
@@ -142,10 +176,14 @@ function movePointer(event) {
 function releasePointer() {
   if (!activeDrag) return;
   if (activeDrag.kind === 'drape') activeDrag.drape.release();
-  else activeDrag.leg.release();
+  else if (activeDrag.kind === 'skin') {
+    fabric.softSkin.endPress(activeDrag.press);
+    setStatus('Skin released · the tissue is recovering');
+  } else activeDrag.leg.release();
   activeDrag = null;
+  skinPointer = null;
   controls.enabled = true;
-  setStatus('Fabric released · the material is settling');
+  if (!statusTimeout) setStatus('Fabric released · the material is settling');
 }
 
 renderer.domElement.addEventListener('pointerdown', beginPointer);
@@ -182,6 +220,7 @@ $('wind').addEventListener('input', event => {
 });
 $('denier').addEventListener('input', event => fabric.hosiery.setDenier(Number(event.target.value)));
 $('elasticity').addEventListener('input', event => fabric.hosiery.setElasticity(Number(event.target.value)));
+$('skinFirmness').addEventListener('input', event => fabric.setSkinFirmness(Number(event.target.value)));
 $('repair').addEventListener('click', () => {
   fabric.repair();
   setStatus('Legwear repaired');
@@ -222,6 +261,7 @@ window.__FABRIC_APP__ = {
   scene, camera, renderer, controls, bodyGroup, body, bodySource, bodyMesh: body.bodyMesh, rig, fabric,
   get skirtMesh() { return fabric.skirt.mesh; },
   get hosieryMeshes() { return fabric.hosieryMeshes(); },
+  get softSkin() { return fabric.softSkin; },
   exportScene: () => scene.toJSON()
 };
 
@@ -231,6 +271,14 @@ renderer.setAnimationLoop(time => {
   previousTime = time;
   controls.update();
   bodyGroup.updateMatrixWorld(true);
+  if (activeDrag?.kind === 'skin' && skinPointer) {
+    // The press follows the surface under the cursor once per frame, however
+    // many pointer events arrived; sliding off the body leaves it where it was.
+    updatePointer(skinPointer);
+    skinPointer = null;
+    const hit = raycaster.intersectObjects(skinMeshes(), false)[0];
+    if (hit) fabric.softSkin.movePress(activeDrag.press, bodyGroup.worldToLocal(hit.point.clone()), skinLocalNormal(hit));
+  }
   fabric.step(dt);
   renderer.render(scene, camera);
 });

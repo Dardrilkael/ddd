@@ -140,6 +140,7 @@ export function createHosieryLeg({
   let tearCount = 0;
   let currentElasticity = elasticity;
   let currentDenier = denier;
+  let loadLive = false;
 
   const skinOutput = skinGeometry.attributes.position.array;
   const clothOutput = clothGeometry.attributes.position.array;
@@ -264,6 +265,7 @@ export function createHosieryLeg({
     activeDrag.current.copy(localPoint);
     const delta = localPoint.clone().sub(activeDrag.origin);
     activeDrag.maximumDistance = Math.max(activeDrag.maximumDistance, delta.length());
+    loadLive = true;
     const radiusU = 0.043;
     const radiusV = 0.060;
     for (let index = 0; index < vertexCount; index++) {
@@ -305,9 +307,26 @@ export function createHosieryLeg({
       if (energy < 0.0005) {
         dragOffset.fill(0);
         dragVelocity.fill(0);
+        loadLive = false;
       }
     }
     updateRig();
+  }
+
+  /**
+   * How far the dragged panel pushes into its supporting skin along each rest
+   * normal. Returns null while the panel hangs free of the skin.
+   */
+  function skinLoad(target = new Float32Array(vertexCount)) {
+    if (!loadLive) return null;
+    const normal = skinGeometry.getAttribute('normal');
+    for (let index = 0; index < vertexCount; index++) {
+      const offset = index * 3;
+      target[index] = Math.max(0, -(dragOffset[offset] * normal.getX(index)
+        + dragOffset[offset + 1] * normal.getY(index)
+        + dragOffset[offset + 2] * normal.getZ(index)));
+    }
+    return target;
   }
 
   function setElasticity(value) {
@@ -326,6 +345,7 @@ export function createHosieryLeg({
     dragOffset.fill(0);
     dragVelocity.fill(0);
     targetOffset.fill(0);
+    loadLive = false;
     repair();
     updateRig();
   }
@@ -356,6 +376,7 @@ export function createHosieryLeg({
     release,
     step,
     updateRig,
+    skinLoad,
     tearAt,
     undo,
     repair,

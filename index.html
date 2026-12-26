@@ -74,6 +74,10 @@
         <span>Elasticity <output id="elasticityValue">65</output></span>
         <input id="elasticity" type="range" min="0" max="100" value="65">
       </label>
+      <label class="range-field">
+        <span>Skin firmness <output id="skinFirmnessValue">55</output></span>
+        <input id="skinFirmness" type="range" min="0" max="100" value="55">
+      </label>
     </section>
 
     <section class="group">
@@ -91,7 +95,7 @@
       <label class="debug-toggle"><input id="showMarkers" type="checkbox"> Show rig markers</label>
     </section>
 
-    <p class="interaction-note">Use the scene for ordinary apparel prototyping. Drag cloth panels to pin and move the fabric; orbit the background to inspect the fit from different angles.</p>
+    <p class="interaction-note">Use the scene for ordinary apparel prototyping. Drag cloth panels to pin and move the fabric; press and drag the bare skin to feel the soft tissue give under a fingertip; orbit the background to inspect the fit from different angles.</p>
   </aside>
 
   <footer class="dock">
@@ -107,12 +111,12 @@
     </div>
   </footer>
 
-  <div id="scene-hint">Drag fabric to interact · drag the background to orbit · scroll to zoom</div>
+  <div id="scene-hint">Drag fabric or press the skin to interact · drag the background to orbit · scroll to zoom</div>
   <div id="fabricStatus" class="stage-toast" role="status" aria-live="polite">Drag the skirt hem or legwear to interact.</div>
 
   <script type="module" src="./src/fabric/main.js"></script>
   <script>
-    for (const id of ['wind','denier','elasticity']) {
+    for (const id of ['wind','denier','elasticity','skinFirmness']) {
       const input = document.getElementById(id);
       const output = document.getElementById(id + 'Value');
       const update = () => output.textContent = id === 'wind' ? input.value + '%' : input.value;

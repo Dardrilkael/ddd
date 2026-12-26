@@ -1,9 +1,17 @@
 import * as THREE from 'three';
-import {createSkirtSurface} from './geometry.js';
+import {createSkirtSurface, HOSIERY_SKIN_GAP} from './geometry.js';
 import {createDrape} from './drape.js';
 import {createHosieryPair} from './hosiery.js';
 import {createBodyOutline} from './body-fit.js';
+import {createSoftSkin} from './soft-skin.js';
 import {FOLD_PROFILE_ANCHORS, FOLD_PROFILE_SUBDIVISIONS} from './fold-profile.js';
+
+// How strongly cloth pressed into the body loads the soft skin, and the
+// largest share of the skin's depth a garment may press in.
+const GARMENT_PRESSURE = 4;
+const GARMENT_DEPTH_LIMIT = 0.4;
+const GARMENT_CONTACT_RADIUS = 0.05;
+const SKIN_FIRMNESS = 55;
 
 export const SKIRT_MATERIALS = {
   cottonJacquard: {m: 1.08, restore: 0.89, wind: 0.96, rate: 0.95, freq: 4300, sample: 'cotton', bend: 1.08},
@@ -147,6 +155,44 @@ export function createFabricStudio({
     elasticity: 65
   });
 
+  // The fitting surface yields like soft tissue under fingertips and garments.
+  const softSkin = body?.meshes?.length
+    ? createSoftSkin({THREE: Three, meshes: body.meshes, rig, firmness: SKIN_FIRMNESS})
+    : null;
+  const skirtToBody = new Three.Matrix4();
+  const contactPoint = new Three.Vector3();
+  const contactNormal = new Three.Vector3();
+
+  /** Feed this frame's legwear and skirt pressure into the soft skin. */
+  function applyGarmentLoads() {
+    softSkin.clearLoads();
+    // Fitted legwear shares the vertex order of its leg skin.
+    if (fittedBody) {
+      hosiery.legs.forEach((leg, index) => {
+        const load = leg.skinLoad();
+        if (load && leg.cloth.visible) {
+          softSkin.addVertexLoad(fittedBody.legMeshes[index], load, {gap: HOSIERY_SKIN_GAP});
+        }
+      });
+    }
+    const drape = activeSkirt.drape;
+    const contacts = drape.contacts;
+    if (!contacts.count || !activeSkirt.group.visible) return;
+    skirtToBody.copy(bodyGroup.matrixWorld).invert().multiply(pelvis.matrixWorld);
+    const particles = drape.positions;
+    for (let k = 0; k < contacts.count; k++) {
+      const offset = contacts.indices[k] * 3;
+      const radial = Math.hypot(particles[offset], particles[offset + 1]);
+      if (radial < 1e-7) continue;
+      contactPoint.set(particles[offset], particles[offset + 1], particles[offset + 2]).applyMatrix4(skirtToBody);
+      // The solver pushes cloth out radially, so it presses in radially.
+      contactNormal.set(particles[offset] / radial, particles[offset + 1] / radial, 0).transformDirection(skirtToBody);
+      softSkin.addLoad(contactPoint,
+        Math.min(contacts.depths[k] * GARMENT_PRESSURE, softSkin.maxDepth * GARMENT_DEPTH_LIMIT),
+        GARMENT_CONTACT_RADIUS, contactNormal);
+    }
+  }
+
   function makeSkirt(cutName) {
     const settings = SKIRT_CUTS[cutName] ?? SKIRT_CUTS.pleated;
     const surface = createSkirtSurface({...settings, outline});
@@ -244,6 +290,10 @@ export function createFabricStudio({
     bodyGroup.updateMatrixWorld(true);
     activeSkirt.drape.step(dt, currentWind);
     hosiery.step(dt);
+    if (softSkin) {
+      applyGarmentLoads();
+      softSkin.step(dt);
+    }
   }
 
   function repair() {
@@ -257,6 +307,11 @@ export function createFabricStudio({
   function reset() {
     for (const record of skirtVariants.values()) record.drape.reset();
     hosiery.reset();
+    softSkin?.reset();
+  }
+
+  function setSkinFirmness(value) {
+    return softSkin?.setFirmness(value);
   }
 
   function dispose() {
@@ -272,6 +327,7 @@ export function createFabricStudio({
     drapes.clear();
     skirtVariants.clear();
     hosiery.dispose();
+    softSkin?.dispose();
   }
 
   function skirtMeshes() {
@@ -293,7 +349,9 @@ export function createFabricStudio({
     setSkirtMaterial,
     setLegwearVisible,
     setSkirtVisible,
+    setSkinFirmness,
     getDrape: () => activeSkirt.drape,
+    get softSkin() { return softSkin; },
     get skirt() { return activeSkirt; },
     get hosiery() { return hosiery; },
     get drapes() { return drapes; },
