@@ -165,7 +165,8 @@ function beginPointer(event) {
   const softSkin = fabric.softSkin;
   if (softSkin && softSkin.meshes.includes(hit.object)) {
     const local = bodyGroup.worldToLocal(hit.point.clone());
-    const press = softSkin.beginPress(local, skinLocalNormal(hit));
+    const press = softSkin.beginPress(local, skinLocalNormal(hit),
+      {hand: document.getElementById('touchTool').value === 'hand'});
     if (press >= 0) {
       activeDrag = {kind: 'skin', press};
       controls.enabled = false;

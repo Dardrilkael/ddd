@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 import {createBodyDynamics} from './body-dynamics.js';
+import {createBodyZones} from './body-zones.js';
+
+// Hand outline in the tangent plane, [across, up] in scene units (about 4.5 per metre).
+const HAND = [-0.12, 0, 0.12].flatMap(x => [[x, -0.1], [x, 0.03]])
+  .concat([-0.135, -0.045, 0.045, 0.135].flatMap(x => [[x, 0.14], [x, 0.22], [x, 0.3]]))
+  .concat([[-0.2, -0.04], [-0.26, 0.04]]);
 
 /**
  * Soft-body layer for the parametric skin.
@@ -456,6 +462,46 @@ export function createSoftSkin({
   const offset = [0, 0, 0];
   let dynamicsShown = false;
 
+  /** Visit vertices by distance walked along the surface from the seed vertices. */
+  function geodesic(seeds, limit, visit) {
+    const best = new Map(), heap = [];
+    const push = (d, i) => {
+      if (d >= limit || d >= (best.get(i) ?? Infinity)) return;
+      best.set(i, d);
+      let c = heap.push([d, i]) - 1;
+      for (let up; c && heap[up = (c - 1) >> 1][0] > d; c = up) [heap[c], heap[up]] = [heap[up], heap[c]];
+    };
+    for (const seed of seeds) push(0, seed);
+    while (heap.length) {
+      const [d, i] = heap[0], last = heap.pop();
+      if (heap.length) {
+        heap[0] = last;
+        for (let c = 0, n; (n = 2 * c + 1) < heap.length; c = n) {
+          if (n + 1 < heap.length && heap[n + 1][0] < heap[n][0]) n++;
+          if (heap[c][0] <= heap[n][0]) break;
+          [heap[c], heap[n]] = [heap[n], heap[c]];
+        }
+      }
+      if (d > best.get(i)) continue;
+      visit(i, d);
+      for (let p = neighbourStart[i]; p < neighbourStart[i + 1]; p++) {
+        const j = neighbour[p];
+        push(d + Math.hypot(rest[j * 3] - rest[i * 3], rest[j * 3 + 1] - rest[i * 3 + 1],
+          rest[j * 3 + 2] - rest[i * 3 + 2]), j);
+      }
+    }
+  }
+  const zones = createBodyZones({rest, restNormal, displacement, count: vertexCount, geodesic});
+
+  function handSeeds(press) {
+    const normal = press.direction.clone().negate();
+    const up = new Three.Vector3(0, 0, 1).addScaledVector(normal, -normal.z).normalize();
+    const across = new Three.Vector3().crossVectors(up, normal);
+    return HAND.map(([x, y]) => snapToRest(
+      press.center.clone().addScaledVector(across, x).addScaledVector(up, y), press.direction))
+      .filter(i => i >= 0);
+  }
+
   function writeDynamics() {
     for (let i = 0; i < vertexCount; i++) {
       const slot = slots[slotIndex[i]];
@@ -463,6 +509,7 @@ export function createSoftSkin({
       // Rewrite the fine layer first so the bulk offset never accumulates.
       writeVertex(i, awake[i] === 1);
       dynamics.offset(i, offset);
+      zones.offset(i, offset);
       for (let k = 0; k < 3; k++) slot.position.array[w + k] += offset[k];
     }
   }
@@ -512,7 +559,8 @@ export function createSoftSkin({
     const rim = [];
     const weight = [];
     const inward = press.direction;
-    collectRegion(grid, rest, press.center, press.radius * REGION_LIMIT, (index, distance) => {
+    const seeds = press.hand ? handSeeds(press) : [snapToRest(press.center.clone(), inward)].filter(i => i >= 0);
+    geodesic(seeds, press.radius * REGION_LIMIT, (index, distance) => {
       const x = distance / press.radius;
       if (x >= REGION_LIMIT) return;
       // Tissue on the far side of a limb faces away from the load and stays put.
@@ -766,9 +814,11 @@ export function createSoftSkin({
       retiredMark[index] = 0;
     }
     retired.length = 0;
-    if (dynamics.active || dynamicsShown) {
+    zones.measure();
+    const moving = dynamics.active || zones.active || presses.length > 0;
+    if (moving || dynamicsShown) {
       writeDynamics();
-      dynamicsShown = dynamics.active;
+      dynamicsShown = moving || awakeCount > 0;
     }
     slots.forEach((slot, s) => {
       if (!slotDirty[s]) return;
@@ -786,6 +836,7 @@ export function createSoftSkin({
       applyPresses(FIXED_STEP);
       integrate(FIXED_STEP);
       dynamics.step(FIXED_STEP);
+      zones.step(FIXED_STEP);
       accumulator -= FIXED_STEP;
       iterations++;
     }
@@ -793,10 +844,11 @@ export function createSoftSkin({
   }
 
   /** Start a fingertip-sized load. Returns a press id, or -1 when ignored. */
-  function beginPress(localPoint, localNormal, {strength = 1, radiusScale = 1} = {}) {
+  function beginPress(localPoint, localNormal, {strength = 1, radiusScale = 1, hand = false} = {}) {
     if (disposed || !localPoint || !localNormal) return -1;
     const press = {
       id: ++pressSerial,
+      hand,
       center: localPoint.clone(),
       direction: localNormal.clone().multiplyScalar(-1).normalize(),
       strength: clamp(Number(strength) || 1, 0.05, 1),
@@ -817,6 +869,7 @@ export function createSoftSkin({
     buildRegion(press);
     presses.push(press);
     dynamics.impulse(press.center, press.direction, 0.5 * press.strength);
+    if (press.tissueIndex >= 0) zones.impulse(press.tissueIndex, press.direction, 0.5 * press.strength);
     return press.id;
   }
 
@@ -919,6 +972,7 @@ export function createSoftSkin({
 
   function reset() {
     dynamics.reset();
+    zones.reset();
     dynamicsShown = false;
     displacement.fill(0);
     velocity.fill(0);
@@ -1001,7 +1055,9 @@ export function createSoftSkin({
     reset,
     setFirmness,
     setTissue,
-    bounce: () => dynamics.bounce(),
+    bounce: () => { dynamics.bounce(); zones.bounce(); },
+    zoneAt: (mesh, local) => zones.at(slotOf.get(mesh).base + local),
+    get zones() { return zones.sizes; },
     regionAt,
     depthAt,
     displacementAt,
