@@ -116,9 +116,9 @@ for (const mesh of body.legMeshes) {
 
 // The strip between the legs must meet both open leg edges along its full length.
 const bridgeMetrics = checkGeometry(body.bridgeMesh, 'Inner-thigh bridge');
-assert.equal(body.bridgeMesh.geometry.userData.anatomicalRefinement.transverseSegments, 256);
+assert.equal(body.bridgeMesh.geometry.userData.surfaceRefinement.transverseSegments, 256);
 assert.equal(bridgeMetrics.vertices, 13107);
-const bridgeRefinement = body.bridgeMesh.geometry.userData.anatomicalRefinement;
+const bridgeRefinement = body.bridgeMesh.geometry.userData.surfaceRefinement;
 assert.equal(bridgeMetrics.triangles + bridgeRefinement.removedDegenerateTriangles,
   (bridgeRefinement.transverseSegments) * (bridgeRefinement.longitudinalSections - 1) * 2,
   'Bridge triangle accounting differs from the generated grid');
@@ -345,115 +345,89 @@ for (let i = 0; i < bridgeNormal.count; i++) {
 assert.ok(maximumNormalLengthError < 1e-4,
   'Inner bridge contains non-unit normals: ' + maximumNormalLengthError);
 
-assert.equal(bridgeRefinement.profile, 'pelvic-surface-landmarks-v6');
-assert.equal(bridgeRefinement.landmarkProfile.outerFoldCenterU, 0.43);
-assert.equal(bridgeRefinement.landmarkProfile.innerFoldAmplitude, 0.0014);
-assert.equal(bridgeRefinement.landmarkProfile.midlineGrooveCenterHeight, 3.33);
-assert.equal(bridgeRefinement.landmarkProfile.posteriorMidlineSupportCenterHeight, 3.235);
-assert.ok(bridgeRefinement.amplitudeMeters.adductorPeak > 0);
-assert.ok(bridgeRefinement.amplitudeMeters.gracilisSweepPeak > 0);
-assert.ok(bridgeRefinement.amplitudeMeters.pubicConvergencePeak > 0);
-assert.ok(bridgeRefinement.centralAmplitudeMeters.pelvicBridgeSupport > 0);
-assert.ok(bridgeRefinement.centralAmplitudeMeters.posteriorTransitionBlend > 0);
-assert.ok(bridgeRefinement.centralAmplitudeMeters.centralMidlineTransition > 0);
-assert.equal(bridgeRefinement.centralAmplitudeMeters.featureGain, 1.5);
-assert.ok(bridgeRefinement.externalLandmarkAmplitudeMeters.outerPelvicFold > 0);
-assert.ok(bridgeRefinement.externalLandmarkAmplitudeMeters.innerPelvicFold > 0);
-assert.ok(bridgeRefinement.externalLandmarkAmplitudeMeters.upperMidlineFold > 0);
-assert.ok(bridgeRefinement.externalLandmarkAmplitudeMeters.centralSurfaceRecess > 0);
-assert.ok(bridgeRefinement.externalLandmarkAmplitudeMeters.posteriorRim > 0);
-assert.ok(bridgeRefinement.externalLandmarkAmplitudeMeters.posteriorRecess > 0);
-assert.equal(bridgeRefinement.externalLandmarkAmplitudeMeters.featureGain, 2.6);
-assert.match(bridgeRefinement.centralRegion, /without through-holes/);
-assert.ok(bridgeRefinement.maximumDisplacementMeters > 0,
-  'Anatomical contour did not change any bridge vertex');
-assert.ok(bridgeRefinement.maximumDisplacementMeters <= 0.020,
-  'Measured bridge contour exceeds its 20 mm displacement budget: '
-    + bridgeRefinement.maximumDisplacementMeters);
-assert.ok(bridgeRefinement.maximumCentralFeatureDisplacementMeters >= 0.005,
-  'Central pelvicBridge landmarks are too weak to be visibly distinguishable: '
-    + bridgeRefinement.maximumCentralFeatureDisplacementMeters);
-assert.ok(bridgeRefinement.maximumCentralFeatureDisplacementMeters <= 0.015,
-  'Central pelvicBridge landmarks exceed their 15 mm local displacement budget: '
-    + bridgeRefinement.maximumCentralFeatureDisplacementMeters);
-assert.ok(bridgeRefinement.maximumExternalLandmarkDisplacementMeters >= 0.005,
-  'External pelvicBridge landmarks are too weak to be distinguishable: '
-    + bridgeRefinement.maximumExternalLandmarkDisplacementMeters);
-assert.ok(bridgeRefinement.maximumExternalLandmarkDisplacementMeters <= 0.012,
-  'External pelvicBridge landmarks exceed their 12 mm local displacement budget: '
-    + bridgeRefinement.maximumExternalLandmarkDisplacementMeters);
+assert.equal(bridgeRefinement.profile, 'neutral-apparel-bridge-v1');
+assert.match(bridgeRefinement.contour, /continuous inner-thigh bridge/);
+assert.match(bridgeRefinement.centralRegion, /without localized contours/);
+assert.equal(bridgeRefinement.centralBlendAmplitudeMeters, 0.0014);
+assert.equal(bridgeRefinement.localizedFeatureAmplitudeMeters, 0);
+assert.ok(bridgeRefinement.maximumDisplacementMeters > 0);
+assert.ok(bridgeRefinement.maximumDisplacementMeters <= 0.010);
+assert.ok(bridgeRefinement.maximumCentralBlendDisplacementMeters > 0);
+assert.ok(bridgeRefinement.maximumCentralBlendDisplacementMeters <= 0.002);
+assert.equal(bridgeRefinement.maximumLocalizedFeatureDisplacementMeters, 0);
 
-const anatomicalOffset = body.bridgeMesh.geometry.getAttribute('anatomicalOffset');
-const centralFeatureOffset = body.bridgeMesh.geometry.getAttribute('centralFeatureOffset');
-const externalLandmarkOffset = body.bridgeMesh.geometry.getAttribute('externalLandmarkOffset');
-assert.ok(externalLandmarkOffset && externalLandmarkOffset.count === bridgePosition.count,
-  'External pelvicBridge landmark diagnostic is missing or has an incorrect vertex count');
-assert.ok([...externalLandmarkOffset.array].every(Number.isFinite),
-  'External pelvicBridge landmark diagnostic contains non-finite values');
-let measuredExternalLandmarkDisplacement = 0;
-for (const value of externalLandmarkOffset.array) {
-  measuredExternalLandmarkDisplacement = Math.max(measuredExternalLandmarkDisplacement, Math.abs(value));
+const surfaceOffset = body.bridgeMesh.geometry.getAttribute('surfaceOffset');
+const centralBlendOffset = body.bridgeMesh.geometry.getAttribute('centralBlendOffset');
+const localizedFeatureOffset = body.bridgeMesh.geometry.getAttribute('localizedFeatureOffset');
+assert.ok(localizedFeatureOffset && localizedFeatureOffset.count === bridgePosition.count,
+  'Localized bridge feature-channel diagnostic is missing or has an incorrect vertex count');
+assert.ok([...localizedFeatureOffset.array].every(Number.isFinite),
+  'Localized bridge feature-channel diagnostic contains non-finite values');
+let measuredLocalizedFeatureDisplacement = 0;
+for (const value of localizedFeatureOffset.array) {
+  measuredLocalizedFeatureDisplacement = Math.max(measuredLocalizedFeatureDisplacement, Math.abs(value));
 }
-assert.ok(Math.abs(measuredExternalLandmarkDisplacement
-  - bridgeRefinement.maximumExternalLandmarkDisplacementMeters) < 1e-6,
-'Reported external landmark displacement does not match its vertex attribute');
+assert.equal(measuredLocalizedFeatureDisplacement, 0);
+assert.ok(Math.abs(measuredLocalizedFeatureDisplacement
+  - bridgeRefinement.maximumLocalizedFeatureDisplacementMeters) < 1e-6,
+'Reported localized landmark displacement does not match its vertex attribute');
 
-assert.ok(centralFeatureOffset && centralFeatureOffset.count === bridgePosition.count,
-  'Central pelvicBridge feature diagnostic is missing or has an incorrect vertex count');
-assert.ok([...centralFeatureOffset.array].every(Number.isFinite),
-  'Central pelvicBridge feature diagnostic contains non-finite values');
-let measuredCentralFeatureDisplacement = 0;
-for (const value of centralFeatureOffset.array) {
-  measuredCentralFeatureDisplacement = Math.max(measuredCentralFeatureDisplacement, Math.abs(value));
+assert.ok(centralBlendOffset && centralBlendOffset.count === bridgePosition.count,
+  'Central bridge feature diagnostic is missing or has an incorrect vertex count');
+assert.ok([...centralBlendOffset.array].every(Number.isFinite),
+  'Central bridge feature diagnostic contains non-finite values');
+let measuredCentralBlendDisplacement = 0;
+for (const value of centralBlendOffset.array) {
+  measuredCentralBlendDisplacement = Math.max(measuredCentralBlendDisplacement, Math.abs(value));
 }
-assert.ok(Math.abs(measuredCentralFeatureDisplacement
-  - bridgeRefinement.maximumCentralFeatureDisplacementMeters) < 1e-6,
-'Reported central pelvicBridge displacement does not match its vertex attribute');
+assert.ok(Math.abs(measuredCentralBlendDisplacement
+  - bridgeRefinement.maximumCentralBlendDisplacementMeters) < 1e-6,
+'Reported central bridge displacement does not match its vertex attribute');
 
-assert.ok(anatomicalOffset && anatomicalOffset.count === bridgePosition.count,
-  'Bridge anatomical offset diagnostic is missing or has an incorrect vertex count');
-assert.ok([...anatomicalOffset.array].every(Number.isFinite),
-  'Bridge anatomical offset contains non-finite values');
+assert.ok(surfaceOffset && surfaceOffset.count === bridgePosition.count,
+  'Bridge surface offset diagnostic is missing or has an incorrect vertex count');
+assert.ok([...surfaceOffset.array].every(Number.isFinite),
+  'Bridge surface offset contains non-finite values');
 let maximumTransverseOffsetStep = 0;
 let maximumLongitudinalOffsetStep = 0;
 for (let row = 0; row < bridgeRows; row++) {
-  assert.ok(Math.abs(anatomicalOffset.getX(row * bridgeColumns)) < 1e-8
-    && Math.abs(anatomicalOffset.getX(row * bridgeColumns + bridgeColumns - 1)) < 1e-8,
-  'Anatomical contour moved a bridge/leg attachment edge at row ' + row);
-  assert.ok(Math.abs(centralFeatureOffset.getX(row * bridgeColumns)) < 1e-8
-    && Math.abs(centralFeatureOffset.getX(row * bridgeColumns + bridgeColumns - 1)) < 1e-8,
-  'Central pelvicBridge feature moved a bridge/leg attachment edge at row ' + row);
-  assert.ok(Math.abs(externalLandmarkOffset.getX(row * bridgeColumns)) < 1e-8
-    && Math.abs(externalLandmarkOffset.getX(row * bridgeColumns + bridgeColumns - 1)) < 1e-8,
-  'External pelvicBridge landmark moved a bridge/leg attachment edge at row ' + row);
+  assert.ok(Math.abs(surfaceOffset.getX(row * bridgeColumns)) < 1e-8
+    && Math.abs(surfaceOffset.getX(row * bridgeColumns + bridgeColumns - 1)) < 1e-8,
+  'Surface contour moved a bridge/leg attachment edge at row ' + row);
+  assert.ok(Math.abs(centralBlendOffset.getX(row * bridgeColumns)) < 1e-8
+    && Math.abs(centralBlendOffset.getX(row * bridgeColumns + bridgeColumns - 1)) < 1e-8,
+  'Central bridge feature moved a bridge/leg attachment edge at row ' + row);
+  assert.ok(Math.abs(localizedFeatureOffset.getX(row * bridgeColumns)) < 1e-8
+    && Math.abs(localizedFeatureOffset.getX(row * bridgeColumns + bridgeColumns - 1)) < 1e-8,
+  'Localized bridge feature channel moved a bridge/leg attachment edge at row ' + row);
   for (let column = 1; column < bridgeColumns; column++) {
     maximumTransverseOffsetStep = Math.max(maximumTransverseOffsetStep,
-      Math.abs(anatomicalOffset.getX(row * bridgeColumns + column)
-        - anatomicalOffset.getX(row * bridgeColumns + column - 1)));
+      Math.abs(surfaceOffset.getX(row * bridgeColumns + column)
+        - surfaceOffset.getX(row * bridgeColumns + column - 1)));
   }
 }
 const longitudinalStepDetail = {
   rowFrom: -1, rowTo: -1, heightFromMeters: null, heightToMeters: null,
   column: -1, u: null, totalMeters: 0,
-  baseAdductorMeters: 0, centralpelvicBridgeMeters: 0, externalLandmarkMeters: 0
+  baseAdductorMeters: 0, centralBlendMeters: 0, localizedFeatureMeters: 0
 };
 const maximumLongitudinalByComponent = {
-  totalMeters: 0, baseAdductorMeters: 0, centralpelvicBridgeMeters: 0, externalLandmarkMeters: 0
+  totalMeters: 0, baseAdductorMeters: 0, centralBlendMeters: 0, localizedFeatureMeters: 0
 };
 for (let row = 1; row < bridgeRows; row++) {
   for (let column = 0; column < bridgeColumns; column++) {
     const currentIndex = row * bridgeColumns + column;
     const previousIndex = (row - 1) * bridgeColumns + column;
-    const totalDelta = anatomicalOffset.getX(currentIndex) - anatomicalOffset.getX(previousIndex);
-    const centralDelta = centralFeatureOffset.getX(currentIndex) - centralFeatureOffset.getX(previousIndex);
-    const externalDelta = externalLandmarkOffset.getX(currentIndex) - externalLandmarkOffset.getX(previousIndex);
+    const totalDelta = surfaceOffset.getX(currentIndex) - surfaceOffset.getX(previousIndex);
+    const centralDelta = centralBlendOffset.getX(currentIndex) - centralBlendOffset.getX(previousIndex);
+    const localizedDelta = localizedFeatureOffset.getX(currentIndex) - localizedFeatureOffset.getX(previousIndex);
     const baseDelta = totalDelta - centralDelta;
-    const centralpelvicBridgeDelta = centralDelta - externalDelta;
+    const centralbridgeDelta = centralDelta - localizedDelta;
     const components = {
       totalMeters: Math.abs(totalDelta),
       baseAdductorMeters: Math.abs(baseDelta),
-      centralpelvicBridgeMeters: Math.abs(centralpelvicBridgeDelta),
-      externalLandmarkMeters: Math.abs(externalDelta)
+      centralBlendMeters: Math.abs(centralbridgeDelta),
+      localizedFeatureMeters: Math.abs(localizedDelta)
     };
     for (const [key, value] of Object.entries(components)) {
       maximumLongitudinalByComponent[key] = Math.max(maximumLongitudinalByComponent[key], value);
@@ -468,17 +442,17 @@ for (let row = 1; row < bridgeRows; row++) {
       longitudinalStepDetail.u = column / (bridgeColumns - 1);
       longitudinalStepDetail.totalMeters = components.totalMeters;
       longitudinalStepDetail.baseAdductorMeters = baseDelta;
-      longitudinalStepDetail.centralpelvicBridgeMeters = centralpelvicBridgeDelta;
-      longitudinalStepDetail.externalLandmarkMeters = externalDelta;
+      longitudinalStepDetail.centralBlendMeters = centralbridgeDelta;
+      longitudinalStepDetail.localizedFeatureMeters = localizedDelta;
     }
   }
 }
 console.log('Bridge longitudinal contour step diagnostic: '
   + JSON.stringify({maximum: longitudinalStepDetail, byComponent: maximumLongitudinalByComponent}));
 assert.ok(maximumTransverseOffsetStep < 0.001,
-  'Anatomical contour has an abrupt transverse step: ' + maximumTransverseOffsetStep);
+  'Surface contour has an abrupt transverse step: ' + maximumTransverseOffsetStep);
 assert.ok(maximumLongitudinalOffsetStep < 0.001,
-  'Anatomical contour has an abrupt longitudinal step: '
+  'Surface contour has an abrupt longitudinal step: '
     + maximumLongitudinalOffsetStep + ' m at row ' + longitudinalStepDetail.rowFrom
     + '->' + longitudinalStepDetail.rowTo + ', column ' + longitudinalStepDetail.column
     + ' (u=' + longitudinalStepDetail.u + ')');
@@ -524,8 +498,8 @@ console.log(JSON.stringify({
     minimumTriangleArea,
     maximumNormalLengthError,
     maximumAddedContourDisplacement: bridgeRefinement.maximumDisplacementMeters,
-    maximumCentralFeatureDisplacement: bridgeRefinement.maximumCentralFeatureDisplacementMeters,
-    maximumExternalLandmarkDisplacement: bridgeRefinement.maximumExternalLandmarkDisplacementMeters,
+    maximumCentralBlendDisplacement: bridgeRefinement.maximumCentralBlendDisplacementMeters,
+    maximumLocalizedFeatureDisplacement: bridgeRefinement.maximumLocalizedFeatureDisplacementMeters,
     maximumTransverseOffsetStep,
     maximumLongitudinalOffsetStep,
     longitudinalStepDetail,

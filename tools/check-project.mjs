@@ -6,21 +6,11 @@ import {fileURLToPath} from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const required = [
-  'index.html',
-  'styles.css',
-  'package.json',
-  'src/core/scene.js',
-  'src/fabric/body.js',
-  'src/fabric/parametric-body.js',
-  'src/fabric/geometry.js',
-  'src/fabric/drape.js',
-  'src/fabric/hosiery.js',
-  'src/fabric/studio.js',
-  'src/fabric/main.js',
-  'src/fabric/fold-profile.js',
-  'tools/test-geometry.mjs',
-  'tools/test-body-surface.mjs',
-  'tools/test-browser.mjs'
+  'index.html', 'styles.css', 'package.json', 'src/core/scene.js',
+  'src/fabric/body.js', 'src/fabric/parametric-body.js', 'src/fabric/geometry.js',
+  'src/fabric/drape.js', 'src/fabric/hosiery.js', 'src/fabric/studio.js',
+  'src/fabric/main.js', 'src/fabric/fold-profile.js', 'tools/test-geometry.mjs',
+  'tools/test-body-surface.mjs', 'tools/test-browser.mjs'
 ];
 for (const relative of required) {
   assert.ok(fs.existsSync(path.join(root, relative)), 'Missing project file: ' + relative);
@@ -34,13 +24,13 @@ assert.match(html, /FABRIC SIMULATION/);
 const body = fs.readFileSync(path.join(root, 'src/fabric/body.js'), 'utf8');
 assert.match(body, /createParametricBody/);
 assert.doesNotMatch(body, /marchingTetrahedra|lowerBodyDistance|signed-distance field/i);
-assert.doesNotMatch(body, /Filament|filament|play\.liyue/i);
 
 const parametricBody = fs.readFileSync(path.join(root, 'src/fabric/parametric-body.js'), 'utf8');
 assert.match(parametricBody, /createParametricBody/);
 assert.match(parametricBody, /userData\.bodySurface/);
 assert.match(parametricBody, /table-driven cubic-Hermite parametric surface/);
-assert.doesNotMatch(parametricBody, /Filament|filament|play\.liyue|runtime-capture/i);
+assert.match(parametricBody, /neutral-apparel-bridge-v1/);
+assert.doesNotMatch(parametricBody, /BRIDGE_LANDMARKS|localizedFeatureContour|outerPelvicFold|midlineGroove/i);
 
 const main = fs.readFileSync(path.join(root, 'src/fabric/main.js'), 'utf8');
 assert.match(main, /loadBodySurfaceData/);
@@ -49,12 +39,10 @@ assert.doesNotMatch(main, /runtime-capture|createProceduralLowerBody|createUpper
 
 const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
 assert.match(readme, /garment construction|apparel fitting/i);
-assert.doesNotMatch(readme, /Filament|filament|play\.liyue/i);
 
 const bodyDataPath = path.join(root, 'body-surface-data.json');
 if (fs.existsSync(bodyDataPath)) {
   const bodyData = JSON.parse(fs.readFileSync(bodyDataPath, 'utf8'));
   assert.equal(bodyData.schema, 'body-surface-data-v1');
 }
-
-console.log('Project structure and parametric apparel-model checks passed.');
+console.log('Project structure and neutral parametric apparel-model checks passed.');

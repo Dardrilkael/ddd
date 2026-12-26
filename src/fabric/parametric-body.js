@@ -1125,23 +1125,6 @@ function stitchBridgeBoundaryNormals(bridgeGeometry, legGeometries, transverseSe
 
 
 const BRIDGE_SEAM_CURVATURE_BLEND_COLUMNS = 40;
-const BRIDGE_LANDMARKS = Object.freeze({
-  outerFoldCenterU: 0.43,
-  outerFoldWidthU: 0.09,
-  outerFoldAmplitude: 0.0107,
-  innerFoldAmplitude: 0.0014,
-  hoodAmplitude: 0.0022,
-  centralAmplitude: 0.0012,
-  posteriorRimAmplitude: 0.0022,
-  posteriorRecessAmplitude: 0.0014,
-  monsAmplitude: 0.0032,
-  midlineGrooveCenterHeight: 3.33,
-  midlineGrooveHeightWidth: 0.11,
-  midlineGrooveWidthU: 0.026,
-  posteriorMidlineSupportCenterHeight: 3.235,
-  posteriorMidlineSupportHeightWidth: 0.07,
-  posteriorMidlineSupportAmplitude: 0.0008
-});
 
 function buildBridgeLegAdjacency(geometry) {
   const position = geometry.getAttribute('position');
@@ -1515,12 +1498,12 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   for (let row = startRow + 1; row <= mirrorRow; row++) sections.push(edge(-ANGULAR_LIMIT, row));
 
   let maximumAddedContourDisplacement = 0;
-  let maximumCentralFeatureDisplacement = 0;
-  let maximumExternalLandmarkDisplacement = 0;
+  let maximumCentralBlendDisplacement = 0;
+  let maximumLocalizedFeatureDisplacement = 0;
   const bridgeColumns = BRIDGE_TRANSVERSE_SEGMENTS + 1;
   const contourOffsets = new Float32Array(bridgeColumns * sections.length);
-  const centralFeatureOffsets = new Float32Array(bridgeColumns * sections.length);
-  const externalLandmarkOffsets = new Float32Array(bridgeColumns * sections.length);
+  const centralBlendOffsets = new Float32Array(bridgeColumns * sections.length);
+  const localizedFeatureOffsets = new Float32Array(bridgeColumns * sections.length);
   const geometry = buildGrid(BRIDGE_TRANSVERSE_SEGMENTS, sections.length - 1, (u, v, row, target) => {
     const s = sections[row];
     const arc = 4 * u * (1 - u);
@@ -1528,11 +1511,11 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
 
     // The adductor mass is broad rather than a pair of isolated muscle knots.
     // Its medial position and width change gradually as the bridge approaches
-    // the superior pubic attachment.
+    // the central body transition.
     const proximalConvergence = smooth(3.18, 3.5, s.height);
     const adductorCenter = lerp(0.235, 0.305, proximalConvergence);
     const adductorWidth = lerp(0.155, 0.19, proximalConvergence);
-    const pairedAdductorBodies = gaussian(u, adductorCenter, adductorWidth)
+    const pairedThighContours = gaussian(u, adductorCenter, adductorWidth)
       + gaussian(u, 1 - adductorCenter, adductorWidth);
     const adductorWindow = smooth(3.02, 3.14, s.height)
       * (1 - smooth(3.48, 3.62, s.height));
@@ -1545,97 +1528,37 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     const gracilisWindow = smooth(3.0, 3.16, s.height)
       * (1 - smooth(3.37, 3.55, s.height));
 
-    const pubicConvergence = gaussian(s.height, 3.49, 0.145) * gaussian(u, 0.5, 0.19);
-    const medianRaphe = gaussian(s.height, BRIDGE_LANDMARKS.posteriorMidlineSupportCenterHeight,
-      BRIDGE_LANDMARKS.posteriorMidlineSupportHeightWidth) * gaussian(u, 0.5, 0.095);
     const widthSupport = clamp(s.width / 0.18, 0.45, 1);
-    const anatomicalContour = s.inside * widthSupport * (
-      0.0053 * adductorWindow * pairedAdductorBodies
-      + 0.00135 * gracilisWindow * gracilisSweep
-      + BRIDGE_LANDMARKS.monsAmplitude * pubicConvergence
-      - BRIDGE_LANDMARKS.posteriorMidlineSupportAmplitude * medianRaphe
+    const surfaceContour = s.inside * widthSupport * (
+      0.0022 * adductorWindow * pairedThighContours
+      + 0.00055 * gracilisWindow * gracilisSweep
     );
 
-    // The bridge is the only existing skin surface spanning the central
-    // pelvicBridge region. Give its sampled surface recognizable external landmarks
-    // instead of another imperceptible, undifferentiated central bump.
-    const pelvicBridgeSupport = gaussian(s.height, 3.235, 0.105)
-      * gaussian(u, 0.5, 0.145);
-    const posteriorTransitionBlend = gaussian(s.height, 3.205, 0.115)
-      * gaussian(u, 0.5, 0.22);
-
-    // Paired outer pelvicFoldl folds are broad and low; inner folds are narrower
-    // and shallower. These are surface contours, not separate floating meshes.
-    // Neutral-pose external profile: paired outerFold meet at the midline as
-    // one soft fullness, rather than leaving two separated raised walls.
-    const outerPelvicFold = gaussian(s.height, 3.365, 0.135)
-      * (gaussian(u, BRIDGE_LANDMARKS.outerFoldCenterU, BRIDGE_LANDMARKS.outerFoldWidthU)
-        + gaussian(u, 1 - BRIDGE_LANDMARKS.outerFoldCenterU, BRIDGE_LANDMARKS.outerFoldWidthU));
-    const innerPelvicFold = gaussian(s.height, 3.345, 0.108)
-      * (gaussian(u, 0.414, 0.052) + gaussian(u, 0.586, 0.052));
-
-    // Superior midline hood and central recess provide a visible transition
-    // between the paired folds without cutting a through-hole in this strip.
-    const upperMidlineFold = gaussian(s.height, 3.418, 0.075)
-      * gaussian(u, 0.5, 0.077);
-    const centralSurfaceRecess = gaussian(s.height, 3.345, 0.100)
-      * gaussian(u, 0.5, 0.062);
-
-    // Posteriorly, model the pelvicBridge-body support and a restrained posterior
-    // sphincter transition as a soft annular rim with a shallow central dimple.
-    const posteriorContourRadius = Math.hypot((u - 0.5) / 0.11, (s.height - 3.165) / 0.091);
-    const posteriorRim = gaussian(posteriorContourRadius, 0.82, 0.19);
-    const posteriorRecess = gaussian(posteriorContourRadius, 0, 0.48);
-
-    // A single shallow, continuous midline midlineGroove replaces the old narrow,
-    // deep channel. It remains a surface contour (no cut-through topology).
-    const centralMidlineTransition = gaussian(s.height, BRIDGE_LANDMARKS.midlineGrooveCenterHeight,
-      BRIDGE_LANDMARKS.midlineGrooveHeightWidth) * gaussian(u, 0.5, BRIDGE_LANDMARKS.midlineGrooveWidthU);
-    const centralPelvicContour = s.inside * widthSupport * (
-      0.0068 * pelvicBridgeSupport
-      + 0.0018 * posteriorTransitionBlend
-      - 0.0028 * centralMidlineTransition
-    );
-    const externalLandmarkContour = s.inside * widthSupport * (
-      BRIDGE_LANDMARKS.outerFoldAmplitude * outerPelvicFold
-      + BRIDGE_LANDMARKS.innerFoldAmplitude * innerPelvicFold
-      + BRIDGE_LANDMARKS.hoodAmplitude * upperMidlineFold
-      - BRIDGE_LANDMARKS.centralAmplitude * centralSurfaceRecess
-      + BRIDGE_LANDMARKS.posteriorRimAmplitude * posteriorRim
-      - BRIDGE_LANDMARKS.posteriorRecessAmplitude * posteriorRecess
-    );
-
-    // Keep every feature inside the existing bridge perimeter. The edge
-    // envelope remains exactly zero at both provided leg attachment curves.
-    const centralFeatureGain = 1.5;
-    const externalLandmarkGain = 2.6;
-    const centralFeatureOffset = edgeEnvelope * (
-      centralPelvicContour * centralFeatureGain
-      + externalLandmarkContour * externalLandmarkGain
-    );
-    const externalLandmarkOffset = edgeEnvelope
-      * externalLandmarkContour * externalLandmarkGain;
-    const addedContourDisplacement = edgeEnvelope * anatomicalContour + centralFeatureOffset;
+    const pelvicBlend = gaussian(s.height, 3.34, 0.22)
+      * gaussian(u, 0.5, 0.30);
+    const centralBlendOffset = edgeEnvelope * 0.0014 * pelvicBlend;
+    const localizedFeatureOffset = 0;
+    const addedContourDisplacement = edgeEnvelope * surfaceContour + centralBlendOffset;
     const column = Math.round(u * BRIDGE_TRANSVERSE_SEGMENTS);
     const offsetIndex = row * bridgeColumns + column;
     contourOffsets[offsetIndex] = addedContourDisplacement;
-    centralFeatureOffsets[offsetIndex] = centralFeatureOffset;
-    externalLandmarkOffsets[offsetIndex] = externalLandmarkOffset;
+    centralBlendOffsets[offsetIndex] = centralBlendOffset;
+    localizedFeatureOffsets[offsetIndex] = localizedFeatureOffset;
     maximumAddedContourDisplacement = Math.max(
       maximumAddedContourDisplacement, Math.abs(addedContourDisplacement));
-    maximumCentralFeatureDisplacement = Math.max(
-      maximumCentralFeatureDisplacement, Math.abs(centralFeatureOffset));
-    maximumExternalLandmarkDisplacement = Math.max(
-      maximumExternalLandmarkDisplacement, Math.abs(externalLandmarkOffset));
+    maximumCentralBlendDisplacement = Math.max(
+      maximumCentralBlendDisplacement, Math.abs(centralBlendOffset));
+    maximumLocalizedFeatureDisplacement = Math.max(
+      maximumLocalizedFeatureDisplacement, Math.abs(localizedFeatureOffset));
     const bulge = arc * (s.bow - s.relief * arc * gaussian((u - 0.5) * s.width, 0, 0.029))
       + addedContourDisplacement;
     target.copy(s.a).lerp(s.b, u);
     target.y += s.ny * bulge;
     target.z += s.nz * bulge;
   });
-  geometry.setAttribute('anatomicalOffset', new Three.BufferAttribute(contourOffsets, 1));
-  geometry.setAttribute('centralFeatureOffset', new Three.BufferAttribute(centralFeatureOffsets, 1));
-  geometry.setAttribute('externalLandmarkOffset', new Three.BufferAttribute(externalLandmarkOffsets, 1));
+  geometry.setAttribute('surfaceOffset', new Three.BufferAttribute(contourOffsets, 1));
+  geometry.setAttribute('centralBlendOffset', new Three.BufferAttribute(centralBlendOffsets, 1));
+  geometry.setAttribute('localizedFeatureOffset', new Three.BufferAttribute(localizedFeatureOffsets, 1));
   const columns = BRIDGE_TRANSVERSE_SEGMENTS + 1;
   const rowCount = geometry.getAttribute('position').count / columns;
   const positionArray = geometry.getAttribute('position').array;
@@ -1701,7 +1624,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   }
   geometry.setIndex(validIndices);
   geometry.computeVertexNormals(); // open strip: no periodic stitching
-  geometry.name = 'Anatomically refined inner-thigh / pelvic bridge';
+  geometry.name = 'Parametric inner-thigh bridge';
   sourceToStudio(geometry);
   const seamContinuity = matchBridgeSeamCurvature(
     geometry, legGeometries, BRIDGE_TRANSVERSE_SEGMENTS, collapsedRowSet);
@@ -1729,38 +1652,18 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   // The seam correction changes bridge positions; refresh bounds before rendering.
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
-  geometry.userData.anatomicalRefinement = {
+  geometry.userData.surfaceRefinement = {
     transverseSegments: BRIDGE_TRANSVERSE_SEGMENTS,
     longitudinalSections: sections.length,
     sectionHeightsMeters: sections.map(section => section.height),
-    profile: 'pelvic-surface-landmarks-v6',
-    contour: 'paired outer pelvic folds form a continuous low-profile contour with a shallow midline groove and restrained central and posterior transitions',
-    landmarkProfile: BRIDGE_LANDMARKS,
-    amplitudeMeters: {
-      adductorPeak: 0.0053,
-      gracilisSweepPeak: 0.00135,
-      pubicConvergencePeak: BRIDGE_LANDMARKS.monsAmplitude,
-      medianRapheRelief: BRIDGE_LANDMARKS.posteriorMidlineSupportAmplitude
-    },
-    centralRegion: 'surface contours only; shallow central and posterior recesses are represented without through-holes in the bridge strip',
-    centralAmplitudeMeters: {
-      pelvicBridgeSupport: 0.0068,
-      posteriorTransitionBlend: 0.0018,
-      centralMidlineTransition: 0.0028,
-      featureGain: 1.5
-    },
-    externalLandmarkAmplitudeMeters: {
-      outerPelvicFold: BRIDGE_LANDMARKS.outerFoldAmplitude,
-      innerPelvicFold: BRIDGE_LANDMARKS.innerFoldAmplitude,
-      upperMidlineFold: BRIDGE_LANDMARKS.hoodAmplitude,
-      centralSurfaceRecess: BRIDGE_LANDMARKS.centralAmplitude,
-      posteriorRim: BRIDGE_LANDMARKS.posteriorRimAmplitude,
-      posteriorRecess: BRIDGE_LANDMARKS.posteriorRecessAmplitude,
-      featureGain: 2.6
-    },
+    profile: 'neutral-apparel-bridge-v1',
+    contour: 'continuous inner-thigh bridge with a broad, shallow blended transition',
+    centralRegion: 'smooth continuous surface without localized contours or openings',
+    centralBlendAmplitudeMeters: 0.0014,
+    localizedFeatureAmplitudeMeters: 0,
     maximumDisplacementMeters: maximumAddedContourDisplacement,
-    maximumCentralFeatureDisplacementMeters: maximumCentralFeatureDisplacement,
-    maximumExternalLandmarkDisplacementMeters: maximumExternalLandmarkDisplacement,
+    maximumCentralBlendDisplacementMeters: maximumCentralBlendDisplacement,
+    maximumLocalizedFeatureDisplacementMeters: 0,
     removedDegenerateTriangles,
     removedOutsideCollapsedRows,
     collapsedRows,
