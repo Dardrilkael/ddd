@@ -30,7 +30,7 @@ assert.match(parametricBody, /createParametricBody/);
 assert.match(parametricBody, /userData\.bodySurface/);
 assert.match(parametricBody, /table-driven cubic-Hermite parametric surface/);
 assert.match(parametricBody, /neutral-apparel-bridge-v1/);
-assert.doesNotMatch(parametricBody, /BRIDGE_LANDMARKS|localizedFeatureContour|outerPelvicFold|midlineGroove/i);
+assert.doesNotMatch(parametricBody, /localizedFeatureContour|landmarkProfile/i);
 
 const main = fs.readFileSync(path.join(root, 'src/fabric/main.js'), 'utf8');
 assert.match(main, /loadBodySurfaceData/);
