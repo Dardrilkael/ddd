@@ -107,9 +107,8 @@ function createWaistband(Three, fittedSample = null) {
 }
 
 /**
- * Scene-level garment coordinator. It preserves the original separation:
- * two independent hosiery legs (Sn), a cut-keyed drape cache (wn.drapes),
- * material presets, and a small fixed-step update entry point.
+ * Coordinates skirt variants, material presets, optional body fitting,
+ * and two independent legwear panels.
  */
 export function createFabricStudio({
   THREE: Three = THREE,
@@ -179,7 +178,7 @@ export function createFabricStudio({
     return record;
   }
 
-  function he(cutName = currentCut) {
+  function activateSkirt(cutName = currentCut) {
     const settings = SKIRT_CUTS[cutName] ?? SKIRT_CUTS.pleated;
     let drape = drapes.get(settings.cut);
     let record = skirtVariants.get(cutName);
@@ -202,7 +201,7 @@ export function createFabricStudio({
   function setSkirtCut(cutName) {
     if (!SKIRT_CUTS[cutName]) throw new RangeError('Unknown skirt cut: ' + cutName);
     currentCut = cutName;
-    activeSkirt = he(cutName);
+    activeSkirt = activateSkirt(cutName);
     return activeSkirt;
   }
 

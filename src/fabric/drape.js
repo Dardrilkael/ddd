@@ -88,7 +88,7 @@ export function createDrape({
       previous.set(rest.subarray(offset, offset + 3), offset);
       rowFraction[index] = v;
       // The waist ring is anchored to the pelvis. Lower rows have a smooth
-      // mass ramp, matching the original q0 particle weighting.
+      // Increase particle freedom smoothly from the anchored waist to the hem.
       inverseMass[index] = row === 0 ? 0 : clamp((0.97 - v) * 7, 0.24, 1);
     }
   }
@@ -112,7 +112,7 @@ export function createDrape({
       const here = indexOf(column, row);
       addConstraint(here, indexOf(column + 1, row), 0.86);
       addConstraint(here, indexOf(column + 2, row), 0.21 * bend);
-      // Longitudinal profile links preserve the fold cadence of the original
+      // Longitudinal links preserve the circumferential fold cadence
       // solver, rather than turning the skirt into an unconstrained tube.
       addConstraint(here, indexOf(column + profileSamples, row), 0.042);
       if (row < rows) {

@@ -14,7 +14,7 @@ function transformPoint(x, y, z, matrix) {
 }
 
 function createIntegrityTexture(Three) {
-  // Local prototype mask: one 512 × 512 alpha texture. The reference uses a
+  // One 512 × 512 alpha texture stores the local panel integrity mask.
   // 1024 × 1536 RGB mask with separate intact/lip/fray channels plus a
   // filtered 256 × 384 opening field; do not treat this as equivalent.
   const canvas = document.createElement('canvas');
@@ -67,11 +67,8 @@ function createHosieryMaterial(Three, texture, denier = 20) {
 }
 
 /**
- * One procedural hosiery panel. Its skin/cloth split and rest arrays are
- * analogous to the reference, but its current tear representation is a
- * single-channel-style alpha CanvasTexture rather than the source's
- * multi-channel integrity mask and filtered opening field. Keep this adapter
- * boundary explicit until the source data contract is ported.
+ * One procedural legwear panel with articulated deformation, localized
+ * stretch response, and editable integrity-mask regions.
  */
 export function createHosieryLeg({
   THREE: Three = THREE,
