@@ -6,10 +6,11 @@
   "scripts": {
     "start": "node tools/serve.mjs",
     "check": "node tools/check-project.mjs",
-    "check:syntax": "node --check src/core/scene.js && node --check src/fabric/body.js && node --check src/fabric/parametric-body.js && node --check src/fabric/body-fit.js && node --check src/fabric/geometry.js && node --check src/fabric/drape.js && node --check src/fabric/hosiery.js && node --check src/fabric/studio.js && node --check src/fabric/fold-profile.js && node --check src/fabric/main.js && node --check tools/serve.mjs && node --check tools/test-geometry.mjs && node --check tools/test-body-surface.mjs && node --check tools/test-browser.mjs && node --check tools/check-project.mjs",
+    "check:syntax": "node --check src/core/scene.js && node --check src/fabric/body.js && node --check src/fabric/parametric-body.js && node --check src/fabric/body-fit.js && node --check src/fabric/geometry.js && node --check src/fabric/drape.js && node --check src/fabric/hosiery.js && node --check src/fabric/soft-skin.js && node --check src/fabric/studio.js && node --check src/fabric/fold-profile.js && node --check src/fabric/main.js && node --check tools/serve.mjs && node --check tools/test-geometry.mjs && node --check tools/test-soft-skin.mjs && node --check tools/test-body-surface.mjs && node --check tools/test-browser.mjs && node --check tools/check-project.mjs",
     "test:geometry": "node tools/test-geometry.mjs",
+    "test:soft-skin": "node tools/test-soft-skin.mjs",
     "test:browser": "node tools/test-browser.mjs",
-    "test": "npm run check && npm run check:syntax && npm run test:geometry && npm run test:browser",
+    "test": "npm run check && npm run check:syntax && npm run test:geometry && npm run test:soft-skin && npm run test:browser",
     "test:body-surface": "node tools/test-body-surface.mjs"
   },
   "dependencies": {

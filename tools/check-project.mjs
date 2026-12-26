@@ -9,8 +9,9 @@ const required = [
   'index.html', 'styles.css', 'package.json', 'src/core/scene.js',
   'src/fabric/body.js', 'src/fabric/parametric-body.js', 'src/fabric/geometry.js',
   'src/fabric/drape.js', 'src/fabric/hosiery.js', 'src/fabric/studio.js',
-  'src/fabric/main.js', 'src/fabric/fold-profile.js', 'tools/test-geometry.mjs',
-  'tools/test-body-surface.mjs', 'tools/test-browser.mjs'
+  'src/fabric/main.js', 'src/fabric/fold-profile.js', 'src/fabric/soft-skin.js',
+  'tools/test-geometry.mjs', 'tools/test-soft-skin.mjs', 'tools/test-body-surface.mjs',
+  'tools/test-browser.mjs'
 ];
 for (const relative of required) {
   assert.ok(fs.existsSync(path.join(root, relative)), 'Missing project file: ' + relative);
@@ -36,6 +37,10 @@ const main = fs.readFileSync(path.join(root, 'src/fabric/main.js'), 'utf8');
 assert.match(main, /loadBodySurfaceData/);
 assert.match(main, /createBody/);
 assert.doesNotMatch(main, /runtime-capture|createProceduralLowerBody|createUpperBody|createHeadAndArms/i);
+
+const softSkin = fs.readFileSync(path.join(root, 'src/fabric/soft-skin.js'), 'utf8');
+assert.match(softSkin, /export function createSoftSkin/);
+assert.match(html, /id="skinFirmness"/);
 
 const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
 assert.match(readme, /garment construction|apparel fitting/i);

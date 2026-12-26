@@ -7,6 +7,8 @@ export const DRAPE_PROFILE_SAMPLES = 18;
 export const DRAPE_VERTICAL_SEGMENTS = 18;
 export const HOSIERY_RADIAL_SEGMENTS = 128;
 export const HOSIERY_VERTICAL_SEGMENTS = 184;
+// Fitted legwear rests this far outside the leg skin along its normal.
+export const HOSIERY_SKIN_GAP = 0.006;
 
 const TAU = Math.PI * 2;
 const clamp = THREE.MathUtils.clamp;
@@ -294,7 +296,7 @@ export function createLegSurface({side, bodyGroup, hip, knee, ankle, fit = null,
   const clothRest = positions.slice();
   const normalAttribute = (fit ?? geometry).getAttribute('normal');
   for (let index = 0; index < count; index++) {
-    normal.fromBufferAttribute(normalAttribute, index).normalize().multiplyScalar(fit ? 0.006 : 0.010);
+    normal.fromBufferAttribute(normalAttribute, index).normalize().multiplyScalar(fit ? HOSIERY_SKIN_GAP : 0.010);
     clothRest[index * 3] += normal.x;
     clothRest[index * 3 + 1] += normal.y;
     clothRest[index * 3 + 2] += normal.z;

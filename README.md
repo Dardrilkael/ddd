@@ -12,6 +12,7 @@ The fitting surface is generated at runtime from table-driven parametric profile
 - Fixed-step cloth draping with pin/drag interaction, wind, gravity, and body contact.
 - Adjustable woven material presets.
 - Independent legwear panels with stretch, integrity, undo, and repair controls.
+- Soft-body skin: press and drag the fitting surface to knead it. Every body part has its own elasticity, stiffness and bounce, so soft tissue jiggles after a touch while firm tissue barely moves; a firmness control shifts all parts together, and legwear and skirt contact load the tissue too.
 - Orthographic front, three-quarter, and full-body camera views.
 - Geometry regression tests and browser smoke tests.
 
@@ -44,14 +45,25 @@ The page loads Three.js through an import map, so the browser needs internet acc
 npm run check
 npm run check:syntax
 npm run test:geometry
+npm run test:soft-skin
 npm run test:body-surface
 npx playwright install chromium
 npm run test:browser
 ```
 
-The body-surface regression test requires the local data file. The browser smoke test reports a skip when the local data file is absent; it never substitutes a different body.
+The body-surface regression test requires the local data file. The browser smoke test reports a skip when the local data file is absent; it never substitutes a different body. The soft-skin test runs on synthetic patches and needs no body data.
 
 Generated screenshots and metrics are written beneath `render-output/`, which is ignored by Git.
+
+## Soft-body skin
+
+`src/fabric/soft-skin.js` gives every vertex of the fitting surface a displacement and a velocity. A press (a fingertip, or the contact of a garment) sets a target: a rounded dent with a slightly raised rim, sized by the elasticity of the tissue under it. Neighbouring vertices are coupled across mesh edges and across the seams between body meshes, so a dent spreads smoothly instead of tearing a seam; a shape-memory spring pulls the tissue back to the fitting shape. Vertices sleep at rest, so untouched skin costs nothing. Because positions are only ever written as rest shape plus displacement, a settled skin is identical to the rigid fitting surface.
+
+Each body part has its own tissue, listed in `SKIN_TISSUE` as three scales from 0 to 1: `elasticity` (how far and how widely a part yields), `stiffness` (how hard it pushes back) and `bounce` (how long it keeps wobbling once let go). The abdomen, bust, hips and thighs are soft and bouncy; the waist, back and calves are firmer; the chest, knees, ankles and feet barely move. Every vertex is assigned to a part from its height and from whether it faces the front, a side or the back. Knee and ankle heights come from the rig passed to `createSoftSkin`, and are estimated from the lowest skin point without one; foot assets are always foot tissue. The scales are blended across a few edges where two parts meet, so a press on the border between the abdomen and a thigh shows no crease.
+
+Released tissue springs back past its rest shape and rings out: at the default firmness the abdomen dents about two centimetres, rebounds by about a fifth of that and keeps moving for roughly a second, while a knee settles within a fraction of a second. Tissue resists being stretched back out far more firmly than it resists being pushed in, so a rebound stays shorter than the dent that caused it.
+
+The Skin firmness slider in the Materials panel moves every part together: firmer skin dents less and comes to rest sooner, and the differences between parts remain. The default of 55 leaves every part exactly as listed in `SKIN_TISSUE`. To tune a single part in code, call `setTissue` on the skin, for example `window.__FABRIC_APP__.softSkin.setTissue('thigh', {elasticity: 0.7, bounce: 0.6})`; scales that are not listed keep their values.
 
 ## Project layout
 
@@ -60,6 +72,7 @@ Generated screenshots and metrics are written beneath `render-output/`, which is
 - `src/fabric/geometry.js` — garment surface sampling and legwear geometry.
 - `src/fabric/drape.js` — fixed-step cloth solver.
 - `src/fabric/hosiery.js` — legwear stretch and repair simulation.
+- `src/fabric/soft-skin.js` — soft-body layer for the fitting surface.
 - `src/fabric/studio.js` — material presets, skirt variants, and simulation coordination.
 - `src/core/scene.js` — scene, camera, lighting, and fitting material.
 - `tools/` — project checks and regression tests.

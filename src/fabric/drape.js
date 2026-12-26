@@ -62,6 +62,13 @@ export function createDrape({
   const constraintsIndex = [];
   const constraintsLength = [];
   const constraintsStiffness = [];
+  // Particles the body pushed back out during the current step, and how far
+  // each one had pressed in. Shared with the soft skin as garment pressure.
+  const contactIndex = new Int32Array(vertexCount);
+  const contactDepth = new Float32Array(vertexCount);
+  const contactSeen = new Int32Array(vertexCount);
+  let contactCount = 0;
+  let contactStamp = 0;
   const uv = mesh.geometry.attributes.uv;
   const positionAttribute = mesh.geometry.attributes.position;
   const meshVertexCount = positionAttribute.count;
@@ -202,6 +209,14 @@ export function createDrape({
         const radial = Math.hypot(x, y);
         const minimum = contactRadiusAt ? contactRadiusAt(x, y, current[offset + 2]) : minimumRadius;
         if (radial >= minimum || radial < 1e-7) continue;
+        const depth = minimum - radial;
+        if (contactSeen[index] !== contactStamp) {
+          contactSeen[index] = contactStamp;
+          contactIndex[contactCount++] = index;
+          contactDepth[index] = depth;
+        } else if (depth > contactDepth[index]) {
+          contactDepth[index] = depth;
+        }
         const scale = minimum / radial;
         current[offset] = x * scale;
         current[offset + 1] = y * scale;
@@ -254,6 +269,8 @@ export function createDrape({
 
     // Three alternating passes are sufficient for this profile grid and
     // preserve the same horizontal, diagonal and longitudinal link families.
+    contactStamp++;
+    contactCount = 0;
     for (let pass = 0; pass < 3; pass++) {
       const reverse = pass % 2 === 1;
       for (let step = 0; step < constraints.length; step++) {
@@ -434,6 +451,7 @@ export function createDrape({
     get constraintCount() { return constraints.length; },
     get positions() { return current; },
     get restPositions() { return rest; },
+    get contacts() { return {indices: contactIndex, depths: contactDepth, count: contactCount}; },
     get rows() { return rows; },
     get segments() { return segments; }
   };
