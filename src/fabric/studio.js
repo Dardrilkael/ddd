@@ -1,0 +1,306 @@
+import * as THREE from 'three';
+import {createSkirtSurface} from './geometry.js';
+import {createDrape} from './drape.js';
+import {createHosieryPair} from './hosiery.js';
+import {createBodyOutline} from './body-fit.js';
+import {FOLD_PROFILE_ANCHORS, FOLD_PROFILE_SUBDIVISIONS} from './fold-profile.js';
+
+export const SKIRT_MATERIALS = {
+  cottonJacquard: {m: 1.08, restore: 0.89, wind: 0.96, rate: 0.95, freq: 4300, sample: 'cotton', bend: 1.08},
+  twill: {m: 1.18, restore: 1.48, wind: 0.73, rate: 0.93, freq: 4600, sample: 'heavy', bend: 1.0},
+  satin: {m: 0.86, restore: 0.93, wind: 1.18, rate: 1.21, freq: 7900, sample: 'nylon', bend: 0.78},
+  knit: {m: 1.29, restore: 0.71, wind: 0.74, rate: 0.73, freq: 2900, sample: 'heavy', bend: 1.22},
+  modalCrepe: {m: 0.72, restore: 0.78, wind: 1.13, rate: 1.13, freq: 6750, sample: 'cotton', bend: 0.86}
+};
+
+const SKIRT_CUTS = {
+  pleated: {cut: 0, topRadius: 0.68, hemRadius: 1.02, length: 0.94, pleats: 28, pleatDepth: 0.027},
+  aLine: {cut: 1, topRadius: 0.68, hemRadius: 1.04, length: 0.90, pleats: 24, pleatDepth: 0.018},
+  straight: {cut: 2, topRadius: 0.68, hemRadius: 0.91, length: 0.88, pleats: 10, pleatDepth: 0.009}
+};
+
+function makeWovenTexture(Three) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#b8b6c0';
+  context.fillRect(0, 0, 128, 128);
+  context.strokeStyle = 'rgba(48,48,58,0.34)';
+  context.lineWidth = 1;
+  for (let y = 0; y < 128; y += 4) {
+    context.beginPath();
+    context.moveTo(0, y + 0.5);
+    context.lineTo(128, y + 0.5);
+    context.stroke();
+  }
+  context.strokeStyle = 'rgba(255,255,255,0.17)';
+  for (let x = 0; x < 128; x += 4) {
+    context.beginPath();
+    context.moveTo(x + 0.5, 0);
+    context.lineTo(x + 0.5, 128);
+    context.stroke();
+  }
+  const texture = new Three.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = Three.RepeatWrapping;
+  texture.repeat.set(3, 5);
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function createSkirtMaterial(Three, presetName) {
+  const preset = SKIRT_MATERIALS[presetName] ?? SKIRT_MATERIALS.twill;
+  const woven = makeWovenTexture(Three);
+  const material = new Three.MeshPhysicalMaterial({
+    color: 0x171923,
+    map: woven,
+    roughness: presetName === 'satin' ? 0.32 : presetName === 'cottonJacquard' ? 0.82 : 0.66,
+    metalness: 0.01,
+    sheen: presetName === 'satin' ? 0.58 : 0.28,
+    sheenColor: new Three.Color(0xa9a7b3),
+    sheenRoughness: 0.68,
+    clearcoat: 0.12,
+    clearcoatRoughness: 0.42,
+    side: Three.DoubleSide
+  });
+  material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+       // vMapUv includes the weave repeat; the hem needs the 0..1 skirt length.
+       float skirtLength = vMapUv.y / ${woven.repeat.y.toFixed(1)};
+       float hemA = 1.0 - smoothstep(0.002, 0.005, abs(skirtLength - 0.950));
+       float hemB = 1.0 - smoothstep(0.002, 0.005, abs(skirtLength - 0.972));
+       float selvedge = max(hemA, hemB);
+       float foldShade = 0.965 + 0.035 * sin(vMapUv.x * 175.0 + vMapUv.y * 16.0);
+       diffuseColor.rgb *= foldShade;
+       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.30, 0.35), selvedge * 0.60);
+      `
+    );
+  };
+  material.customProgramCacheKey = () => 'fabric-skirt-woven-v2-' + presetName;
+  return material;
+}
+
+function createWaistband(Three, fittedSample = null) {
+  const group = new Three.Group();
+  group.name = 'Fabric-style skirt waistband';
+  const band = new Three.Mesh(
+    new Three.TorusGeometry(0.68, 0.035, 10, 160),
+    new Three.MeshPhysicalMaterial({
+      color: 0x10121a,
+      roughness: 0.52,
+      sheen: 0.18,
+      side: Three.DoubleSide
+    })
+  );
+  if (fittedSample) {
+    const ring = Array.from({length: 96}, (_, i) => fittedSample(i / 96, 0, new Three.Vector3()));
+    band.geometry.dispose();
+    band.geometry = new Three.TubeGeometry(new Three.CatmullRomCurve3(ring, true), 192, 0.022, 10, true);
+  } else {
+    band.position.z = 0.105;
+    band.scale.y = 0.86;
+  }
+  group.add(band);
+  return group;
+}
+
+/**
+ * Scene-level garment coordinator. It preserves the original separation:
+ * two independent hosiery legs (Sn), a cut-keyed drape cache (wn.drapes),
+ * material presets, and a small fixed-step update entry point.
+ */
+export function createFabricStudio({
+  THREE: Three = THREE,
+  bodyGroup,
+  rig,
+  limbMaterial,
+  pelvis = rig?.jointRegistry?.get('Pelvis')?.pivot,
+  body = null
+}) {
+  if (!bodyGroup || !rig || !pelvis) {
+    throw new Error('Fabric Studio needs a body group, a rig and a pelvis pivot.');
+  }
+
+  const drapes = new Map();
+  const skirtVariants = new Map();
+  let currentCut = 'pleated';
+  let currentMaterial = 'twill';
+  let currentWind = 0.55;
+  let disposed = false;
+
+  const fittedBody = body?.legMeshes?.length === 2 ? body : null;
+  const outline = fittedBody && createBodyOutline(fittedBody.meshes.map(mesh => mesh.geometry));
+
+  const hosiery = createHosieryPair({
+    fit: fittedBody && fittedBody.legMeshes.map((mesh, i) => ({
+      leg: mesh.geometry,
+      foot: fittedBody.footMeshes[i].geometry,
+      // One shared piece between the legs, so only one leg carries its sheer layer.
+      bridge: i === 0 ? fittedBody.bridgeMesh.geometry : null
+    })),
+    THREE: Three,
+    bodyGroup,
+    rig,
+    skinMaterial: limbMaterial,
+    denier: 20,
+    elasticity: 65
+  });
+
+  function makeSkirt(cutName) {
+    const settings = SKIRT_CUTS[cutName] ?? SKIRT_CUTS.pleated;
+    const surface = createSkirtSurface({...settings, outline});
+    const group = new Three.Group();
+    group.name = 'Fabric Lab skirt · ' + cutName;
+    const mesh = new Three.Mesh(surface.geometry, createSkirtMaterial(Three, currentMaterial));
+    mesh.name = 'Skirt cloth · ' + cutName;
+    mesh.frustumCulled = false;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.renderOrder = 3;
+    group.add(mesh, createWaistband(Three, outline && surface.sample));
+    pelvis.add(group);
+
+    const physics = {...SKIRT_MATERIALS[currentMaterial]};
+    const drape = createDrape({
+      THREE: Three,
+      mesh,
+      sampleSurface: surface.sample,
+      bodyRadiusAt: surface.bodyRadiusAt,
+      contactRadiusAt: surface.contactRadiusAt,
+      material: physics,
+      profileAnchors: FOLD_PROFILE_ANCHORS,
+      profileSubdivisions: FOLD_PROFILE_SUBDIVISIONS
+    });
+    const record = {group, mesh, drape, physics, material: mesh.material, surface, settings, cutName};
+    skirtVariants.set(cutName, record);
+    drapes.set(settings.cut, drape);
+    return record;
+  }
+
+  function he(cutName = currentCut) {
+    const settings = SKIRT_CUTS[cutName] ?? SKIRT_CUTS.pleated;
+    let drape = drapes.get(settings.cut);
+    let record = skirtVariants.get(cutName);
+    if (!record) record = makeSkirt(cutName);
+    else if (!drape) {
+      drape = record.drape;
+      drapes.set(settings.cut, drape);
+    }
+    if (drape) {
+      drape.reset();
+      drape.flush();
+    }
+    for (const variant of skirtVariants.values()) variant.group.visible = variant === record;
+    return record;
+  }
+
+  let activeSkirt = makeSkirt('pleated');
+  drapes.set(SKIRT_CUTS.pleated.cut, activeSkirt.drape);
+
+  function setSkirtCut(cutName) {
+    if (!SKIRT_CUTS[cutName]) throw new RangeError('Unknown skirt cut: ' + cutName);
+    currentCut = cutName;
+    activeSkirt = he(cutName);
+    return activeSkirt;
+  }
+
+  function setSkirtMaterial(materialName) {
+    if (!SKIRT_MATERIALS[materialName]) throw new RangeError('Unknown skirt material: ' + materialName);
+    currentMaterial = materialName;
+    for (const record of skirtVariants.values()) {
+      const next = createSkirtMaterial(Three, materialName);
+      record.material.map?.dispose?.();
+      record.material.dispose();
+      Object.assign(record.physics, SKIRT_MATERIALS[materialName]);
+      record.mesh.material = next;
+      record.material = next;
+    }
+    const params = SKIRT_MATERIALS[currentMaterial];
+    for (const record of skirtVariants.values()) {
+      record.drape.reset();
+      record.drape.flush();
+    }
+    return params;
+  }
+
+  function setWind(value) {
+    currentWind = Three.MathUtils.clamp(Number(value) || 0, 0, 1);
+  }
+
+  function setLegwearVisible(visible) {
+    for (const leg of hosiery.legs) {
+      leg.skin.visible = visible;
+      leg.cloth.visible = visible;
+    }
+  }
+
+  function setSkirtVisible(visible) {
+    for (const record of skirtVariants.values()) record.group.visible = visible && record === activeSkirt;
+  }
+
+  function step(dt) {
+    if (disposed) return;
+    bodyGroup.updateMatrixWorld(true);
+    activeSkirt.drape.step(dt, currentWind);
+    hosiery.step(dt);
+  }
+
+  function repair() {
+    hosiery.repair();
+  }
+
+  function undo() {
+    return hosiery.undo();
+  }
+
+  function reset() {
+    for (const record of skirtVariants.values()) record.drape.reset();
+    hosiery.reset();
+  }
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    for (const record of skirtVariants.values()) {
+      record.drape.dispose();
+      record.material.map?.dispose?.();
+      record.material.dispose();
+      record.mesh.geometry.dispose();
+      record.group.removeFromParent();
+    }
+    drapes.clear();
+    skirtVariants.clear();
+    hosiery.dispose();
+  }
+
+  function skirtMeshes() {
+    return [...skirtVariants.values()].map(record => record.mesh);
+  }
+
+  function hosieryMeshes() {
+    return hosiery.legs.map(leg => leg.cloth);
+  }
+
+  return {
+    step,
+    repair,
+    undo,
+    reset,
+    dispose,
+    setWind,
+    setSkirtCut,
+    setSkirtMaterial,
+    setLegwearVisible,
+    setSkirtVisible,
+    getDrape: () => activeSkirt.drape,
+    get skirt() { return activeSkirt; },
+    get hosiery() { return hosiery; },
+    get drapes() { return drapes; },
+    skirtMeshes,
+    hosieryMeshes,
+    get currentMaterial() { return currentMaterial; },
+    get currentCut() { return currentCut; }
+  };
+}

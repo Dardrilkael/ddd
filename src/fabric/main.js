@@ -1,0 +1,241 @@
+import * as THREE from 'three';
+import {createScene} from '../core/scene.js';
+import {createProceduralLowerBody} from './body.js';
+import {createFabricStudio} from './studio.js';
+
+const $ = id => document.getElementById(id);
+const app = createScene(THREE, {alpha: true});
+const {scene, camera, renderer, controls, limbMat, bodyGroup} = app;
+
+const materialPanel = $('materialPanel');
+const materialsToggle = $('materials');
+function setMaterialPanelOpen(open) {
+  materialPanel.hidden = !open;
+  materialsToggle.setAttribute('aria-expanded', String(open));
+}
+materialsToggle.addEventListener('click', () => {
+  setMaterialPanelOpen(materialPanel.hidden);
+});
+$('panelClose').addEventListener('click', () => setMaterialPanelOpen(false));
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !materialPanel.hidden) setMaterialPanelOpen(false);
+});
+
+renderer.domElement.id = 'scene';
+renderer.domElement.tabIndex = 0;
+renderer.domElement.setAttribute('aria-label', 'Interactive 3D fabric and hosiery scene');
+
+scene.background = null;
+renderer.setClearColor(0x000000, 0);
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+controls.enableRotate = true;
+controls.enablePan = true;
+controls.enableZoom = true;
+controls.minZoom = 0.72;
+controls.maxZoom = 2.7;
+
+const body = createProceduralLowerBody({
+  THREE,
+  bodyGroup,
+  material: limbMat,
+  voxelStep: 0.045
+});
+const bodySource = 'procedural-sdf';
+const rig = body.rig;
+const pelvis = body.pelvis;
+const fabric = createFabricStudio({THREE, bodyGroup, rig, limbMaterial: limbMat, pelvis, body});
+for (const leg of fabric.hosiery.legs) leg.skin.visible = false;
+
+function frameFabric(view = 'front') {
+  bodyGroup.updateMatrixWorld(true);
+  const pelvisWorld = new THREE.Vector3().setFromMatrixPosition(pelvis.matrixWorld);
+  const target = pelvisWorld.clone().add(new THREE.Vector3(0, 0, -1.35));
+  const halfHeight = view === 'full' ? 3.95 : 2.85;
+  const aspect = Math.max(0.1, innerWidth / innerHeight);
+  camera.left = -halfHeight * aspect;
+  camera.right = halfHeight * aspect;
+  camera.top = halfHeight;
+  camera.bottom = -halfHeight;
+  camera.near = 0.01;
+  camera.far = 100;
+  camera.up.set(0, 0, 1);
+  const direction = view === 'three-quarter'
+    ? new THREE.Vector3(0.34, 1, 0.10).normalize()
+    : new THREE.Vector3(0, 1, 0);
+  camera.position.copy(target).addScaledVector(direction, 12);
+  camera.lookAt(target);
+  camera.updateProjectionMatrix();
+  controls.target.copy(target);
+  controls.update();
+}
+frameFabric();
+
+let skirtVisible = true;
+let legwearVisible = false;
+fabric.setSkirtVisible(skirtVisible);
+fabric.setLegwearVisible(false);
+for (const leg of fabric.hosiery.legs) leg.skin.visible = false;
+$('skirtToggle').textContent = 'Hide skirt';
+$('skirtToggle').setAttribute('aria-pressed', 'true');
+$('legwearToggle').textContent = 'Show legwear';
+$('legwearToggle').setAttribute('aria-pressed', 'false');
+
+let activeDrag = null;
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+const dragPlane = new THREE.Plane();
+const cameraDirection = new THREE.Vector3();
+const dragWorld = new THREE.Vector3();
+const skirtTarget = () => skirtVisible ? fabric.skirtMeshes() : [];
+const legwearTarget = () => legwearVisible ? fabric.hosieryMeshes() : [];
+
+let statusTimeout = 0;
+function setStatus(message) {
+  const status = $('fabricStatus');
+  status.textContent = message;
+  status.classList.add('show');
+  clearTimeout(statusTimeout);
+  statusTimeout = window.setTimeout(() => status.classList.remove('show'), 2600);
+}
+function updatePointer(event) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+}
+function beginPointer(event) {
+  if (event.button !== 0 || activeDrag) return;
+  updatePointer(event);
+  const hits = raycaster.intersectObjects([...skirtTarget(), ...legwearTarget()], false);
+  if (!hits.length) return;
+  const hit = hits[0];
+  camera.getWorldDirection(cameraDirection);
+  dragPlane.setFromNormalAndCoplanarPoint(cameraDirection, hit.point);
+  const garmentDrape = hit.object.name.startsWith('Skirt cloth') ? fabric.getDrape() : null;
+  if (garmentDrape) {
+    const local = hit.object.worldToLocal(hit.point.clone());
+    if (garmentDrape.begin(local)) {
+      activeDrag = {kind: 'drape', object: hit.object, drape: garmentDrape};
+      controls.enabled = false;
+      setStatus('Skirt pinned · drag the hem to move the pleats');
+      event.preventDefault();
+    }
+    return;
+  }
+  const leg = fabric.hosiery.legs.find(item => item.cloth === hit.object);
+  if (leg && hit.uv) {
+    const local = bodyGroup.worldToLocal(hit.point.clone());
+    if (leg.begin(hit.uv, local)) {
+      activeDrag = {kind: 'hosiery', leg};
+      controls.enabled = false;
+      setStatus('Hosiery pinned · pull gently to stretch the knit');
+      event.preventDefault();
+    }
+  }
+}
+function movePointer(event) {
+  if (!activeDrag) return;
+  updatePointer(event);
+  if (!raycaster.ray.intersectPlane(dragPlane, dragWorld)) return;
+  if (activeDrag.kind === 'drape') {
+    activeDrag.drape.move(activeDrag.object.worldToLocal(dragWorld.clone()));
+  } else {
+    fabric.hosiery.legs.find(item => item === activeDrag.leg)?.move(bodyGroup.worldToLocal(dragWorld.clone()));
+  }
+}
+function releasePointer() {
+  if (!activeDrag) return;
+  if (activeDrag.kind === 'drape') activeDrag.drape.release();
+  else activeDrag.leg.release();
+  activeDrag = null;
+  controls.enabled = true;
+  setStatus('Fabric released · the material is settling');
+}
+
+renderer.domElement.addEventListener('pointerdown', beginPointer);
+renderer.domElement.addEventListener('pointermove', movePointer);
+renderer.domElement.addEventListener('pointerup', releasePointer);
+renderer.domElement.addEventListener('pointercancel', releasePointer);
+renderer.domElement.addEventListener('lostpointercapture', releasePointer);
+
+$('skirtToggle').addEventListener('click', () => {
+  skirtVisible = !skirtVisible;
+  fabric.setSkirtVisible(skirtVisible);
+  $('skirtToggle').textContent = skirtVisible ? 'Hide skirt' : 'Show skirt';
+  $('skirtToggle').setAttribute('aria-pressed', String(skirtVisible));
+});
+$('legwearToggle').addEventListener('click', () => {
+  legwearVisible = !legwearVisible;
+  fabric.setLegwearVisible(legwearVisible);
+  for (const leg of fabric.hosiery.legs) leg.skin.visible = false;
+  $('legwearToggle').textContent = legwearVisible ? 'Hide legwear' : 'Show legwear';
+  $('legwearToggle').setAttribute('aria-pressed', String(legwearVisible));
+});
+$('skirtCut').addEventListener('change', event => {
+  fabric.setSkirtCut(event.target.value);
+  fabric.setSkirtVisible(skirtVisible);
+  setStatus('Garment cut changed · drape profile rebuilt');
+});
+$('skirtMaterial').addEventListener('change', event => {
+  fabric.setSkirtMaterial(event.target.value);
+  setStatus('Skirt material changed to ' + event.target.selectedOptions[0].text);
+});
+$('wind').addEventListener('input', event => {
+  const wind = Number(event.target.value) / 100;
+  fabric.setWind(wind);
+});
+$('denier').addEventListener('input', event => fabric.hosiery.setDenier(Number(event.target.value)));
+$('elasticity').addEventListener('input', event => fabric.hosiery.setElasticity(Number(event.target.value)));
+$('repair').addEventListener('click', () => {
+  fabric.repair();
+  setStatus('Legwear repaired');
+});
+$('undo').addEventListener('click', () => {
+  setStatus(fabric.undo() ? 'Last tear undone' : 'There is no tear to undo');
+});
+$('resetFabric').addEventListener('click', () => {
+  releasePointer();
+  fabric.reset();
+  setStatus('Fabric simulation reset');
+});
+$('viewFront').addEventListener('click', () => frameFabric('front'));
+$('viewThreeQuarter').addEventListener('click', () => frameFabric('three-quarter'));
+$('viewFull').addEventListener('click', () => frameFabric('full'));
+$('exportScene').addEventListener('click', () => {
+  const json = JSON.stringify(scene.toJSON());
+  const blob = new Blob([json], {type: 'application/json'});
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = 'fabric-lab-scene.json';
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  setStatus('Runtime-generated scene exported as JSON');
+});
+
+addEventListener('resize', () => {
+  const aspect = Math.max(0.1, innerWidth / innerHeight);
+  const half = (camera.top - camera.bottom) * 0.5;
+  camera.left = -half * aspect;
+  camera.right = half * aspect;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+window.__FABRIC_APP__ = {
+  scene, camera, renderer, controls, bodyGroup, body, bodySource, bodyMesh: body.bodyMesh, rig, fabric,
+  get skirtMesh() { return fabric.skirt.mesh; },
+  get hosieryMeshes() { return fabric.hosieryMeshes(); },
+  exportScene: () => scene.toJSON()
+};
+
+let previousTime = 0;
+renderer.setAnimationLoop(time => {
+  const dt = previousTime ? Math.min((time - previousTime) / 1000, 0.055) : 1 / 60;
+  previousTime = time;
+  controls.update();
+  bodyGroup.updateMatrixWorld(true);
+  fabric.step(dt);
+  renderer.render(scene, camera);
+});
+window.__FABRIC_APP_READY__ = true;

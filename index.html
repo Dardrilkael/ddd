@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#1d303a">
+  <title>Cloth &amp; Form Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body id="stage" class="stage">
+  <div class="studio-backdrop" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <a class="brand" href="./index.html" aria-label="Cloth &amp; Form Studio home">
+      <svg class="brand-symbol" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 3.5 27.5 10v12L16 28.5 4.5 22V10L16 3.5Z"/>
+        <path d="M11 11.5h10M11 16h10M11 20.5h10"/>
+      </svg>
+      <span class="brand-copy"><strong>Cloth &amp; Form</strong><small>APPAREL · FABRIC SIMULATION</small></span>
+    </a>
+    </header>
+
+  <aside id="materialPanel" class="material-panel" aria-labelledby="panelTitle" hidden>
+    <div class="panel-title">
+      <div>
+        <p class="eyebrow">MATERIAL WORKSPACE</p>
+        <h1 id="panelTitle">Fabric settings</h1>
+      </div>
+      <button id="panelClose" class="x" type="button" aria-label="Close material settings">×</button>
+    </div>
+    <p class="subtitle">Garment construction · drape · stretch · repair</p>
+
+    <section class="group">
+      <h2>Garments</h2>
+      <div class="button-row garments">
+        <button id="skirtToggle" type="button" aria-pressed="true">Hide skirt</button>
+        <button id="legwearToggle" type="button" aria-pressed="false">Show legwear</button>
+      </div>
+      <label class="field">
+        <span>Skirt cut</span>
+        <select id="skirtCut">
+          <option value="pleated">Pleated skirt</option>
+          <option value="aLine">A-line skirt</option>
+          <option value="straight">Straight skirt</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Skirt fabric</span>
+        <select id="skirtMaterial">
+          <option value="twill">Twill</option>
+          <option value="cottonJacquard">Cotton jacquard</option>
+          <option value="satin">Satin</option>
+          <option value="knit">Knit</option>
+          <option value="modalCrepe">Modal crepe</option>
+        </select>
+      </label>
+    </section>
+
+    <section class="group settings">
+      <h2>Simulation</h2>
+      <label class="range-field">
+        <span>Wind <output id="windValue">55%</output></span>
+        <input id="wind" type="range" min="0" max="100" value="55">
+      </label>
+      <label class="range-field">
+        <span>Yarn thickness <output id="denierValue">20</output></span>
+        <input id="denier" type="range" min="5" max="100" value="20">
+      </label>
+      <label class="range-field">
+        <span>Elasticity <output id="elasticityValue">65</output></span>
+        <input id="elasticity" type="range" min="0" max="100" value="65">
+      </label>
+    </section>
+
+    <section class="group">
+      <h2>Camera</h2>
+      <div class="button-row three">
+        <button id="viewFront" type="button">Front</button>
+        <button id="viewThreeQuarter" type="button">3/4</button>
+        <button id="viewFull" type="button">Full view</button>
+      </div>
+    </section>
+
+    <section class="group">
+      <h2>Scene</h2>
+      <button id="exportScene" class="wide-button" type="button">Export scene JSON ↗</button>
+      <label class="debug-toggle"><input id="showMarkers" type="checkbox"> Show rig markers</label>
+    </section>
+
+    <p class="interaction-note">Use the scene for ordinary apparel prototyping. Drag cloth panels to pin and move the fabric; orbit the background to inspect the fit from different angles.</p>
+  </aside>
+
+  <footer class="dock">
+    <button id="materials" class="materials-button" type="button" aria-controls="materialPanel" aria-expanded="false">
+      <span class="chip" aria-hidden="true"></span>
+      <span class="materials-copy"><small>FABRIC CONTROLS</small><b>Materials & simulation</b></span>
+      <span class="chevron" aria-hidden="true">⌃</span>
+    </button>
+    <div class="tools" aria-label="Fabric actions">
+      <button id="undo" class="action" type="button">Undo tear</button>
+      <button id="repair" class="action primary" type="button">Repair</button>
+      <button id="resetFabric" class="round" type="button" aria-label="Reset fabric simulation" title="Reset simulation">↺</button>
+    </div>
+  </footer>
+
+  <div id="scene-hint">Drag fabric to interact · drag the background to orbit · scroll to zoom</div>
+  <div id="fabricStatus" class="stage-toast" role="status" aria-live="polite">Drag the skirt hem or legwear to interact.</div>
+
+  <script type="module" src="./src/fabric/main.js"></script>
+  <script>
+    for (const id of ['wind','denier','elasticity']) {
+      const input = document.getElementById(id);
+      const output = document.getElementById(id + 'Value');
+      const update = () => output.textContent = id === 'wind' ? input.value + '%' : input.value;
+      input.addEventListener('input', update);
+      update();
+    }
+  </script>
+</body>
+</html>
