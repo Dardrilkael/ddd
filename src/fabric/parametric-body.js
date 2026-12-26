@@ -1482,7 +1482,15 @@ function weldNearDuplicateBridgeRowVertices(
       const dz = position.getZ(current) - position.getZ(previous);
 
       if (dx * dx + dy * dy + dz * dz <= toleranceSquared) {
-        remap[current] = previous;
+        if (column === columns - 1 && previous !== start) {
+          // The attachment vertex survives: move the cluster onto it.
+          for (let v = start; v < current; v++) {
+            if (remap[v] === previous) remap[v] = current;
+          }
+          remap[current] = current;
+        } else {
+          remap[current] = previous;
+        }
         weldedVertices++;
       } else {
         remap[current] = current;
@@ -1530,6 +1538,7 @@ function weldNearDuplicateBridgeRowVertices(
   geometry.setIndex(valid);
 
   return {
+    remap,
     weldedVertices,
     removedDegenerateTriangles
   };
@@ -1741,6 +1750,13 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
       bridgeNormal.setXYZ(row * columns + column, nx, ny, nz);
     }
   }
+  // Welded-away vertices are unused; give them their representative's normal.
+  postCorrectionWeld.remap.forEach((target, vertex) => {
+    if (target !== vertex) {
+      bridgeNormal.setXYZ(vertex, bridgeNormal.getX(target),
+        bridgeNormal.getY(target), bridgeNormal.getZ(target));
+    }
+  });
   bridgeNormal.needsUpdate = true;
   // The seam correction changes bridge positions; refresh bounds before rendering.
   geometry.computeBoundingBox();
