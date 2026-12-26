@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {MODELS, selectedModel} from './models.js';
 import {createScene} from '../core/scene.js';
 import {createBody, loadBodySurfaceData} from './body.js';
 import {createFabricStudio} from './studio.js';
@@ -34,7 +35,15 @@ controls.enableZoom = true;
 controls.minZoom = 0.72;
 controls.maxZoom = 2.7;
 
-const bodyData = await loadBodySurfaceData(new URL('../../body-surface-data.json', import.meta.url));
+const model = selectedModel(location.search);
+const modelSelect = document.getElementById('bodyModel');
+for (const {id, label} of MODELS) modelSelect.add(new Option(label, id, false, id === model.id));
+modelSelect.addEventListener('change', () => {
+  const url = new URL(location.href);
+  url.searchParams.set('model', modelSelect.value);
+  location.assign(url);
+});
+const bodyData = await loadBodySurfaceData(new URL(model.data, import.meta.url));
 const body = createBody({THREE, bodyGroup, material: limbMat, bodyData});
 attachUpperBody({
   THREE,

@@ -20,6 +20,9 @@ import * as THREE from 'three';
  */
 
 const FIXED_STEP = 1 / 60;
+// Share of the velocity difference to the neighbours removed each step. Flesh
+// moves as a mass; this damps the fine ripples that make a surface look rubbery.
+const VISCOSITY = 0.3;
 const MAX_SUBSTEPS = 4;
 const GRID_CELL = 0.05;
 const STITCH_TOLERANCE = 1e-5;
@@ -599,9 +602,17 @@ export function createSoftSkin({
         ay += grip * ((pressTarget[o + 1] * share + loadTarget[o + 1] * (1 - share)) - dy);
         az += grip * ((pressTarget[o + 2] * share + loadTarget[o + 2] * (1 - share)) - dz);
       }
-      let vx = (velocity[o] + ax * dt) * damping;
-      let vy = (velocity[o + 1] + ay * dt) * damping;
-      let vz = (velocity[o + 2] + az * dt) * damping;
+      let flowX = 0, flowY = 0, flowZ = 0;
+      for (let p = neighbourStart[index]; p < end; p++) {
+        const q = neighbour[p] * 3;
+        flowX += velocity[q] - velocity[o];
+        flowY += velocity[q + 1] - velocity[o + 1];
+        flowZ += velocity[q + 2] - velocity[o + 2];
+      }
+      const viscosity = degree ? VISCOSITY / degree : 0;
+      let vx = (velocity[o] + flowX * viscosity + ax * dt) * damping;
+      let vy = (velocity[o + 1] + flowY * viscosity + ay * dt) * damping;
+      let vz = (velocity[o + 2] + flowZ * viscosity + az * dt) * damping;
       let x = dx + vx * dt;
       let y = dy + vy * dt;
       let z = dz + vz * dt;
