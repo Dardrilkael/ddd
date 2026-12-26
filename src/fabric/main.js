@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {createScene} from '../core/scene.js';
-import {createProceduralLowerBody} from './body.js';
+import {createBody, loadBodySurfaceData} from './body.js';
 import {createFabricStudio} from './studio.js';
 
 const $ = id => document.getElementById(id);
@@ -34,13 +34,9 @@ controls.enableZoom = true;
 controls.minZoom = 0.72;
 controls.maxZoom = 2.7;
 
-const body = createProceduralLowerBody({
-  THREE,
-  bodyGroup,
-  material: limbMat,
-  voxelStep: 0.045
-});
-const bodySource = 'procedural-sdf';
+const bodyData = await loadBodySurfaceData(new URL('../../body-surface-data.json', import.meta.url));
+const body = createBody({THREE, bodyGroup, material: limbMat, bodyData});
+const bodySource = 'parametric-surface';
 const rig = body.rig;
 const pelvis = body.pelvis;
 const fabric = createFabricStudio({THREE, bodyGroup, rig, limbMaterial: limbMat, pelvis, body});
@@ -49,8 +45,8 @@ for (const leg of fabric.hosiery.legs) leg.skin.visible = false;
 function frameFabric(view = 'front') {
   bodyGroup.updateMatrixWorld(true);
   const pelvisWorld = new THREE.Vector3().setFromMatrixPosition(pelvis.matrixWorld);
-  const target = pelvisWorld.clone().add(new THREE.Vector3(0, 0, -1.35));
-  const halfHeight = view === 'full' ? 3.95 : 2.85;
+  const target = pelvisWorld.clone().add(new THREE.Vector3(0, 0, -0.75));
+  const halfHeight = view === 'full' ? 3.95 : 4.05;
   const aspect = Math.max(0.1, innerWidth / innerHeight);
   camera.left = -halfHeight * aspect;
   camera.right = halfHeight * aspect;
