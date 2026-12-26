@@ -125,7 +125,7 @@ export function createFabricStudio({
   limbMaterial,
   pelvis = rig?.jointRegistry?.get('Pelvis')?.pivot,
   body = null
-}) {
+, extraSkin = []}) {
   if (!bodyGroup || !rig || !pelvis) {
     throw new Error('Fabric Studio needs a body group, a rig and a pelvis pivot.');
   }
@@ -157,7 +157,7 @@ export function createFabricStudio({
 
   // The fitting surface yields like soft tissue under fingertips and garments.
   const softSkin = body?.meshes?.length
-    ? createSoftSkin({THREE: Three, meshes: body.meshes, rig, firmness: SKIN_FIRMNESS})
+    ? createSoftSkin({THREE: Three, meshes: [...body.meshes, ...extraSkin], rig, firmness: SKIN_FIRMNESS})
     : null;
   const skirtToBody = new Three.Matrix4();
   const contactPoint = new Three.Vector3();

@@ -45,7 +45,7 @@ modelSelect.addEventListener('change', () => {
 });
 const bodyData = await loadBodySurfaceData(new URL(model.data, import.meta.url));
 const body = createBody({THREE, bodyGroup, material: limbMat, bodyData});
-attachUpperBody({
+const upper = attachUpperBody({
   THREE,
   body,
   bodyGroup,
@@ -54,7 +54,8 @@ attachUpperBody({
 const bodySource = 'parametric-surface';
 const rig = body.rig;
 const pelvis = body.pelvis;
-const fabric = createFabricStudio({THREE, bodyGroup, rig, limbMaterial: limbMat, pelvis, body});
+const fabric = createFabricStudio({THREE, bodyGroup, rig, limbMaterial: limbMat, pelvis, body, extraSkin: upper.meshes});
+document.getElementById('bounceBody').addEventListener('click', () => fabric.softSkin?.bounce());
 for (const leg of fabric.hosiery.legs) leg.skin.visible = false;
 
 function frameFabric(view = 'front') {
@@ -100,7 +101,7 @@ const dragWorld = new THREE.Vector3();
 const skirtTarget = () => skirtVisible ? fabric.skirtMeshes() : [];
 const legwearTarget = () => legwearVisible ? fabric.hosieryMeshes() : [];
 // Bare skin is picked only when no garment sits in front of it.
-const skinMeshes = () => fabric.softSkin ? body.meshes : [];
+const skinMeshes = () => fabric.softSkin?.meshes ?? [];
 const skinNormalMatrix = new THREE.Matrix3();
 const skinToBody = new THREE.Matrix4();
 let skinPointer = null;
@@ -162,7 +163,7 @@ function beginPointer(event) {
     }
   }
   const softSkin = fabric.softSkin;
-  if (softSkin && body.meshes.includes(hit.object)) {
+  if (softSkin && softSkin.meshes.includes(hit.object)) {
     const local = bodyGroup.worldToLocal(hit.point.clone());
     const press = softSkin.beginPress(local, skinLocalNormal(hit));
     if (press >= 0) {

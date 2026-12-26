@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {createBodyDynamics} from './body-dynamics.js';
 
 /**
  * Soft-body layer for the parametric skin.
@@ -450,6 +451,22 @@ export function createSoftSkin({
 
   assignTissue();
 
+  // Whole-body momentum, layered under the fine press and garment response.
+  const dynamics = createBodyDynamics(rest, vertexCount, i => scales[0][i] * (1 - 0.5 * scales[1][i]));
+  const offset = [0, 0, 0];
+  let dynamicsShown = false;
+
+  function writeDynamics() {
+    for (let i = 0; i < vertexCount; i++) {
+      const slot = slots[slotIndex[i]];
+      const w = (i - slot.base) * 3;
+      // Rewrite the fine layer first so the bulk offset never accumulates.
+      writeVertex(i, awake[i] === 1);
+      dynamics.offset(i, offset);
+      for (let k = 0; k < 3; k++) slot.position.array[w + k] += offset[k];
+    }
+  }
+
   function wake(index) {
     if (awake[index]) return;
     awake[index] = 1;
@@ -749,6 +766,10 @@ export function createSoftSkin({
       retiredMark[index] = 0;
     }
     retired.length = 0;
+    if (dynamics.active || dynamicsShown) {
+      writeDynamics();
+      dynamicsShown = dynamics.active;
+    }
     slots.forEach((slot, s) => {
       if (!slotDirty[s]) return;
       slot.position.needsUpdate = true;
@@ -764,6 +785,7 @@ export function createSoftSkin({
     while (accumulator >= FIXED_STEP && iterations < MAX_SUBSTEPS) {
       applyPresses(FIXED_STEP);
       integrate(FIXED_STEP);
+      dynamics.step(FIXED_STEP);
       accumulator -= FIXED_STEP;
       iterations++;
     }
@@ -794,6 +816,7 @@ export function createSoftSkin({
     press.radius = baseRadius * radiusScaleAt(press.tissueIndex) * press.radiusScale;
     buildRegion(press);
     presses.push(press);
+    dynamics.impulse(press.center, press.direction, 0.5 * press.strength);
     return press.id;
   }
 
@@ -895,6 +918,8 @@ export function createSoftSkin({
   }
 
   function reset() {
+    dynamics.reset();
+    dynamicsShown = false;
     displacement.fill(0);
     velocity.fill(0);
     pressWeight.fill(0);
@@ -976,6 +1001,7 @@ export function createSoftSkin({
     reset,
     setFirmness,
     setTissue,
+    bounce: () => dynamics.bounce(),
     regionAt,
     depthAt,
     displacementAt,
