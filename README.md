@@ -44,6 +44,7 @@ The page loads Three.js through an import map, so the browser needs internet acc
 npm run check
 npm run check:syntax
 npm run test:geometry
+npm run test:upper-body
 npm run test:body-surface
 npx playwright install chromium
 npm run test:browser
@@ -57,6 +58,7 @@ Generated screenshots and metrics are written beneath `render-output/`, which is
 
 - `src/fabric/body.js` — public factory and local data loader for the parametric fitting surface.
 - `src/fabric/parametric-body.js` — table-driven indexed torso, waist, legs, feet, and bridge geometry.
+- `src/fabric/upper-body/` — opt-in trunk, shoulder, arm and hand surface; see `docs/upper-body.md`.
 - `src/fabric/geometry.js` — garment surface sampling and legwear geometry.
 - `src/fabric/drape.js` — fixed-step cloth solver.
 - `src/fabric/hosiery.js` — legwear stretch and repair simulation.

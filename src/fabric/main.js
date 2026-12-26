@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {createScene} from '../core/scene.js';
 import {createBody, loadBodySurfaceData} from './body.js';
 import {createFabricStudio} from './studio.js';
-
+import {attachUpperBody} from './upper-body/upper-body.js';
 const $ = id => document.getElementById(id);
 const app = createScene(THREE, {alpha: true});
 const {scene, camera, renderer, controls, limbMat, bodyGroup} = app;
@@ -36,6 +36,12 @@ controls.maxZoom = 2.7;
 
 const bodyData = await loadBodySurfaceData(new URL('../../body-surface-data.json', import.meta.url));
 const body = createBody({THREE, bodyGroup, material: limbMat, bodyData});
+attachUpperBody({
+  THREE,
+  body,
+  bodyGroup,
+  material: limbMat
+});
 const bodySource = 'parametric-surface';
 const rig = body.rig;
 const pelvis = body.pelvis;

@@ -1,0 +1,505 @@
+/**
+ * Upper-body parametric surface: trunk, neck, shoulders, arms and hands as one
+ * indexed manifold in studio coordinates (Z up, +Y front, -X body-left).
+ * Two open boundaries: the lower ring joins the existing torso; the neck ring
+ * is closed by createNeckCapGeometry until a head exists.
+ */
+import * as THREE from 'three';
+import {ARM, DIGIT, FINGERS, LANDMARKS as L, THUMB, TRUNK} from './profiles.js';
+import {createCurve} from './spline.js';
+import {add, sub, scale, mix, length, normalize, cross, smooth, hermite,
+  createBuilder, holeLoop} from './mesh.js';
+
+const TAU = Math.PI * 2;
+export const COLUMNS = 168;              // matches the existing torso
+const HOLE_COLUMNS = 26, HOLE_ROWS = 10; // loop = 72 = 8 * 8 + 2 * 4
+const FINGER_SEGMENTS = 8, WEB_SEGMENTS = 4;
+const FINGER_ROWS = 18;
+const FLANK_GAP = 0.002, FLANK_SOFTNESS = 0.006; // H
+const DELTOID_STATION = 0.004;           // arm station of the shoulder cap
+const SHOULDER_END = 0.078;              // arm station where the shoulder loft ends
+const FAIR_RINGS = 9, FAIR_ITERATIONS = 300, FAIR_STEP = 0.35;
+
+// Scene floor is FOOT_BASELINE - 4. Stature and depth alignment were fitted by
+// matching reference hip and waist sections to the existing body (4.82 units/m).
+export const DEFAULT_FLOOR_Z = -4.54;
+export const DEFAULT_STATURE = 7.68;
+const DEPTH_OFFSET = -0.026;             // H; used when there is no seam
+export const DEFAULT_ABDUCTION = 12;     // degrees; the reference A-pose is ~43
+export const SEAM_RANGE = Object.freeze([0.60, 0.68]);
+
+const trunk = createCurve(TRUNK);
+const arm = createCurve(ARM);
+const digit = createCurve(DIGIT);
+
+/** Radius of an asymmetric superellipse along a direction (cos, sin). */
+function polarRadius(c, s, a, front, back, n) {
+  const b = s >= 0 ? front : back;
+  return Math.pow(Math.pow(Math.abs(c) / a, n) + Math.pow(Math.abs(s) / b, n), -1 / n);
+}
+
+/**
+ * Trunk section point from the measured radial profile; angle 0 faces front,
+ * positive turns toward +X. Catmull-Rom between the 15-degree samples,
+ * mirrored at the front and back so the midline stays smooth.
+ */
+function trunkPoint(f, angle, H) {
+  const last = TRUNK[0].length - 3;
+  const position = Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle))) / Math.PI * last;
+  const i = Math.min(last - 1, Math.floor(position)), t = position - i, t2 = t * t, t3 = t2 * t;
+  const sample = k => trunk(f, 2 + (k < 0 ? -k : k > last ? 2 * last - k : k));
+  const [a, b, c, d] = [i - 1, i, i + 1, i + 2].map(sample);
+  const r = H * 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (3 * b - a - 3 * c + d) * t3);
+  return [r * Math.sin(angle), r * Math.cos(angle) + trunk(f, 1) * H, 0];
+}
+
+function trunkHeights(f0) {
+  const span = (a, b, n) => Array.from({length: n}, (_, i) => a + (b - a) * i / n);
+  const lower = Math.ceil((L.armpit - f0) / 0.0035);
+  return [...span(f0, L.armpit, lower), ...span(L.armpit, L.shoulderTop, HOLE_ROWS),
+    ...span(L.shoulderTop, L.neckTop, 30), L.neckTop];
+}
+
+/**
+ * The reference was measured with its arms out (~43 degrees). Lowering them
+ * presses the flank, so ease the trunk's side inward below the armpit.
+ */
+function besideArm(x, f, H, abduction) {
+  const weight = smooth((L.armpit + 0.02 - f) / 0.02);
+  if (weight === 0) return x;
+  const alpha = abduction * Math.PI / 180;
+  const s = Math.max(ARM[0][0], (L.shoulderJoint - f) / Math.cos(alpha));
+  const limit = (L.shoulderJointX + s * Math.sin(alpha) - arm(s, 1) / Math.cos(alpha) - FLANK_GAP) * H;
+  const knee = limit - FLANK_SOFTNESS * H, size = Math.abs(x);
+  if (size <= knee) return x;
+  const eased = limit - FLANK_SOFTNESS * H * Math.exp(-(size - knee) / (FLANK_SOFTNESS * H));
+  return Math.sign(x) * (size + (eased - size) * weight);
+}
+
+function buildTrunk(mesh, {H, floorZ, offsetY, seam, abduction}) {
+  const f0 = seam ? (seam.z - floorZ) / H : 0.62;
+  if (f0 < SEAM_RANGE[0] - 1e-5 || f0 > SEAM_RANGE[1] + 1e-5) {
+    throw new Error('Seam is at ' + f0.toFixed(3) + ' H; supported range is '
+      + SEAM_RANGE.join('-') + '. Check the stature and floorZ options.');
+  }
+  const uniform = Array.from({length: COLUMNS}, (_, c) => -Math.PI + TAU * c / COLUMNS);
+  const seamAngles = seam
+    ? seam.points.map((p, c) => {
+      const a = Math.atan2(p[0], p[1] - offsetY - trunk(f0, 1) * H);
+      return c === 0 && a > 0 ? a - TAU : a;
+    })
+    : uniform;
+  const heights = trunkHeights(f0);
+  const blendEnd = Math.min(f0 + 0.06, L.armpit - 0.004);
+  const span = blendEnd - f0;
+  const rows = heights.map((f, row) => {
+    const t = (f - f0) / span;
+    return uniform.map((angle, c) => {
+      if (seam && row === 0) return mesh.vertex([...seam.points[c]]);
+      const a = seamAngles[c] + (angle - seamAngles[c]) * smooth(t);
+      const p = trunkPoint(f, a, H);
+      p[1] += offsetY;
+      p[0] = besideArm(p[0], f, H, abduction);
+      p[2] = floorZ + f * H;
+      if (seam && t < 1) {
+        // Hermite correction: matches the seam position and dP/dz, vanishes C1.
+        const base = trunkPoint(f0, seamAngles[c], H);
+        const ahead = trunkPoint(f0 + 1e-5, seamAngles[c], H);
+        const t2 = t * t, t3 = t2 * t;
+        for (let k = 0; k < 2; k++) {
+          const delta = seam.points[c][k] - base[k] - (k ? offsetY : 0);
+          const slope = seam.slopes[c][k] * H - (ahead[k] - base[k]) / 1e-5;
+          p[k] += delta * (2 * t3 - 3 * t2 + 1) + slope * span * (t3 - 2 * t2 + t);
+        }
+      }
+      return mesh.vertex(p);
+    });
+  });
+
+  const holeRow = heights.findIndex(f => Math.abs(f - L.armpit) < 1e-9);
+  const holeStart = side => COLUMNS / 2 + side * COLUMNS / 4 - HOLE_COLUMNS / 2;
+  const inHole = (r, c) => r >= holeRow && r < holeRow + HOLE_ROWS
+    && [-1, 1].some(side => c >= holeStart(side) && c < holeStart(side) + HOLE_COLUMNS);
+  for (let r = 0; r + 1 < rows.length; r++) {
+    for (let c = 0; c < COLUMNS; c++) {
+      const d = (c + 1) % COLUMNS;
+      if (inHole(r, c)) continue;
+      // Columns advance clockwise seen from above, hence the column-first order.
+      mesh.faces.push([rows[r][c], rows[r + 1][d], rows[r][d]], [rows[r][c], rows[r + 1][c], rows[r + 1][d]]);
+    }
+  }
+  const hole = side => {
+    const set = new Set();
+    for (let r = holeRow; r <= holeRow + HOLE_ROWS; r++) {
+      for (let c = 0; c <= HOLE_COLUMNS; c++) {
+        if (r === holeRow || r === holeRow + HOLE_ROWS || c === 0 || c === HOLE_COLUMNS) {
+          set.add(rows[r][holeStart(side) + c]);
+        }
+      }
+    }
+    return set;
+  };
+  const mirror = new Map();
+  rows.forEach(row => row.forEach((v, c) => mirror.set(v, row[(COLUMNS - c) % COLUMNS])));
+  return {rows, hole, mirror, f0};
+}
+
+/** Right arm, hand and digits (+X); the left side is mirrored afterwards. */
+function buildArm(mesh, hole, {H, floorZ, offsetY, abduction}) {
+  const alpha = abduction * Math.PI / 180;
+  const axis = [Math.sin(alpha), 0, -Math.cos(alpha)];
+  const out = [Math.cos(alpha), 0, Math.sin(alpha)];
+  const front = [0, 1, 0];
+  const origin = [L.shoulderJointX * H, offsetY + L.shoulderJointDepth * H, floorZ + L.shoulderJoint * H];
+  const at = (s, x, y) => add(add(add(origin, scale(axis, s * H)), scale(out, x)), scale(front, y));
+
+  let loop = holeLoop(mesh.faces, hole);
+  const K = loop.length;
+  if (K !== 2 * (HOLE_COLUMNS + HOLE_ROWS)) throw new Error('Unexpected arm opening size ' + K + '.');
+  const mid = loop.reduce((m, v) => add(m, scale(mesh.points[v], 1 / K)), [0, 0, 0]);
+  const holeAngle = v => Math.atan2(mesh.points[v][1] - mid[1], mesh.points[v][2] - mid[2]);
+  const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+  const start = 80 * Math.PI / 180;
+  const uniform = Array.from({length: K}, (_, j) => start - TAU * j / K);
+  const distance = i => Math.abs(wrap(holeAngle(loop[i]) - start));
+  const first = loop.reduce((best, _, i) => distance(i) < distance(best) ? i : best, 0);
+  loop = loop.slice(first).concat(loop.slice(0, first));
+  const fromHole = loop.map((v, j) => uniform[j] + wrap(holeAngle(v) - uniform[j]));
+
+  // Knuckle-row angles: evenly spaced along the flat faces so digits get equal width.
+  const end = ARM.at(-1);
+  const across = 4 * FINGER_SEGMENTS;
+  const half = end[2] * 0.97;
+  const thick = y => end[1] * Math.pow(1 - Math.pow(Math.abs(y) / end[2], end[4]), 1 / end[4]);
+  const knuckle = Array.from({length: K}, (_, j) => {
+    const dorsal = j <= across;
+    const palmar = j >= across + WEB_SEGMENTS && j <= 2 * across + WEB_SEGMENTS;
+    if (dorsal || palmar) {
+      const p = dorsal ? j : 2 * across + WEB_SEGMENTS - j;
+      const y = half * (1 - 2 * p / across);
+      const a = Math.atan2(y, dorsal ? thick(y) : -thick(y));
+      return uniform[j] + wrap(a - uniform[j]);
+    }
+    const corner = Math.atan2(half, thick(half));
+    const ulnar = j < across + WEB_SEGMENTS;
+    const t = (j - (ulnar ? across : 2 * across + WEB_SEGMENTS)) / WEB_SEGMENTS;
+    const a0 = ulnar ? -corner : Math.PI - corner;
+    const a = a0 - t * (Math.PI - 2 * corner);
+    return uniform[j] + wrap(a - uniform[j]);
+  });
+
+  const ring = (s, j) => {
+    const shape = smooth((s - L.wrist + 0.06) / 0.08);
+    let a = uniform[j] + (knuckle[j] - uniform[j]) * shape;
+    a = fromHole[j] + (a - fromHole[j]) * smooth((s - 0.05) / 0.08);
+    const c = Math.cos(a), n = Math.sin(a);
+    const r = polarRadius(c, n, arm(s, 1) * (1 - 0.12 * (1 - smooth((s - 0.05) / 0.06))), arm(s, 2), arm(s, 3), arm(s, 4)) * H;
+    return at(s, r * c, r * n);
+  };
+
+  // Shoulder: Hermite from the trunk surface into the first free arm ring.
+  const onLoop = new Set(loop);
+  const continuation = loop.map(v => {
+    let sum = [0, 0, 0];
+    for (const face of mesh.faces) {
+      if (!face.includes(v)) continue;
+      for (const n of face) if (!onLoop.has(n)) sum = add(sum, normalize(sub(mesh.points[v], mesh.points[n])));
+    }
+    return normalize(sum);
+  });
+  const s1 = SHOULDER_END;
+  const shoulder = loop.map((v, j) => {
+    const p0 = mesh.points[v], p1 = ring(s1, j);
+    const chord = length(sub(p1, p0));
+    const top = smooth(0.5 + 0.8 * Math.cos(fromHole[j]));
+    // The armpit is a crease: its lower edge leaves sideways, not along the trunk.
+    const leave = normalize(mix(normalize(sub(p1, p0)), continuation[j], 0.5 * (0.3 + 0.7 * top)));
+    const arrive = normalize(sub(ring(s1 + 1e-4, j), p1));
+    const direct = t => hermite(p0, scale(leave, 0.35 * chord), p1, scale(arrive, chord), t);
+    // Upper and outer paths pass through a deltoid ring centred on the joint.
+    const weight = smooth(Math.cos(fromHole[j]) * 1.25);
+    if (weight === 0) return direct;
+    const cap = ring(DELTOID_STATION, j);
+    const first = length(sub(cap, p0)), second = length(sub(p1, cap));
+    const split = first / (first + second);
+    const through = normalize(sub(p1, p0));
+    const outward = normalize(mix(through, [1, 0, 0], 0.35 * weight));
+    return t => {
+      const domed = t < split
+        ? hermite(p0, scale(normalize(mix(leave, [1, 0, 0], 0.5 * weight)), first),
+          cap, scale(outward, first), t / split)
+        : hermite(cap, scale(outward, second), p1, scale(arrive, second), (t - split) / (1 - split));
+      return mix(direct(t), domed, weight);
+    };
+  });
+  const shoulderRows = 20;
+  let rows = mesh.loft(loop, shoulderRows, (r, j) => shoulder[j](r / shoulderRows));
+
+  fair(mesh, rows.slice(0, 1).flat(), rows.slice(1, -1).flat());
+
+  // Upper arm, elbow and forearm, ending just past the wrist.
+  const palmStart = L.wrist + 0.008, palmEnd = L.knuckle - 0.014;
+  const armRows = 50;
+  rows = mesh.loft(rows.at(-1), armRows, (r, j) => ring(s1 + (palmStart - s1) * r / armRows, j));
+
+  // Palm, with a rectangular opening on the radial side for the thumb.
+  const thumbRows = 6, thumbFirst = K - 6;
+  const palm = mesh.loft(rows.at(-1), thumbRows,
+    (r, j) => ring(palmStart + (palmEnd - palmStart) * r / thumbRows, j),
+    (r, j) => j < thumbFirst);
+  const thumbHole = new Set();
+  for (let r = 0; r <= thumbRows; r++) {
+    for (let j = thumbFirst; j <= K; j++) {
+      if (r === 0 || r === thumbRows || j === thumbFirst || j === K) thumbHole.add(palm[r][j % K]);
+    }
+  }
+  const distal = mesh.loft(palm.at(-1), 5, (r, j) => ring(palmEnd + (L.knuckle - palmEnd) * r / 5, j)).at(-1);
+  const thumbLoop = holeLoop(mesh.faces, thumbHole);
+
+  // Split the knuckle row into four loops; neighbours share a web edge.
+  const webs = [];
+  for (let i = 0; i <= 4; i++) {
+    // Each web path runs from the dorsal face (index a) to the palmar face (index b).
+    const a = i * FINGER_SEGMENTS, b = 2 * across + WEB_SEGMENTS - a;
+    const path = [distal[a]];
+    for (let k = 1; k < WEB_SEGMENTS; k++) {
+      if (i === 4) path.push(distal[a + k]);              // ulnar edge of the hand
+      else if (i === 0) path.push(distal[K - k]);         // radial edge of the hand
+      else path.push(mesh.vertex(mix(mesh.points[distal[a]], mesh.points[distal[b]], k / WEB_SEGMENTS)));
+    }
+    path.push(distal[b % K]);
+    webs.push(path);
+  }
+  const digits = [];
+  const slot = 2 * half / FINGERS.length;      // knuckle width per finger
+  FINGERS.forEach((finger, i) => {
+    const a = i * FINGER_SEGMENTS, b = 2 * across + WEB_SEGMENTS - a - FINGER_SEGMENTS;
+    const base = [
+      ...distal.slice(a, a + FINGER_SEGMENTS),
+      ...webs[i + 1].slice(0, -1),
+      ...distal.slice(b, b + FINGER_SEGMENTS),
+      ...webs[i].slice(1).reverse()
+    ];
+    const center = base.reduce((m, v) => add(m, scale(mesh.points[v], 1 / base.length)), [0, 0, 0]);
+    const spread = (1.5 - i) * 0.035;
+    const direction = normalize(add(axis, scale(front, spread)));
+    digits.push({name: finger.name, ...buildDigit(mesh, base, {
+      center, direction, length: finger.length * H,
+      radius: Math.min(finger.radius, 0.46 * slot) * H,
+      curl: scale(out, -0.10 * finger.length * H), lead: 0.16
+    })});
+  });
+
+  const center = thumbLoop.reduce((m, v) => add(m, scale(mesh.points[v], 1 / thumbLoop.length)), [0, 0, 0]);
+  const direction = normalize(add(add(scale(axis, 0.78), scale(front, 0.58)), scale(out, -0.22)));
+  digits.push({name: 'thumb', ...buildDigit(mesh, thumbLoop, {
+    center, direction, length: THUMB.length * H, radius: Math.min(THUMB.radius, 0.0075) * H,
+    curl: scale(out, -0.05 * THUMB.length * H), lead: 0.3
+  })});
+  return {origin, axis, digits};
+}
+
+/**
+ * Bi-Laplacian fairing of the shoulder: relaxes the lofted rows and a band of
+ * trunk around the opening so curvature flows across the junction. Vertices
+ * outside the region, including the lower seam and neck ring, stay fixed.
+ */
+function fair(mesh, loop, lofted) {
+  const neighbors = new Map();
+  for (const face of mesh.faces) {
+    for (const a of face) {
+      if (!neighbors.has(a)) neighbors.set(a, new Set());
+      for (const b of face) if (b !== a) neighbors.get(a).add(b);
+    }
+  }
+  const free = new Set([...loop, ...lofted]);
+  let front = loop;
+  for (let ring = 0; ring < FAIR_RINGS; ring++) {
+    front = front.flatMap(v => [...neighbors.get(v)]).filter(v => !free.has(v) && free.add(v));
+  }
+  const support = new Set([...free].flatMap(v => [v, ...neighbors.get(v)]));
+  const laplacian = new Map();
+  for (let iteration = 0; iteration < FAIR_ITERATIONS; iteration++) {
+    for (const v of support) {
+      let sum = [0, 0, 0];
+      for (const n of neighbors.get(v)) sum = add(sum, mesh.points[n]);
+      laplacian.set(v, sub(scale(sum, 1 / neighbors.get(v).size), mesh.points[v]));
+    }
+    for (const v of free) {
+      let sum = [0, 0, 0];
+      for (const n of neighbors.get(v)) sum = add(sum, laplacian.get(n));
+      const second = sub(scale(sum, 1 / neighbors.get(v).size), laplacian.get(v));
+      mesh.points[v] = add(mesh.points[v], scale(second, -FAIR_STEP));
+    }
+  }
+}
+
+/** Loft a finger or thumb from a base loop to a rounded tip. */
+function buildDigit(mesh, base, {center, direction, length: size, radius, curl, lead}) {
+  const K = base.length;
+  const side = normalize(cross(direction, [0, 1, 0]));      // thickness axis
+  const broad = normalize(cross(side, direction));          // width axis
+  const e1 = side[0] >= 0 ? side : scale(side, -1);
+  const e2 = broad[1] >= 0 ? broad : scale(broad, -1);
+  const angleOf = v => {
+    const d = sub(mesh.points[v], center);
+    return Math.atan2(d[0] * e2[0] + d[1] * e2[1] + d[2] * e2[2], d[0] * e1[0] + d[1] * e1[1] + d[2] * e1[2]);
+  };
+  // Even angular spacing in loop order, phased to best fit the base loop.
+  const raw = base.map(angleOf);
+  let sx = 0, sy = 0;
+  raw.forEach((a, j) => { const d = a + TAU * j / K; sx += Math.cos(d); sy += Math.sin(d); });
+  const phase = Math.atan2(sy, sx);
+  const axisAt = t => add(add(center, scale(direction, size * t)), scale(curl, t * t));
+  const ring = (t, j) => {
+    const a = phase - TAU * j / K;
+    const cap = t > 0.86 ? Math.sqrt(Math.max(0.09, 1 - ((t - 0.86) / 0.155) ** 2)) : 1;
+    const r = radius * digit(t, 1) * cap;
+    return add(axisAt(t), add(scale(e1, r * Math.cos(a)), scale(e2, r * Math.sin(a))));
+  };
+  const parameter = r => lead + (1 - lead) * (r - 4) / (FINGER_ROWS - 4);
+  const rows = mesh.loft(base, FINGER_ROWS, (r, j) => {
+    if (r >= 4) return ring(parameter(r), j);
+    const p0 = mesh.points[base[j]], p1 = ring(lead, j);
+    const reach = scale(direction, length(sub(p1, p0)));
+    return hermite(p0, reach, p1, reach, r / 4);
+  });
+  mesh.close(rows.at(-1), axisAt(1.015));
+  return {baseCenter: center, tip: axisAt(1.015)};
+}
+
+/** Append the mirror image (-X) of everything built after the trunk. */
+function mirrorArm(mesh, trunkMirror, firstPoint, firstFace) {
+  const map = new Map(trunkMirror);
+  const count = mesh.points.length;
+  for (let v = firstPoint; v < count; v++) {
+    const p = mesh.points[v];
+    map.set(v, mesh.vertex([-p[0], p[1], p[2]]));
+  }
+  const faces = mesh.faces.length;
+  for (let i = firstFace; i < faces; i++) {
+    const [a, b, c] = mesh.faces[i];
+    mesh.faces.push([map.get(a), map.get(c), map.get(b)]);
+  }
+}
+
+/**
+ * @param options.seam  optional {points: [168 x [x,y,z]], slopes: [168 x [dx/dz, dy/dz]], z}
+ * @param options.stature, options.floorZ  scene units
+ * @param options.abductionDegrees  arm angle away from vertical
+ */
+export function createUpperBodyGeometry({
+  THREE: Three = THREE, seam = null, stature = DEFAULT_STATURE, floorZ = DEFAULT_FLOOR_Z,
+  abductionDegrees = DEFAULT_ABDUCTION
+} = {}) {
+  // Align the reference depth axis with the seam midline when there is one.
+  const offsetY = seam
+    ? (Math.max(...seam.points.map(p => p[1])) + Math.min(...seam.points.map(p => p[1]))) / 2
+      - trunk((seam.z - floorZ) / stature, 1) * stature
+    : DEPTH_OFFSET * stature;
+  const frame = {H: stature, floorZ, offsetY, seam, abduction: abductionDegrees};
+  const mesh = createBuilder();
+  const {rows, hole, mirror, f0} = buildTrunk(mesh, frame);
+  const firstPoint = mesh.points.length, firstFace = mesh.faces.length;
+  const unfaired = mesh.points.slice(0, firstPoint);
+  const right = buildArm(mesh, hole(1), frame);
+  // Fairing also relaxed trunk vertices around the right opening. Mirror those
+  // displacements (not positions) so an asymmetric seam blend is preserved.
+  unfaired.forEach((before, v) => {
+    const delta = sub(mesh.points[v], before);
+    if (!delta.some(d => d !== 0)) return;
+    const other = mirror.get(v);
+    mesh.points[other] = add(mesh.points[other], [-delta[0], delta[1], delta[2]]);
+  });
+  mirrorArm(mesh, mirror, firstPoint, firstFace);
+
+  // Compact away the unused hole interiors; the seam ring stays at indices 0..167.
+  const remap = new Int32Array(mesh.points.length).fill(-1);
+  const positions = [];
+  for (const face of mesh.faces) for (const v of face) remap[v] = 0;
+  mesh.points.forEach((p, v) => {
+    if (remap[v] === 0) { remap[v] = positions.length / 3; positions.push(...p); }
+  });
+  const geometry = new Three.BufferGeometry();
+  geometry.setAttribute('position', new Three.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(mesh.faces.flatMap(face => face.map(v => remap[v])));
+  geometry.computeVertexNormals();
+  if (seam?.normals) {
+    const normal = geometry.getAttribute('normal');
+    seam.normals.forEach((n, c) => normal.setXYZ(c, ...n));
+  }
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  geometry.name = 'Parametric upper body';
+  geometry.userData.bodySurface = {
+    kind: 'upper-body', columns: COLUMNS, stature, floorZ, seamHeightH: f0,
+    neckRing: rows.at(-1).map(v => remap[v]),
+    landmarks: {
+      shoulderOrigin: right.origin, armAxis: right.axis,
+      digits: right.digits
+    }
+  };
+  return geometry;
+}
+
+/** Read the top ring of the existing studio-space torso grid (169 x 101). */
+export function readTorsoSeam(torso) {
+  const {angularSegments: n, verticalSegments: rows} = torso.userData.bodySurface;
+  if (n !== COLUMNS) throw new Error('Torso must have ' + COLUMNS + ' columns.');
+  const p = torso.getAttribute('position'), normal = torso.getAttribute('normal');
+  const top = c => rows * (n + 1) + c, below = c => (rows - 1) * (n + 1) + c;
+  const read = (attribute, i) => [attribute.getX(i), attribute.getY(i), attribute.getZ(i)];
+  const columns = Array.from({length: n}, (_, c) => c);
+  return {
+    z: p.getZ(top(0)),
+    points: columns.map(c => read(p, top(c))),
+    slopes: columns.map(c => {
+      const dz = p.getZ(top(c)) - p.getZ(below(c));
+      return [(p.getX(top(c)) - p.getX(below(c))) / dz, (p.getY(top(c)) - p.getY(below(c))) / dz];
+    }),
+    normals: columns.map(c => read(normal, top(c)))
+  };
+}
+
+/** Flat cap closing the neck until a head surface exists. */
+export function createNeckCapGeometry(upper, Three = THREE) {
+  const p = upper.getAttribute('position');
+  const ring = upper.userData.bodySurface.neckRing;
+  const points = ring.map(i => [p.getX(i), p.getY(i), p.getZ(i)]);
+  const center = points.reduce((m, q) => add(m, scale(q, 1 / points.length)), [0, 0, 0]);
+  const geometry = new Three.BufferGeometry();
+  geometry.setAttribute('position', new Three.Float32BufferAttribute([...center, ...points.flat()], 3));
+  geometry.setIndex(points.flatMap((_, i) => [0, (i + 1) % points.length + 1, i + 1]));
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  geometry.name = 'Parametric neck cap';
+  return geometry;
+}
+
+/**
+ * Opt-in: join the upper body to a body from createParametricBody. The existing
+ * meshes are not modified; only the waist cap is hidden until dispose().
+ * Arms must be left out of skirt-outline fitting, so body.meshes is untouched.
+ */
+export function attachUpperBody({THREE: Three = THREE, body, bodyGroup, material, ...options}) {
+  const geometry = createUpperBodyGeometry({THREE: Three, ...options, seam: readTorsoSeam(body.geometry)});
+  const meshes = [geometry, createNeckCapGeometry(geometry, Three)].map(g => {
+    const mesh = new Three.Mesh(g, material);
+    mesh.name = g.name;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    bodyGroup.add(mesh);
+    return mesh;
+  });
+  const cap = body.meshes.find(mesh => mesh.geometry.name === 'Parametric waist cap');
+  const wasVisible = cap?.visible;
+  if (cap) cap.visible = false;
+  return {
+    mesh: meshes[0], meshes,
+    dispose() {
+      for (const mesh of meshes) { mesh.removeFromParent(); mesh.geometry.dispose(); }
+      if (cap) cap.visible = wasVisible;
+    }
+  };
+}
