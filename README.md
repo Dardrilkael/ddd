@@ -46,6 +46,7 @@ npm run check
 npm run check:syntax
 npm run test:geometry
 npm run test:soft-skin
+npm run test:upper-body
 npm run test:body-surface
 npx playwright install chromium
 npm run test:browser

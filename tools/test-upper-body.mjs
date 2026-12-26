@@ -1,0 +1,200 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as THREE from 'three';
+import {createUpperBodyGeometry, createNeckCapGeometry, attachUpperBody, readTorsoSeam,
+  COLUMNS, DEFAULT_FLOOR_Z, DEFAULT_STATURE} from '../src/fabric/upper-body/upper-body.js';
+import {ARM, LANDMARKS as L, TRUNK} from '../src/fabric/upper-body/profiles.js';
+import {createCurve} from '../src/fabric/upper-body/spline.js';
+import {findSelfIntersections} from './surface-checks.mjs';
+
+const vector = (attribute, i) => new THREE.Vector3().fromBufferAttribute(attribute, i);
+
+function checkTopology(geometry, label) {
+  const p = geometry.getAttribute('position'), n = geometry.getAttribute('normal');
+  const index = geometry.index.array;
+  assert.ok([...p.array, ...n.array].every(Number.isFinite), label + ': non-finite data');
+  for (let i = 0; i < n.count; i++) assert.ok(Math.abs(vector(n, i).length() - 1) < 1e-4, label + ': normal ' + i);
+
+  const directed = new Set(), used = new Set(index);
+  let volume = 0;
+  // Measure from the seam plane so the open bottom contributes no volume.
+  const origin = new THREE.Vector3(0, 0, p.getZ(0));
+  for (let i = 0; i < index.length; i += 3) {
+    const [a, b, c] = [0, 1, 2].map(k => vector(p, index[i + k]));
+    const area = b.clone().sub(a).cross(c.clone().sub(a)).length() / 2;
+    assert.ok(area > 1e-9, label + ': degenerate triangle ' + i / 3);
+    volume += a.clone().sub(origin).dot(b.clone().sub(origin).cross(c.clone().sub(origin))) / 6;
+    for (let k = 0; k < 3; k++) {
+      const key = index[i + k] + ':' + index[i + (k + 1) % 3];
+      assert.ok(!directed.has(key), label + ': non-manifold or flipped edge ' + key);
+      directed.add(key);
+    }
+  }
+  assert.equal(used.size, p.count, label + ': unused vertices');
+  const boundary = new Map();
+  let edges = 0;
+  for (const key of directed) {
+    const [a, b] = key.split(':').map(Number);
+    if (!directed.has(b + ':' + a)) { boundary.set(a, b); edges++; } else if (a < b) edges++;
+  }
+  // Exactly two boundary loops (seam and neck) and no handles or extra shells.
+  const loops = [];
+  const pending = new Set(boundary.keys());
+  while (pending.size) {
+    const loop = [];
+    for (let v = pending.values().next().value; pending.delete(v); v = boundary.get(v)) loop.push(v);
+    loops.push(loop.sort((a, b) => a - b));
+  }
+  const neck = [...geometry.userData.bodySurface.neckRing].sort((a, b) => a - b);
+  assert.deepEqual(loops.sort((a, b) => a[0] - b[0]), [Array.from({length: COLUMNS}, (_, i) => i), neck],
+    label + ': boundary loops');
+  assert.equal(p.count - edges + index.length / 3, 0, label + ': Euler characteristic');
+  // The neck cap runs every rim edge in the opposite direction.
+  const cap = createNeckCapGeometry(geometry).index.array;
+  const rim = geometry.userData.bodySurface.neckRing;
+  for (let i = 0; i < cap.length; i += 3) {
+    const from = rim[cap[i + 1] - 1], to = rim[cap[i + 2] - 1];
+    assert.ok(directed.has(to + ':' + from), label + ': neck cap winding');
+  }
+  const capGeometry = createNeckCapGeometry(geometry), c = capGeometry.getAttribute('position');
+  for (let i = 0; i < cap.length; i += 3) {
+    const [a, b, d] = [0, 1, 2].map(k => vector(c, cap[i + k]));
+    volume += a.sub(origin).dot(b.sub(origin).cross(d.sub(origin))) / 6;
+  }
+  const H = geometry.userData.bodySurface.stature;
+  assert.ok(volume > 0.0015 * H ** 3 && volume < 0.03 * H ** 3, label + ': surface is inside out or collapsed (' + volume + ')');
+  assert.equal(findSelfIntersections(p, index).length, 0, label + ': self-intersection');
+}
+
+function checkShape(geometry) {
+  const {stature: H, floorZ, landmarks} = geometry.userData.bodySurface;
+  const p = geometry.getAttribute('position');
+  const points = Array.from({length: p.count}, (_, i) => [p.getX(i) / H, p.getY(i) / H, (p.getZ(i) - floorZ) / H]);
+  const within = (value, min, max, label) =>
+    assert.ok(value >= min && value <= max, label + ' = ' + value.toFixed(4) + ' outside ' + min + '..' + max);
+  within(Math.min(...points.map(q => q[2])), 0.39, 0.43, 'fingertip height (H)');
+  within(2 * Math.max(...points.filter(q => q[2] > 0.74).map(q => q[0])), 0.215, 0.27, 'shoulder breadth (H)');
+  within(Math.max(...points.map(q => q[2])), L.neckTop - 1e-6, L.neckTop + 1e-6, 'neck height (H)');
+  // Waist-to-shoulder midline must follow the measured front and back radii.
+  for (const [f, centre, front, ...rest] of TRUNK.filter(r => r[0] >= 0.62 && r[0] <= 0.745)) {
+    const near = points.filter(q => Math.abs(q[0]) < 1e-6 && Math.abs(q[2] - f) < 0.002);
+    const ys = near.map(q => q[1]);
+    within(Math.max(...ys) - Math.min(...ys), front + rest.at(-1) - 0.004, front + rest.at(-1) + 0.004,
+      'midline depth at ' + f);
+  }
+  assert.equal(landmarks.digits.length, 5);
+  for (const digit of landmarks.digits) assert.ok(digit.tip[0] > 0, digit.name + ' tip side');
+  const middle = landmarks.digits.find(d => d.name === 'middle').tip[2];
+  for (const digit of landmarks.digits) assert.ok(digit.tip[2] >= middle - 1e-9, 'middle finger is longest');
+
+  // Every vertex has a mirror partner (holds for the symmetric standalone model).
+  const key = q => q.map(v => Math.round(v * 1e5) + 0).join();
+  const keys = new Set(points.map(key));
+  for (const q of points) assert.ok(keys.has(key([-q[0], q[1], q[2]])), 'asymmetric vertex ' + q);
+}
+
+// Interpolation stays inside each table interval (no spline overshoot).
+for (const table of [TRUNK, ARM]) {
+  const curve = createCurve(table);
+  for (let i = 0; i + 1 < table.length; i++) {
+    for (let c = 1; c < table[0].length; c++) {
+      const [lo, hi] = [table[i][c], table[i + 1][c]].sort((a, b) => a - b);
+      for (let k = 0; k <= 20; k++) {
+        const value = curve(table[i][0] + (table[i + 1][0] - table[i][0]) * k / 20, c);
+        assert.ok(value >= lo - 1e-9 && value <= hi + 1e-9, 'spline overshoot');
+      }
+    }
+  }
+}
+
+const standalone = createUpperBodyGeometry();
+checkTopology(standalone, 'standalone');
+checkShape(standalone);
+const scaled = createUpperBodyGeometry({stature: DEFAULT_STATURE * 1.2, floorZ: -6});
+checkShape(scaled);
+assert.equal(scaled.index.count, standalone.index.count);
+assert.equal(createNeckCapGeometry(standalone).index.count, COLUMNS * 3);
+
+/** A studio-space 169 x 101 grid shaped like a torso whose top ring tapers and leans. */
+function syntheticTorso(f) {
+  const H = DEFAULT_STATURE, topZ = DEFAULT_FLOOR_Z + f * H, curve = createCurve(TRUNK);
+  const positions = [], indices = [];
+  for (let row = 0; row <= 100; row++) {
+    const z = topZ - 0.008 * (100 - row);
+    for (let c = 0; c <= COLUMNS; c++) {
+      const u = 2 * c / COLUMNS - 1, m = Math.abs(u);
+      const angle = Math.sign(u) * (m < 0.32 ? m / 0.32 * 0.26 : 0.26 + (m - 0.32) / 0.68 * (Math.PI - 0.26));
+      const grow = 1 + 0.15 * (z - topZ);
+      positions.push(curve(f, 8) * H * 1.06 * grow * Math.sin(angle),
+        curve(f, 2) * H * 0.94 * grow * Math.cos(angle) + 0.03, z);
+    }
+  }
+  for (let row = 0; row < 100; row++) {
+    for (let c = 0; c < COLUMNS; c++) {
+      const a = row * (COLUMNS + 1) + c, b = a + COLUMNS + 1;
+      indices.push(a, b + 1, a + 1, a, b, b + 1);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.userData.bodySurface = {angularSegments: COLUMNS, verticalSegments: 100};
+  return geometry;
+}
+
+function checkSeam(upper, torso) {
+  const seam = readTorsoSeam(torso);
+  const p = upper.getAttribute('position'), n = upper.getAttribute('normal');
+  for (let c = 0; c < COLUMNS; c++) {
+    assert.ok(vector(p, c).distanceTo(new THREE.Vector3(...seam.points[c])) < 1e-6, 'seam gap ' + c);
+    assert.ok(vector(n, c).distanceTo(new THREE.Vector3(...seam.normals[c])) < 1e-6, 'seam normal ' + c);
+    // Second-order one-sided derivative: a plain secant would mix in curvature.
+    const step = vector(p, COLUMNS + c).multiplyScalar(4)
+      .sub(vector(p, c).multiplyScalar(3)).sub(vector(p, 2 * COLUMNS + c));
+    const expected = new THREE.Vector3(seam.slopes[c][0], seam.slopes[c][1], 1);
+    const degrees = THREE.MathUtils.radToDeg(step.angleTo(expected));
+    assert.ok(degrees < 3, 'seam tangent ' + c + ' differs by ' + degrees.toFixed(2) + ' degrees');
+  }
+}
+
+for (const f of [0.60, 0.643, 0.68]) {
+  const torso = syntheticTorso(f);
+  const upper = createUpperBodyGeometry({seam: readTorsoSeam(torso)});
+  checkTopology(upper, 'seam at ' + f);
+  checkSeam(upper, torso);
+}
+assert.throws(() => createUpperBodyGeometry({seam: readTorsoSeam(syntheticTorso(0.8))}), /supported range/);
+
+{
+  const group = new THREE.Group();
+  const cap = new THREE.Mesh(new THREE.BufferGeometry());
+  cap.geometry.name = 'Parametric waist cap';
+  const body = {geometry: syntheticTorso(0.643), meshes: [cap]};
+  const upper = attachUpperBody({body, bodyGroup: group, material: new THREE.MeshBasicMaterial()});
+  assert.equal(group.children.length, 2);
+  assert.equal(body.meshes.length, 1, 'arms must not enter the garment-fit mesh list');
+  assert.equal(cap.visible, false);
+  upper.dispose();
+  assert.equal(group.children.length, 0);
+  assert.equal(cap.visible, true);
+}
+
+const dataPath = path.resolve(process.argv[2] ?? 'body-surface-data.json');
+if (fs.existsSync(dataPath)) {
+  const {createParametricBody} = await import('../src/fabric/parametric-body.js');
+  const group = new THREE.Group(), material = new THREE.MeshStandardMaterial();
+  const body = createParametricBody({THREE, bodyGroup: group, material,
+    bodyData: JSON.parse(fs.readFileSync(dataPath, 'utf8'))});
+  const upper = attachUpperBody({body, bodyGroup: group, material});
+  checkTopology(upper.mesh.geometry, 'real torso');
+  checkSeam(upper.mesh.geometry, body.geometry);
+  upper.dispose();
+  body.dispose();
+  console.log('Upper body joined to the real torso.');
+} else {
+  console.log('SKIPPED real-torso integration: ' + dataPath + ' not found.');
+}
+console.log('Upper-body geometry tests passed.');

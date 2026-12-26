@@ -19,6 +19,7 @@ jobs:
       - run: npm run check:syntax
       - run: npm run test:geometry
       - run: npm run test:soft-skin
+      - run: npm run test:upper-body
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
       - name: Upload diagnostic renders

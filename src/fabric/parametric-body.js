@@ -1309,6 +1309,7 @@ function matchBridgeSeamCurvature(bridgeGeometry, legGeometries, transverseSegme
 
   for (let row = 0; row < rows; row++) {
     if (skipRows.has(row)) continue;
+
     for (let edge = 0; edge < 2; edge++) {
       const base = row * columns + (edge === 0 ? 0 : transverseSegments);
       const inwardStep = edge === 0 ? 1 : -1;
@@ -1444,6 +1445,96 @@ function matchBridgeSeamCurvature(bridgeGeometry, legGeometries, transverseSegme
  * The two leg shells are open on their inner side above the wedge start row.
  * This refined strip bridges them from the front, under the body and up the back.
  */
+/**
+ * Weld adjacent, numerically coincident samples along bridge rows.
+ * Seam curvature correction can bring terminal Float32 vertices together
+ * even when their original grid indices were distinct.
+ */
+function weldNearDuplicateBridgeRowVertices(
+  geometry, transverseSegments, toleranceMeters, minimumTriangleArea
+) {
+  const position = geometry.getAttribute('position');
+  const index = geometry.index;
+  const columns = transverseSegments + 1;
+
+  if (!position || !index || position.count % columns !== 0) {
+    throw new Error('Invalid bridge geometry for terminal vertex welding.');
+  }
+
+  const remap = new Uint32Array(position.count);
+  const toleranceSquared = toleranceMeters * toleranceMeters;
+  let weldedVertices = 0;
+
+  for (let row = 0; row < position.count / columns; row++) {
+    const start = row * columns;
+
+    for (let column = 0; column < columns; column++) {
+      const current = start + column;
+
+      if (column === 0) {
+        remap[current] = current;
+        continue;
+      }
+
+      const previous = remap[current - 1];
+      const dx = position.getX(current) - position.getX(previous);
+      const dy = position.getY(current) - position.getY(previous);
+      const dz = position.getZ(current) - position.getZ(previous);
+
+      if (dx * dx + dy * dy + dz * dz <= toleranceSquared) {
+        remap[current] = previous;
+        weldedVertices++;
+      } else {
+        remap[current] = current;
+      }
+    }
+  }
+
+  const source = index.array;
+  const valid = [];
+  let removedDegenerateTriangles = 0;
+
+  for (let i = 0; i < source.length; i += 3) {
+    const a = remap[source[i]];
+    const b = remap[source[i + 1]];
+    const c = remap[source[i + 2]];
+
+    if (a === b || b === c || c === a) {
+      removedDegenerateTriangles++;
+      continue;
+    }
+
+    const abx = position.getX(b) - position.getX(a);
+    const aby = position.getY(b) - position.getY(a);
+    const abz = position.getZ(b) - position.getZ(a);
+    const acx = position.getX(c) - position.getX(a);
+    const acy = position.getY(c) - position.getY(a);
+    const acz = position.getZ(c) - position.getZ(a);
+
+    const area = 0.5 * Math.hypot(
+      aby * acz - abz * acy,
+      abz * acx - abx * acz,
+      abx * acy - aby * acx
+    );
+
+    if (area <= minimumTriangleArea) {
+      throw new Error(
+        'Seam correction created a non-weldable degenerate bridge triangle '
+        + (i / 3) + ': ' + area + ' m².'
+      );
+    }
+
+    valid.push(a, b, c);
+  }
+
+  geometry.setIndex(valid);
+
+  return {
+    weldedVertices,
+    removedDegenerateTriangles
+  };
+}
+
 function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   const {surface, openingAt, rowMap, rowEase, edgeOffset, startRow, mirrorRow} = evaluator;
   const point = (angle, side, height) => surface(
@@ -1628,6 +1719,8 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   sourceToStudio(geometry);
   const seamContinuity = matchBridgeSeamCurvature(
     geometry, legGeometries, BRIDGE_TRANSVERSE_SEGMENTS, collapsedRowSet);
+  const postCorrectionWeld = weldNearDuplicateBridgeRowVertices(
+    geometry, BRIDGE_TRANSVERSE_SEGMENTS, 1e-9, minimumTriangleArea);
   geometry.computeVertexNormals();
   stitchBridgeBoundaryNormals(geometry, legGeometries, BRIDGE_TRANSVERSE_SEGMENTS);
 
@@ -1664,7 +1757,10 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     maximumDisplacementMeters: maximumAddedContourDisplacement,
     maximumCentralBlendDisplacementMeters: maximumCentralBlendDisplacement,
     maximumLocalizedFeatureDisplacementMeters: 0,
-    removedDegenerateTriangles,
+    removedDegenerateTriangles:
+      removedDegenerateTriangles + postCorrectionWeld.removedDegenerateTriangles,
+    postCorrectionWeldedVertices: postCorrectionWeld.weldedVertices,
+    postCorrectionRemovedDegenerateTriangles: postCorrectionWeld.removedDegenerateTriangles,
     removedOutsideCollapsedRows,
     collapsedRows,
     collapsedRowToleranceMeters: collapsedRowTolerance,
