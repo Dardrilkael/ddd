@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {createSkirtSurface, createLegSurface} from '../src/fabric/geometry.js';
 import {createDrape} from '../src/fabric/drape.js';
-import {createProceduralLowerBody, lowerBodyDistance} from '../src/fabric/body.js';
 
 const surface = createSkirtSurface();
 const skirtMesh = new THREE.Mesh(surface.geometry, new THREE.MeshBasicMaterial({side: THREE.DoubleSide}));
@@ -79,37 +78,3 @@ console.log('Skirt render vertices: ' + surface.geometry.attributes.position.cou
 console.log('Skirt drape particles: ' + drape.particleCount);
 console.log('Hosiery vertices per leg: ' + legRigs.length * 129 * 185 / legRigs.length);
 
-
-// The Fabric Lab body is generated at runtime as one continuous implicit
-// surface. Its attachment rig consists only of transform groups.
-const proceduralBodyGroup = new THREE.Group();
-const proceduralSkin = new THREE.MeshPhysicalMaterial({color: 0x98a3aa, roughness: 0.56});
-const proceduralBody = createProceduralLowerBody({
-  THREE,
-  bodyGroup: proceduralBodyGroup,
-  material: proceduralSkin,
-  voxelStep: 0.095
-});
-const bodyGeometry = proceduralBody.bodyMesh.geometry;
-assert.equal(proceduralBody.bodyMesh.userData.procedural.generatedAtRuntime, true);
-assert.equal(bodyGeometry.userData.surfaceGenerator, 'signed-distance field + marching tetrahedra');
-assert.ok(bodyGeometry.getAttribute('position').count > 1000);
-assert.ok(bodyGeometry.index.count > 3000);
-assert.ok([...bodyGeometry.getAttribute('position').array].every(Number.isFinite));
-assert.ok([...bodyGeometry.getAttribute('normal').array].every(Number.isFinite));
-assert.ok(bodyGeometry.boundingBox.min.z < -3.5, 'Generated body includes the feet');
-assert.ok(bodyGeometry.boundingBox.max.z > 3.4, 'The torso loft extends beyond the visible waist crop');
-assert.ok(lowerBodyDistance(0, 0, 1.9) < 0, 'The waist/torso loft stays continuous above the old flat cut');
-let visibleBodyMeshes = 0;
-proceduralBodyGroup.traverse(object => {
-  if (object.isMesh && object.visible) visibleBodyMeshes++;
-});
-assert.equal(visibleBodyMeshes, 1, 'The visible skin is one continuous generated mesh');
-for (const name of ['Left hip', 'Left knee', 'Left ankle', 'Right hip', 'Right knee', 'Right ankle']) {
-  assert.ok(proceduralBody.jointRegistry.get(name), 'Missing garment attachment anchor: ' + name);
-}
-assert.ok(Math.abs(proceduralBody.jointRegistry.get('Left hip').pivot.position.x + 0.52) < 1e-6);
-proceduralBody.dispose();
-proceduralSkin.dispose();
-
-console.log('Runtime implicit lower-body generation tests passed.');

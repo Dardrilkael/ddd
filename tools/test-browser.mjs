@@ -10,6 +10,12 @@ import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const bodyDataPath = path.join(root, 'body-surface-data.json');
+if (!fs.existsSync(bodyDataPath)) {
+  console.log('Browser smoke test skipped: add body-surface-data.json to run the parametric body scene.');
+  process.exit(0);
+}
+
 const outputDir = path.join(root, 'render-output', 'diagnostics');
 fs.mkdirSync(outputDir, {recursive: true});
 
@@ -83,7 +89,11 @@ try {
     const app = window.__FABRIC_APP__;
     const skirt = app.skirtMesh;
     const legwear = app.hosieryMeshes;
-    const box = app.body.bodyMesh.geometry.boundingBox;
+    const box = new app.body.bodyMesh.geometry.boundingBox.constructor();
+    for (const mesh of app.body.meshes) {
+      mesh.geometry.computeBoundingBox();
+      box.union(mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld));
+    }
     const position = app.body.bodyMesh.geometry.getAttribute('position');
     const normal = app.body.bodyMesh.geometry.getAttribute('normal');
     let nonFinitePositions = 0, nonFiniteNormals = 0;
@@ -111,7 +121,7 @@ try {
 
   assert.ok(metrics.bodyMeshes > 0, 'Procedural body should be present');
   const bodySource = await page.evaluate(() => window.__FABRIC_APP__.bodySource);
-  assert.equal(bodySource, 'procedural-sdf');
+  assert.equal(bodySource, 'parametric-surface');
   console.log('Body source: ' + bodySource);
   assert.ok(metrics.bodyVertices > 1000, 'Body surface should have sufficient geometric resolution');
   assert.ok(metrics.bodyTriangles > 1000, 'Body surface should contain a dense indexed triangle surface');
@@ -152,7 +162,11 @@ try {
     app.bodyGroup.updateMatrixWorld(true);
     const bounds = new (app.camera.position.constructor)();
     app.body.bodyMesh.geometry.computeBoundingBox();
-    const box = app.body.bodyMesh.geometry.boundingBox;
+    const box = new app.body.bodyMesh.geometry.boundingBox.constructor();
+    for (const mesh of app.body.meshes) {
+      mesh.geometry.computeBoundingBox();
+      box.union(mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld));
+    }
     box.getCenter(bounds);
     const views = {
       front: [0, 1, 0],

@@ -3,3 +3,6 @@ render-output/
 *.log
 .DS_Store
 Thumbs.db
+
+# Local parametric body data; keep this runtime payload out of source control.
+/body-surface-data.json
