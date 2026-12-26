@@ -212,7 +212,7 @@ button:active { transform:translateY(1px); }
 }
 
 
-/* Original Filament stylesheet hook mapping.
+/* Standalone cloth-simulation workspace styles.
    The supplied source sheet uses these selectors directly; keep the Fabric Lab
    markup on the same hooks so the original visual rules target real elements. */
 :root {
