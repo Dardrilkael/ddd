@@ -69,7 +69,7 @@ The Skin firmness slider in the Materials panel moves every part together: firme
 ## Project layout
 
 - `src/fabric/body.js` — public factory and local data loader for the parametric fitting surface.
-- `src/fabric/parametric-body.js` — table-driven indexed torso, waist, legs, feet, and bridge geometry.
+- `src/fabric/parametric-body.js` — table-driven indexed torso, waist, legs, feet, and bridge geometry. The inner-thigh bridge blends adductor, gracilis, pectineus and sartorius contours and, on the front of the strip, a midline vulvar cleft relief matched to the anatomical reference `224629-FSAN-1-surface.stl` (~7 cm wide at half depth, 8 mm amplitude, gated to the fork height band 3.22–3.34 m).
 - `src/fabric/geometry.js` — garment surface sampling and legwear geometry.
 - `src/fabric/drape.js` — fixed-step cloth solver.
 - `src/fabric/hosiery.js` — legwear stretch and repair simulation.
