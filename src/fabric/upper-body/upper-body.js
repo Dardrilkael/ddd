@@ -16,6 +16,13 @@ const HOLE_COLUMNS = 26, HOLE_ROWS = 10; // loop = 72 = 8 * 8 + 2 * 4
 const FINGER_SEGMENTS = 8, WEB_SEGMENTS = 4;
 const FINGER_ROWS = 18;
 const FLANK_GAP = 0.002, FLANK_SOFTNESS = 0.006; // H
+// Lower-pole fullness of the breast, in H (angles in radians). Sampled every
+// 15 degrees, the profile table thins the underside to 0.62 and 0.04 of the
+// projection 2 and 4 cm below the nipple line, where the anatomical STL
+// reference keeps 0.86-0.91 and 0.40-0.65: the breast reads as a round bump
+// on a flat chest. This restores 0.77 and 0.50 without moving the apex. The
+// bulge starts above 0.69 H, clear of the seam blends (at most 0.68 H).
+const LOWER_POLE = Object.freeze({row: 0.705, height: 0.0088, angle: 0.58, spread: 0.30, size: 0.0047});
 const DELTOID_STATION = 0.004;           // arm station of the shoulder cap
 const SHOULDER_END = 0.078;              // arm station where the shoulder loft ends
 const FAIR_RINGS = 9, FAIR_ITERATIONS = 300, FAIR_STEP = 0.35;
@@ -108,6 +115,19 @@ function besideArm(x, f, H, abduction) {
   return Math.sign(x) * (size + (eased - size) * weight);
 }
 
+/**
+ * Forward bulge in the lower pole of the breast. It is zero at the midline (the
+ * measured sternum depth holds), above the apex row and from the armpit up, so
+ * the arm opening and the nipple position do not move.
+ */
+function lowerPoleFullness(f, angle, H) {
+  const vertical = Math.exp(-0.5 * ((f - LOWER_POLE.row) / LOWER_POLE.height) ** 2)
+    * smooth((f - 0.69) / 0.008) * smooth((L.armpit - f) / 0.01);
+  const lateral = Math.exp(-0.5 * ((Math.abs(angle) - LOWER_POLE.angle) / LOWER_POLE.spread) ** 2)
+    - Math.exp(-0.5 * (LOWER_POLE.angle / LOWER_POLE.spread) ** 2);
+  return LOWER_POLE.size * H * vertical * Math.max(0, lateral);
+}
+
 function buildTrunk(mesh, {H, floorZ, offsetY, seam, abduction}) {
   const f0 = seam ? (seam.z - floorZ) / H : 0.62;
   if (f0 < SEAM_RANGE[0] - 1e-5 || f0 > SEAM_RANGE[1] + 1e-5) {
@@ -132,6 +152,7 @@ function buildTrunk(mesh, {H, floorZ, offsetY, seam, abduction}) {
       const p = trunkPoint(f, a, H);
       p[1] += offsetY;
       p[0] = besideArm(p[0], f, H, abduction);
+      p[1] += lowerPoleFullness(f, a, H);
       p[2] = floorZ + f * H;
       if (seam && t < 1) {
         // Hermite correction: matches the seam position and dP/dz, vanishes C1.
