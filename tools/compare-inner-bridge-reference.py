@@ -191,8 +191,26 @@ def main() -> None:
             f"Generated model STL not found: {model_stl_path}. "
             "Run export:inner-bridge-reference first or pass --model-stl."
         )
+    model_report_path = model_stl_path.with_name("inner-bridge-current-model-export.json")
+    if not model_report_path.is_file():
+        raise FileNotFoundError(
+            f"Generated model export report not found: {model_report_path}. "
+            "Run export:inner-bridge-reference again to generate the part-order metadata."
+        )
+    model_export_report = json.loads(model_report_path.read_text(encoding="utf-8"))
+    model_part_summaries = model_export_report.get("parts", [])
+    if not model_part_summaries:
+        raise RuntimeError("Model export report contains no mesh-part triangle metadata.")
+
     reference_triangles = read_binary_stl_triangles(args.reference_stl)
     model_triangles = read_binary_stl_triangles(model_stl_path)
+    reported_triangle_total = sum(int(part["triangles"]) for part in model_part_summaries)
+    if reported_triangle_total != len(model_triangles):
+        raise RuntimeError(
+            "Model STL triangle count does not match export report: "
+            f"STL={len(model_triangles)}, report={reported_triangle_total}. "
+            "Re-run export:inner-bridge-reference."
+        )
     reference_vertices = reference_triangles.reshape(-1, 3)
     model, model_parts = load_model_csv(args.model_csv)
 
@@ -244,6 +262,28 @@ def main() -> None:
     model_profile_local, model_counts = front_profile(
         model_profile_roi_local, height_edges, lateral_edges, args.midline_y
     )
+
+    # Split the generated STL by its exporter-recorded part order. This reveals
+    # which production mesh contributes the anterior envelope in each cell.
+    part_profiles = {}
+    triangle_cursor = 0
+    for part in model_part_summaries:
+        name = str(part["name"])
+        triangle_count = int(part["triangles"])
+        triangles = model_triangles[triangle_cursor:triangle_cursor + triangle_count]
+        triangle_cursor += triangle_count
+        samples, candidate_count = sample_triangle_surface(triangles, args.midline_y)
+        anterior_samples = samples[samples[:, 2] > 0.0]
+        profile, counts = front_profile(
+            anterior_samples, height_edges, lateral_edges, args.midline_y
+        )
+        part_profiles[name] = {
+            "profile": profile,
+            "counts": counts,
+            "candidate_triangles": candidate_count,
+            "samples_in_roi": int(len(anterior_samples)),
+            "triangle_count": triangle_count,
+        }
 
     # Use cells with real support on both surfaces to solve only a constant
     # front/back registration offset. Keep X/Y fixed by the known body scale.
@@ -376,6 +416,49 @@ def main() -> None:
     }
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
+    part_profile_csv = args.out_dir / "inner-bridge-reference-profile-by-part.csv"
+    part_profile_metrics = {}
+    with part_profile_csv.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow([
+            "mesh_part", "height_X_cm", "abs_lateral_cm",
+            "reference_front_Z_p95_cm", "part_front_Z_local_p95_cm",
+            "part_front_Z_aligned_p95_cm", "residual_part_minus_reference_cm",
+            "reference_surface_samples", "part_surface_samples",
+            "eligible_for_global_fit",
+        ])
+        for name, part_data in part_profiles.items():
+            profile = part_data["profile"]
+            counts = part_data["counts"]
+            part_overlap = np.isfinite(ref_profile) & np.isfinite(profile)
+            part_eligible = (
+                part_overlap
+                & (lateral_centers[None, :] >= 0.25)
+                & (lateral_centers[None, :] <= 6.0)
+            )
+            signed_residual = profile[part_eligible] + depth_offset_cm - ref_profile[part_eligible]
+            part_profile_metrics[name] = {
+                "triangles": part_data["triangle_count"],
+                "candidate_triangles": part_data["candidate_triangles"],
+                "anterior_samples_in_roi": part_data["samples_in_roi"],
+                "overlap_cells": int(np.count_nonzero(part_overlap)),
+                "eligible_cells": int(np.count_nonzero(part_eligible)),
+                "signed_residual_cm": metric_summary(signed_residual),
+                "absolute_residual_cm": metric_summary(np.abs(signed_residual)),
+            }
+            for hi, height_cm in enumerate(height_centers):
+                for li, lateral_cm in enumerate(lateral_centers):
+                    if not part_overlap[hi, li]:
+                        continue
+                    part_local = profile[hi, li]
+                    part_aligned = part_local + depth_offset_cm
+                    writer.writerow([
+                        name, height_cm, lateral_cm, ref_profile[hi, li],
+                        part_local, part_aligned, part_aligned - ref_profile[hi, li],
+                        int(ref_counts[hi, li]), int(counts[hi, li]),
+                        bool(part_eligible[hi, li]),
+                    ])
+
     profile_csv = args.out_dir / "inner-bridge-reference-profile-comparison.csv"
     with profile_csv.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
@@ -410,6 +493,8 @@ def main() -> None:
             "reference_samples_in_roi": int(len(reference_profile_points)),
             "model_anterior_samples_in_roi": int(len(model_profile_roi_local)),
         },
+        "mesh_part_profile_comparison": part_profile_metrics,
+        "mesh_part_profile_csv": str(part_profile_csv.resolve()),
         "coordinate_system": {
             "STL_X": "height in cm",
             "STL_Y": "left/right in cm",
