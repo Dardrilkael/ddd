@@ -31,6 +31,77 @@ angles.sort((a, b) => a - b);
 const creases = {p999: angles[Math.floor(angles.length * 0.999)], sharp: angles.filter(a => a > 30).length};
 console.log('creases', JSON.stringify(creases));
 
+const worstCreases = [...edges.entries()]
+  .filter(([, faces]) => faces.length === 2)
+  .map(([key, faces]) => {
+    const vertices = key.split(':').map(Number);
+    return {
+      angle: THREE.MathUtils.radToDeg(faces[0].angleTo(faces[1])),
+      vertices,
+      grid: vertices.map(vertex => ({
+        row: Math.floor(vertex / columns),
+        column: vertex % columns
+      }))
+    };
+  })
+  .sort((a, b) => b.angle - a.angle)
+  .slice(0, 30);
+
+console.log('worst-creases', JSON.stringify(worstCreases));
+
+const refinement = bridge.geometry.userData.surfaceRefinement ?? {};
+
+const sampleColumns = [
+  0, 1, 2, 3, 4, 8, 16, 32, 40,
+  64, 96, 120, 126, 127, 128, 129, 130,
+  136, 160, 192, 216, 240, 248, 252, 253, 254, 255, 256
+];
+
+const offsetAttributes = [
+  'surfaceOffset',
+  'centralBlendOffset',
+  'localizedFeatureOffset'
+];
+
+const diagnosticRows = [49, 50].map(row => ({
+  row,
+  sectionHeight: refinement.sectionHeightsMeters?.[row] ?? null,
+  samples: sampleColumns.map(column => {
+    const vertex = row * columns + column;
+
+    const offsets = Object.fromEntries(
+      offsetAttributes.map(name => {
+        const attribute = bridge.geometry.getAttribute(name);
+        return [
+          name,
+          attribute && vertex < attribute.count
+            ? attribute.getX(vertex)
+            : null
+        ];
+      })
+    );
+
+    return {
+      column,
+      vertex,
+      position: [
+        position.getX(vertex),
+        position.getY(vertex),
+        position.getZ(vertex)
+      ],
+      offsets
+    };
+  })
+}));
+
+console.log('crease-row-details', JSON.stringify({
+  profile: refinement.profile,
+  centralBlendAmplitudeMeters: refinement.centralBlendAmplitudeMeters,
+  localizedFeatureAmplitudeMeters: refinement.localizedFeatureAmplitudeMeters,
+  maximumDisplacementMeters: refinement.maximumDisplacementMeters,
+  rows: diagnosticRows
+}));
+
 // Every used attachment vertex must coincide with a leg vertex.
 const used = new Set(index);
 const seam = [...used].filter(i => i % columns === 0 || i % columns === columns - 1);

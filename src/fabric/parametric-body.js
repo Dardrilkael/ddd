@@ -1354,13 +1354,22 @@ function matchBridgeSeamCurvature(bridgeGeometry, legGeometries, transverseSegme
         normal[0] * tangentAlong[1] - normal[1] * tangentAlong[0]);
       if (!tangentAcross) { curvatureFitFallbackRows++; continue; }
 
+      const probeColumn = Math.min(8, reach);
+      const probePoint = pointAt(base + inwardStep * probeColumn);
+      const probeSpan = Math.hypot(
+        probePoint[0] - origin[0],
+        probePoint[1] - origin[1],
+        probePoint[2] - origin[2]
+      );
+      const correctionReach = probeSpan < 2e-5 ? Math.min(reach, 8) : reach;
+
       const fitted = fitBridgeLegCurvature(
         hit.geometry, adjacency[hit.legIndex], hit.index, origin, normal, tangentAlong, tangentAcross);
       if (!fitted) curvatureFitFallbackRows++;
       const curvature = fitted ? [fitted.kAlong, fitted.kCross, fitted.kAcross] : [0, 0, 0];
       const fitRms = fitted ? fitted.rmsMeters : null;
 
-      for (let column = 1; column <= reach; column++) {
+      for (let column = 1; column <= correctionReach; column++) {
         const index = base + inwardStep * column;
         const dx = position.getX(index) - origin[0];
         const dy = position.getY(index) - origin[1];
@@ -1370,7 +1379,7 @@ function matchBridgeSeamCurvature(bridgeGeometry, legGeometries, transverseSegme
         const height = dx * normal[0] + dy * normal[1] + dz * normal[2];
         const targetHeight = 0.5 * (
           curvature[0] * x * x + 2 * curvature[1] * x * y + curvature[2] * y * y);
-        const t = column / reach, ease = t * t * t * (t * (t * 6 - 15) + 10);
+        const t = column / correctionReach, ease = t * t * t * (t * (t * 6 - 15) + 10);
         const correctedHeight = targetHeight + ease * (height - targetHeight);
         const correction = correctedHeight - height;
         if (correction !== 0) {
@@ -1389,7 +1398,7 @@ function matchBridgeSeamCurvature(bridgeGeometry, legGeometries, transverseSegme
         firstDelta[0] * normal[0] + firstDelta[1] * normal[1] + firstDelta[2] * normal[2]) / firstLength))
         * 180 / Math.PI;
       const bridgeAcrossFit = fitBridgeAcrossCurvature(
-        position, base, inwardStep, reach, normal, tangentAcross);
+        position, base, inwardStep, correctionReach, normal, tangentAcross);
       const curvatureDeviation = bridgeAcrossFit
         ? Math.abs(bridgeAcrossFit.curvaturePerMeter - curvature[2])
         : NaN;
@@ -1526,6 +1535,21 @@ function weldNearDuplicateBridgeRowVertices(
     );
 
     if (area <= minimumTriangleArea) {
+      console.error('[bridge-weld-debug]', JSON.stringify({
+        triangle: i / 3,
+        source: [source[i], source[i + 1], source[i + 2]],
+        remapped: [a, b, c],
+        grid: [a, b, c].map(vertex => ({
+          row: Math.floor(vertex / columns),
+          column: vertex % columns
+        })),
+        positions: [a, b, c].map(vertex => [
+          position.getX(vertex),
+          position.getY(vertex),
+          position.getZ(vertex)
+        ]),
+        area
+      }));
       throw new Error(
         'Seam correction created a non-weldable degenerate bridge triangle '
         + (i / 3) + ': ' + area + ' m².'
@@ -1580,8 +1604,10 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     const up = surface(u, (height + e) / HEIGHT, 1).sub(surface(u, (height - e) / HEIGHT, 1));
     const normal = along.cross(up).normalize();
     const slope = normal.x / Math.max(0.2, normal.y * ny + normal.z * nz);
-    const limit = lerp(0.62, 0.24, smooth(-0.58, 0.48, nz)) + 0.56 * gaussian(nz, 0, 0.43);
-    const bow = 0.12 * width * limit * Math.tanh(slope / limit) * (1 - 0.16 * inside);
+    // Allow slightly more normal excursion so adductor/groove contours read
+    // clearly without the bridge ballooning outward.
+    const limit = lerp(0.68, 0.28, smooth(-0.58, 0.48, nz)) + 0.60 * gaussian(nz, 0, 0.43);
+    const bow = 0.12 * width * limit * Math.tanh(slope / limit) * (1 - 0.14 * inside);
     const relief = 0 * (1 - inside) * smooth(0.022, 0.087, width)
       * smooth(-0.17, -0.03, a.z) * (1 - smooth(3.29, 3.51, a.y));
     return {a, b, ny, nz, width, bow, relief, inside, height, angle};
@@ -1609,95 +1635,50 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     const arc = 4 * u * (1 - u);
     const edgeEnvelope = arc * arc;
 
-    // The adductor mass is broad rather than a pair of isolated muscle knots.
-    // Its medial position and width change gradually as the bridge approaches
-    // the central body transition.
-    // --- Anatomical landmarks ---
-    // Longitudinal orientation along the inner arc: sin(angle) > 0 is
-    // anterior (front of thigh); sin(angle) < 0 is posterior (back of thigh).
-    const anterior = smooth(-0.35, 0.35, Math.sin(s.angle));
-    const posterior = 1 - anterior;
-    const midGap = gaussian(u, 0.5, 0.22);
-    const proximal = smooth(3.18, 3.42, s.height);
-
-    // Broad adductor mass, moving proximally and toward the middle of the thigh.
-    const adductorCenter = lerp(0.235, 0.31, proximal);
-    const adductorWidth = lerp(0.155, 0.185, proximal);
-    const adductorBelly = gaussian(u, adductorCenter, adductorWidth)
+    // Paired adductor masses define the main inner-thigh contours.
+    const proximalConvergence = smooth(3.16, 3.46, s.height);
+    const adductorCenter = lerp(0.255, 0.315, proximalConvergence);
+    const adductorWidth = lerp(0.165, 0.195, proximalConvergence);
+    const pairedThighContours = gaussian(u, adductorCenter, adductorWidth)
       + gaussian(u, 1 - adductorCenter, adductorWidth);
-    const adductorWindow = smooth(3.06, 3.18, s.height)
-      * (1 - smooth(3.44, 3.58, s.height));
+    const adductorWindow = smooth(3.02, 3.12, s.height)
+      * (1 - smooth(3.46, 3.60, s.height));
 
-    // Adductor longus: narrower anterior belly.
-    const longusCenter = lerp(0.30, 0.34, proximal);
-    const longus = gaussian(u, longusCenter, 0.10)
-      + gaussian(u, 1 - longusCenter, 0.10);
-    const longusWindow = smooth(3.14, 3.24, s.height)
-      * (1 - smooth(3.40, 3.52, s.height)) * anterior;
+    // Shallow central separation, strongest through the proximal transition.
+    const midlineGroove = gaussian(u, 0.5, lerp(0.055, 0.09, proximalConvergence));
+    const midlineWindow = smooth(3.04, 3.16, s.height)
+      * (1 - smooth(3.30, 3.44, s.height));
 
-    // Adductor magnus: deeper posteromedial mass.
-    const magnusCenter = lerp(0.19, 0.24, proximal);
-    const magnus = gaussian(u, magnusCenter, 0.13)
-      + gaussian(u, 1 - magnusCenter, 0.13);
-    const magnusWindow = smooth(3.08, 3.20, s.height)
-      * (1 - smooth(3.40, 3.56, s.height))
-      * (0.55 + 0.45 * posterior);
+    // Paired gracilis sweeps track the medial edges of the thigh contours.
+    const gracilisCenter = lerp(0.105, 0.135, proximalConvergence);
+    const gracilisSweep = gaussian(u, gracilisCenter, 0.065)
+      + gaussian(u, 1 - gracilisCenter, 0.065);
+    const gracilisWindow = smooth(3.0, 3.14, s.height)
+      * (1 - smooth(3.36, 3.52, s.height));
 
-    // Gracilis: thin, medial strap.
-    const gracilisCenter = lerp(0.115, 0.14, proximal);
-    const gracilis = gaussian(u, gracilisCenter, 0.07)
-      + gaussian(u, 1 - gracilisCenter, 0.07);
-    const gracilisWindow = smooth(3.02, 3.14, s.height)
-      * (1 - smooth(3.42, 3.60, s.height));
-
-    // Pectineus: superior-anterior contour.
-    const pectineusCenter = lerp(0.34, 0.38, proximal);
-    const pectineus = gaussian(u, pectineusCenter, 0.09)
-      + gaussian(u, 1 - pectineusCenter, 0.09);
-    const pectineusWindow = smooth(3.36, 3.44, s.height)
-      * (1 - smooth(3.52, 3.62, s.height)) * anterior;
-
-    // Sartorius: narrow anterior sweep.
-    const sartoriusCenter = lerp(0.42, 0.30, proximal);
-    const sartorius = gaussian(u, sartoriusCenter, 0.06)
-      + gaussian(u, 1 - sartoriusCenter, 0.06);
-    const sartoriusWindow = smooth(3.28, 3.40, s.height)
-      * (1 - smooth(3.52, 3.66, s.height)) * anterior;
-
-    // Blended anterior and posterior folds at the thigh/pelvis transition.
-    const inguinal = gaussian(s.height, 3.42, 0.055) * midGap
-      * smooth(0.15, 0.55, anterior);
-    const gluteal = gaussian(s.height, 3.36, 0.075) * midGap
-      * smooth(0.15, 0.55, posterior);
-
-    // Subtle posteromedial ischial support contour.
-    const ischial = gaussian(s.height, 3.28, 0.06)
-      * (gaussian(u, 0.20, 0.09) + gaussian(u, 0.80, 0.09))
-      * smooth(0.25, 0.75, posterior);
-
-    // Low-amplitude central soft-tissue transition, not a discrete feature.
-    const perineum = gaussian(s.height, 3.20, 0.075) * midGap;
+    // A restrained ridge marks the upper tendon transition.
+    const tendonBoundary = smooth(3.44, 3.56, s.height)
+      * (1 - smooth(3.68, 3.80, s.height));
+    const tendonRidge = gaussian(u, 0.25, 0.12) + gaussian(u, 0.75, 0.12);
 
     const widthSupport = clamp(s.width / 0.18, 0.45, 1);
     const surfaceContour = s.inside * widthSupport * (
-      0.0032 * adductorWindow * adductorBelly
-      + 0.0016 * longusWindow * longus
-      + 0.0018 * magnusWindow * magnus
-      + 0.0006 * gracilisWindow * gracilis
-      + 0.0012 * pectineusWindow * pectineus
-      + 0.0008 * sartoriusWindow * sartorius
-      - 0.0022 * inguinal
-      - 0.0028 * gluteal
-      + 0.0015 * ischial
-      + 0.0012 * perineum
+      0.011 * adductorWindow * pairedThighContours
+      + 0.0025 * gracilisWindow * gracilisSweep
+      - 0.007 * midlineWindow * midlineGroove
+      + 0.0035 * tendonBoundary * tendonRidge
     );
+    const pelvicBlend = gaussian(s.height, 3.30, 0.26)
+      * gaussian(u, 0.5, 0.34);
+    const centralBlendOffset = edgeEnvelope * 0.002 * pelvicBlend;
 
-    const pelvicBlend = gaussian(s.height, 3.34, 0.22)
-      * gaussian(u, 0.5, 0.30);
-    const centralBlendOffset = edgeEnvelope * 0.0014 * pelvicBlend;
-    const localizedFeatureOffset = 0;
-    const addedContourDisplacement = edgeEnvelope * surfaceContour + centralBlendOffset;
-    const column = Math.round(u * BRIDGE_TRANSVERSE_SEGMENTS);
+    const ischialWindow = gaussian(s.height, 3.62, 0.13);
+    const ischialBumps = gaussian(u, 0.14, 0.09) + gaussian(u, 0.86, 0.09);
+    const ischialFeature = edgeEnvelope * 0.009 * ischialWindow * ischialBumps;
+
+    const localizedFeatureOffset = ischialFeature;
+    const addedContourDisplacement = edgeEnvelope * surfaceContour
+      + centralBlendOffset + localizedFeatureOffset;    const column = Math.round(u * BRIDGE_TRANSVERSE_SEGMENTS);
     const offsetIndex = row * bridgeColumns + column;
     contourOffsets[offsetIndex] = addedContourDisplacement;
     centralBlendOffsets[offsetIndex] = centralBlendOffset;
@@ -1823,14 +1804,14 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     transverseSegments: BRIDGE_TRANSVERSE_SEGMENTS,
     longitudinalSections: sections.length,
     sectionHeightsMeters: sections.map(section => section.height),
-    profile: 'anatomical-inner-thigh-landmarks-v2',
-    contour: 'blended adductor, gracilis, pectineus and sartorius contours',
-    centralRegion: 'continuous neutral surface with blended anterior and posterior pelvic transitions',
-    centralBlendAmplitudeMeters: 0.0014,
-    localizedFeatureAmplitudeMeters: 0,
+    profile: 'anatomical-inner-thigh-bridge-v2',
+    contour: 'paired adductor masses, gracilis ridges, midline separation groove, ischial landmarks',
+    centralRegion: 'perineal pelvic-floor transition with shallow midline groove',
+    centralBlendAmplitudeMeters: 0.002,
+    localizedFeatureAmplitudeMeters: 0.009,
     maximumDisplacementMeters: maximumAddedContourDisplacement,
     maximumCentralBlendDisplacementMeters: maximumCentralBlendDisplacement,
-    maximumLocalizedFeatureDisplacementMeters: 0,
+    maximumLocalizedFeatureDisplacementMeters: maximumLocalizedFeatureDisplacement,
     removedDegenerateTriangles:
       removedDegenerateTriangles + postCorrectionWeld.removedDegenerateTriangles,
     postCorrectionWeldedVertices: postCorrectionWeld.weldedVertices,

@@ -30,7 +30,7 @@ const parametricBody = fs.readFileSync(path.join(root, 'src/fabric/parametric-bo
 assert.match(parametricBody, /createParametricBody/);
 assert.match(parametricBody, /userData\.bodySurface/);
 assert.match(parametricBody, /table-driven cubic-Hermite parametric surface/);
-assert.match(parametricBody, /neutral-apparel-bridge-v1/);
+assert.match(parametricBody, /anatomical-inner-thigh-bridge-v2/);
 assert.doesNotMatch(parametricBody, /localizedFeatureContour|landmarkProfile/i);
 
 const main = fs.readFileSync(path.join(root, 'src/fabric/main.js'), 'utf8');

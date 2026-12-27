@@ -77,3 +77,7 @@ The Skin firmness slider in the Materials panel moves every part together: firme
 - `src/fabric/studio.js` — material presets, skirt variants, and simulation coordination.
 - `src/core/scene.js` — scene, camera, lighting, and fitting material.
 - `tools/` — project checks and regression tests.
+
+## Joints
+
+Use **Walk**, **Wave** or the sliders under **Joints** to pose the spine, shoulders, elbows, wrists, hips, knees and ankles (`src/fabric/joints.js`). The skirt and legwear are simulated on the fitting pose only, so they are hidden until **Reset pose**.
