@@ -10,8 +10,8 @@ const MUSCLES = [
 ];
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-// Half depth of an average build, as a fraction of stature, at mid thigh and at the hip.
-const AVERAGE = {thigh: 0.047, hips: 0.065};
+// Half depth measured on the default body, as a fraction of stature, at mid thigh and at the hip.
+const AVERAGE = {thigh: 0.0476, hips: 0.0692};
 
 export function createMuscles({THREE, skeleton, stature: H, rest, normals, allowed}) {
   // Front-to-back half depth of the right leg side at one height.
