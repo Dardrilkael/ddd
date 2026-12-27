@@ -1,12 +1,12 @@
 # Inner-bridge comparison against the bilateral-average scan
 
-This workflow compares the production left/right pelvic leg shells plus `createParametricBody().bridgeMesh` against the bilateral-average STL. It keeps the original scan untouched.
+This workflow compares the production the anterior torso/pelvic shell, left/right leg shells and `createParametricBody().bridgeMesh` against the bilateral-average STL. It keeps the original scan untouched.
 
 ## Files
 
 - Reference input: `224629-FSAN-1-surface-symmetric-average.stl` (download separately; do not commit the 28 MB STL unless explicitly intended).
 - Body data input: `body-surface-data.json`.
-- Exporter: `tools/export-inner-bridge-reference.mjs` (exports both pelvic/leg shells and the bridge, with the production draw ranges).
+- Exporter: `tools/export-inner-bridge-reference.mjs` (exports the anterior torso/pelvic shell, both leg shells and the bridge, with their production draw ranges).
 - Comparator: `tools/compare-inner-bridge-reference.py`.
 
 The STL axes are X=height, Y=left/right, Z=depth (+Z anterior). Its bilateral symmetry plane is Y=0.98 cm. The application axes are converted by the exporter, with the model's `navelHeight` as the vertical anchor. Depth translation is solved from overlapping anterior cross-section profiles by the comparator.
@@ -20,7 +20,7 @@ git switch feature/inner-bridge-anatomical-landmarks
 git pull --ff-only origin feature/inner-bridge-anatomical-landmarks
 npm install
 
-# Export both pelvic/leg shells, the bridge, and all per-vertex diagnostics.
+# Export the anterior torso/pelvic shell, both leg shells, the bridge, and all per-vertex diagnostics.
 npm run export:inner-bridge-reference -- --body-data body-surface-data.json --out-dir render-output/inner-bridge-reference
 
 # Install the small Python comparison dependencies (once).
