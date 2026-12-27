@@ -4,6 +4,7 @@
  * The source meshes are never written; posed copies are shown instead.
  */
 import {createUpperBodyGeometry} from './upper-body/upper-body.js';
+import {createSkeleton, createSkeletonOverlay} from './skeleton.js';
 
 const PARTS = [['Shoulder', 'shoulder', 0, 90], ['Elbow', 'elbow', 0, 130],
   ['Hip', 'hip', -25, 80], ['Knee', 'knee', 0, 120], ['Ankle', 'ankle', -30, 30]];
@@ -37,25 +38,21 @@ const KEYS = [12, 42, 72, 102], ITERATIONS = 6, STEP = 1 / 120, STIFFNESS = 320,
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const bump = (v, c, h) => Math.max(0, 1 - ((v - c) / h) ** 2) ** 2;
 
-export function createJoints({THREE, bodyGroup, meshes: sources, rig}) {
+export function createJoints({THREE, bodyGroup, meshes: sources}) {
   const V = (...a) => new THREE.Vector3(...a);
   bodyGroup.updateWorldMatrix(true, true);
   const upperMesh = sources.find(m => m.geometry.userData.bodySurface?.kind === 'upper-body');
   const info = upperMesh?.geometry.userData.bodySurface;
-  const pivot = (side, part, fallback) => {
-    const node = rig?.jointRegistry?.get((side < 0 ? 'Left ' : 'Right ') + part)?.pivot;
-    return node ? bodyGroup.worldToLocal(node.getWorldPosition(V())) : V(side * fallback[0], 0.02, fallback[1]);
-  };
+  const skeleton = createSkeleton({THREE, meshes: sources, stature: info?.stature ?? 7.68,
+    floorZ: info?.floorZ ?? -4.54, landmarks: info?.landmarks});
+  const overlay = createSkeletonOverlay(THREE, skeleton);
+  bodyGroup.add(overlay);
   const limbs = [-1, 1].map(side => {
-    const l = {side, key: side < 0 ? 'left' : 'right', hip: pivot(side, 'hip', [0.407, -0.82]),
-      knee: pivot(side, 'knee', [0.427, -2.07]), ankle: pivot(side, 'ankle', [0.427, -3.2])};
-    if (info) {
-      const H = info.stature, mirror = a => V(side * a[0], a[1], a[2]);
-      l.H = H;
-      l.shoulder = mirror(info.landmarks.shoulderOrigin);
-      l.axis = mirror(info.landmarks.armAxis).normalize();
-      l.elbow = l.shoulder.clone().addScaledVector(l.axis, 0.1463 * H);
+    const l = {side, key: side < 0 ? 'left' : 'right', H: info?.stature ?? 7.68};
+    for (const part of ['Hip', 'Knee', 'Ankle', 'Shoulder', 'Elbow']) {
+      l[part.toLowerCase()] = skeleton[l.key + part]?.position;
     }
+    if (info) l.axis = l.elbow.clone().sub(l.shoulder).normalize();
     return l;
   });
 
@@ -331,6 +328,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, rig}) {
   };
 
   function update(time = performance.now() / 1000) {
+    if (overlay.visible) overlay.update(posedSkeleton());
     if (!active) return;
     const dt = last === null ? 0 : Math.min(0.05, time - last);
     last = time;
@@ -395,6 +393,31 @@ export function createJoints({THREE, bodyGroup, meshes: sources, rig}) {
     if (any) show(true);
   }
 
+  // Joint positions in the current pose, for the overlay.
+  const posedSkeleton = () => {
+    updateBones();
+    const out = Object.fromEntries(Object.entries(skeleton).map(([name, j]) => [name, j.position.clone()]));
+    for (const l of limbs) {
+      const [, fore, thigh, shin, foot] = bones.slice(l.side < 0 ? 1 : 6);
+      const move = (part, bone) => out[l.key + part]?.applyQuaternion(bone.q).add(bone.t);
+      move('Knee', thigh);
+      move('Ankle', shin);
+      move('Toe', foot);
+      if (!info) continue;
+      const lift = -l.side * pose[l.key + 'Shoulder'] * Math.PI / 180;
+      for (const part of ['Elbow', 'Wrist', 'Fingertip']) {
+        out[l.key + part].sub(l.shoulder).applyAxisAngle(V(0, 1, 0), lift).add(l.shoulder);
+      }
+      move('Wrist', fore);
+      move('Fingertip', fore);
+    }
+    return out;
+  };
+  function showSkeleton(on) {
+    overlay.visible = on;
+    if (on) overlay.update(posedSkeleton());
+  }
+
   /** Map a hit on a posed copy back to the same spot on its source mesh. */
   function toRestHit(hit) {
     const part = parts.find(p => p.mesh === hit.object);
@@ -411,5 +434,5 @@ export function createJoints({THREE, bodyGroup, meshes: sources, rig}) {
       face: {...hit.face, normal: THREE.Triangle.getNormal(...corners, V())}};
   }
 
-  return {pose, setPose, update, toRestHit, meshes: parts.map(p => p.mesh), get active() { return active; }};
+  return {skeleton, posedSkeleton, showSkeleton, pose, setPose, update, toRestHit, meshes: parts.map(p => p.mesh), get active() { return active; }};
 }

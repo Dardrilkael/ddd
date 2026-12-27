@@ -17,6 +17,16 @@ let time = 0;
 const run = pose => { joints.setPose(pose); for (let i = 0; i < 6; i++) joints.update(time += 1 / 60); };
 const bounds = i => new THREE.Box3().setFromBufferAttribute(joints.meshes[i].geometry.getAttribute('position'));
 
+const s = joints.skeleton, height = name => (s[name].position.z + 4.54) / 7.68;
+assert.ok(Math.abs(height('rightKnee') - 0.285) < 1e-6 && Math.abs(height('rightAnkle') - 0.045) < 1e-6);
+const length = (p, a, b) => p[a].distanceTo(p[b]);
+const rest = joints.posedSkeleton();
+joints.setPose({rightShoulder: 80, rightElbow: 60, rightHip: 30, rightKnee: 70});
+const posed = joints.posedSkeleton();
+for (const [a, b] of [['rightShoulder', 'rightElbow'], ['rightElbow', 'rightWrist'],
+  ['rightHip', 'rightKnee'], ['rightKnee', 'rightAnkle']]) {
+  assert.ok(Math.abs(length(rest, a, b) - length(posed, a, b)) < 1e-6, 'bone length ' + a);
+}
 run({rightKnee: 90});
 assert.ok(bounds(2).min.y < -0.6, 'knee bends backwards');
 assert.ok(bounds(1).min.y > -0.4, 'other leg stays put');

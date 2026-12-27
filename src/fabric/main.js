@@ -84,7 +84,9 @@ function frameFabric(view = 'front') {
 frameFabric();
 
 let skirtVisible = true;
-const joints = createJoints({THREE, bodyGroup, meshes: [...body.meshes, ...upper.meshes], rig});
+const joints = createJoints({THREE, bodyGroup, meshes: [...body.meshes, ...upper.meshes]});
+let skeletonShown = false;
+$('skeletonToggle').addEventListener('click', () => joints.showSkeleton(skeletonShown = !skeletonShown));
 let motion = null, motionStart = 0, posed = false;
 const poseInputs = new Map();
 for (const {name, label, min, max} of JOINTS) {
