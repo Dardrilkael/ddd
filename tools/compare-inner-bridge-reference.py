@@ -201,20 +201,23 @@ def main() -> None:
     model_points_aligned[:, 2] += depth_offset_cm
     nearest_distances, _ = tree.query(model_points_aligned, k=1, workers=-1)
 
-    # Feature attributes exist only on the bridge. A Gaussian has a nonzero tail
-    # almost everywhere, so count only its central 25% amplitude region rather
-    # than treating every positive/negative floating-point tail as a feature.
+    # Feature attributes are split by surface: the narrow inner ridge remains
+    # on the bridge, while the outer ridge and adjacent recessed sulcus live on
+    # the paired leg skins. Count only each feature's central 25% amplitude
+    # region so Gaussian tails do not masquerade as active folds.
     feature_reports = {}
-    bridge_part = model_parts == "inner-bridge"
     feature_specs = {
-        "outer_labia": ("outerLabiaOffset", "positive"),
-        "inner_labia": ("innerLabiaOffset", "positive"),
-        "interlabial_sulcus": ("interlabialSulcusOffset", "negative"),
+        "outer_labia": ("outerLabiaOffset", "positive",
+                        ("left-pelvic-leg", "right-pelvic-leg")),
+        "inner_labia": ("innerLabiaOffset", "positive", ("inner-bridge",)),
+        "interlabial_sulcus": ("interlabialSulcusOffset", "negative",
+                               ("left-pelvic-leg", "right-pelvic-leg")),
     }
     scene_units_per_meter = REFERENCE_CM_SCENE * 100.0
-    for name, (attr_name, polarity) in feature_specs.items():
+    for name, (attr_name, polarity, parts) in feature_specs.items():
         values = model[attr_name]
-        finite_values = values[np.isfinite(values)]
+        feature_part = np.isin(model_parts, parts)
+        finite_values = values[feature_part & np.isfinite(values)]
         if len(finite_values) == 0:
             full_mask = np.zeros(len(values), dtype=bool)
             peak_magnitude = 0.0
@@ -226,7 +229,7 @@ def main() -> None:
                 active = values >= threshold
             else:
                 active = values <= -threshold
-            full_mask = model_roi_mask & bridge_part & active
+            full_mask = model_roi_mask & feature_part & active
         points = model_points_local[full_mask].copy()
         offsets_m = values[full_mask] / scene_units_per_meter
         if len(points):
@@ -270,10 +273,27 @@ def main() -> None:
     bridge_columns = int(np.nanmax(model["column"][bridge_rows])) + 1
     bridge_row_count = int(np.nanmax(model["row"][bridge_rows])) + 1
     symmetry = {}
-    for name in ("outerLabiaOffset", "innerLabiaOffset", "interlabialSulcusOffset"):
+    for name in ("innerLabiaOffset",):
         grid = np.full((bridge_row_count, bridge_columns), np.nan, dtype=np.float64)
         grid[model["row"][bridge_rows].astype(int), model["column"][bridge_rows].astype(int)] = model[name][bridge_rows]
         symmetry[name] = float(np.nanmax(np.abs(grid - grid[:, ::-1])))
+
+    # The outer ridge and sulcus are evaluated on the paired leg grids rather
+    # than the bridge grid. Compare their measured peak magnitudes per side.
+    for name in ("outerLabiaOffset", "interlabialSulcusOffset"):
+        left = model[name][model_parts == "left-pelvic-leg"]
+        right = model[name][model_parts == "right-pelvic-leg"]
+        if name == "outerLabiaOffset":
+            left_peak = float(np.nanmax(left)) if np.isfinite(left).any() else 0.0
+            right_peak = float(np.nanmax(right)) if np.isfinite(right).any() else 0.0
+        else:
+            left_peak = float(abs(np.nanmin(left))) if np.isfinite(left).any() else 0.0
+            right_peak = float(abs(np.nanmin(right))) if np.isfinite(right).any() else 0.0
+        symmetry[name] = {
+            "left_peak_displacement_m": left_peak / scene_units_per_meter,
+            "right_peak_displacement_m": right_peak / scene_units_per_meter,
+            "peak_difference_m": abs(left_peak - right_peak) / scene_units_per_meter,
+        }
 
     # The pelvic shells have different triangulated grids, so compare the full
     # generated pelvic point cloud against its own reflected point cloud.

@@ -64,25 +64,17 @@ assert.ok(cleftOffset.array.every(value => value <= 1e-8),
   'cleft displacement must be recessed, never raised');
 
 const foldAttributes = {
-  outer: bridge.geometry.getAttribute('outerLabiaOffset'),
-  inner: bridge.geometry.getAttribute('innerLabiaOffset'),
-  sulcus: bridge.geometry.getAttribute('interlabialSulcusOffset')
+  inner: bridge.geometry.getAttribute('innerLabiaOffset')
 };
 for (const [name, attribute] of Object.entries(foldAttributes)) {
   assert.ok(attribute && attribute.count === position.count,
-    'missing ' + name + ' vulvar-fold diagnostic');
+    'missing ' + name + ' bridge-fold diagnostic');
 }
 const maximum = attribute => attribute.array.reduce((value, sample) => Math.max(value, sample), 0);
 const minimum = attribute => attribute.array.reduce((value, sample) => Math.min(value, sample), 0);
-const outerMaximumMeters = maximum(foldAttributes.outer) / sceneUnitsPerMeter;
 const innerMaximumMeters = maximum(foldAttributes.inner) / sceneUnitsPerMeter;
-const sulcusMinimumMeters = minimum(foldAttributes.sulcus) / sceneUnitsPerMeter;
-assert.ok(outerMaximumMeters > 1e-5 && outerMaximumMeters <= 0.002801,
-  'outer labial fold is missing or exceeds its 2.8 mm physical cap: ' + outerMaximumMeters);
-assert.ok(innerMaximumMeters > 1e-5 && innerMaximumMeters <= 0.001401,
-  'inner labial fold is missing or exceeds its 1.4 mm physical cap: ' + innerMaximumMeters);
-assert.ok(sulcusMinimumMeters < -1e-5 && sulcusMinimumMeters >= -0.000851,
-  'interlabial sulcus is missing or exceeds its 0.85 mm physical depth cap: ' + sulcusMinimumMeters);
+assert.ok(innerMaximumMeters > 0.00065 && innerMaximumMeters <= 0.001401,
+  'inner labial ridge is missing, too weak, or exceeds its 1.4 mm cap: ' + innerMaximumMeters);
 
 const peakIndex = attribute => {
   let bestIndex = 0, bestValue = -Infinity;
@@ -100,26 +92,51 @@ const troughIndex = attribute => {
   }
   return bestIndex;
 };
-const lateralOffsetCm = vertex => Math.abs(position.getX(vertex)) / referenceCm;
-const outerPeakIndex = peakIndex(foldAttributes.outer);
+const lateralOffsetCm = (attribute, vertex) =>
+  Math.abs(attribute.getX(vertex)) / referenceCm;
 const innerPeakIndex = peakIndex(foldAttributes.inner);
-const sulcusTroughIndex = troughIndex(foldAttributes.sulcus);
+const innerFoldCenterCm = lateralOffsetCm(position, innerPeakIndex);
+assert.ok(innerFoldCenterCm <= 0.8,
+  'inner fold has moved outside the medial 0–0.8 cm band: ' + innerFoldCenterCm);
+
+const legFoldProfiles = body.legMeshes.map((mesh, index) => {
+  const legPosition = mesh.geometry.getAttribute('position');
+  const outer = mesh.geometry.getAttribute('outerLabiaOffset');
+  const sulcus = mesh.geometry.getAttribute('interlabialSulcusOffset');
+  assert.ok(outer && outer.count === legPosition.count,
+    'missing outer ridge diagnostic on leg ' + index);
+  assert.ok(sulcus && sulcus.count === legPosition.count,
+    'missing sulcus diagnostic on leg ' + index);
+  const outerMaximumMeters = maximum(outer) / sceneUnitsPerMeter;
+  const sulcusDepthMeters = Math.abs(minimum(sulcus)) / sceneUnitsPerMeter;
+  assert.ok(outerMaximumMeters > 0.0015 && outerMaximumMeters <= 0.002801,
+    'outer ridge is missing or exceeds its 2.8 mm cap on leg ' + index + ': ' + outerMaximumMeters);
+  assert.ok(sulcusDepthMeters > 0.00035 && sulcusDepthMeters <= 0.000851,
+    'recessed sulcus is missing or exceeds its 0.85 mm cap on leg ' + index + ': ' + sulcusDepthMeters);
+  const outerPeak = peakIndex(outer);
+  const sulcusTrough = troughIndex(sulcus);
+  const outerCenterCm = lateralOffsetCm(legPosition, outerPeak);
+  const sulcusCenterCm = lateralOffsetCm(legPosition, sulcusTrough);
+  assert.ok(outerCenterCm >= 1.0 && outerCenterCm <= 2.6,
+    'outer ridge is outside the scan-derived 1.0–2.6 cm band on leg ' + index + ': ' + outerCenterCm);
+  assert.ok(sulcusCenterCm >= 0.5 && sulcusCenterCm <= 1.5,
+    'sulcus is outside the scan-derived 0.5–1.5 cm recess band on leg ' + index + ': ' + sulcusCenterCm);
+  return {side: index === 0 ? 'left' : 'right',
+    outerMaximumMeters, outerCenterCm, sulcusDepthMeters, sulcusCenterCm};
+});
+const outerAmplitudeDifferenceMeters = Math.abs(
+  legFoldProfiles[0].outerMaximumMeters - legFoldProfiles[1].outerMaximumMeters);
+assert.ok(outerAmplitudeDifferenceMeters < 0.001,
+  'outer ridge amplitude differs between paired legs by more than 1 mm: '
+    + outerAmplitudeDifferenceMeters);
+assert.ok(Math.abs(legFoldProfiles[0].outerCenterCm - legFoldProfiles[1].outerCenterCm) < 0.5,
+  'outer ridge position is not bilaterally consistent: ' + JSON.stringify(legFoldProfiles));
+
 const featureLocations = {
-  outerFoldCenterCm: lateralOffsetCm(outerPeakIndex),
-  innerFoldCenterCm: lateralOffsetCm(innerPeakIndex),
-  sulcusCenterCm: lateralOffsetCm(sulcusTroughIndex)
+  outerFoldCenterCm: legFoldProfiles.map(profile => profile.outerCenterCm),
+  innerFoldCenterCm,
+  sulcusCenterCm: legFoldProfiles.map(profile => profile.sulcusCenterCm)
 };
-assert.ok(featureLocations.outerFoldCenterCm >= 1.0
-  && featureLocations.outerFoldCenterCm <= 2.6,
-'outer fold is not positioned in the scan-derived 1.0–2.6 cm ridge band: '
-  + featureLocations.outerFoldCenterCm);
-assert.ok(featureLocations.innerFoldCenterCm <= 0.8,
-'inner fold has moved outside the medial 0–0.8 cm band: '
-  + featureLocations.innerFoldCenterCm);
-assert.ok(featureLocations.sulcusCenterCm >= 0.5
-  && featureLocations.sulcusCenterCm <= 1.5,
-'sulcus is not aligned with the scan-derived 0.5–1.5 cm recess band: '
-  + featureLocations.sulcusCenterCm);
 
 let maximumFoldAsymmetry = 0;
 for (let row = 0; row < position.count / columns; row++) {
@@ -139,10 +156,10 @@ for (let row = 0; row < position.count / columns; row++) {
 assert.ok(maximumFoldAsymmetry < 1e-6,
   'vulvar folds must remain bilaterally symmetric: ' + maximumFoldAsymmetry);
 console.log('vulvar-fold-profile', JSON.stringify({
-  outerMaximumMeters,
   innerMaximumMeters,
-  sulcusMinimumMeters,
-  maximumAsymmetryMeters: maximumFoldAsymmetry / sceneUnitsPerMeter,
+  legFoldProfiles,
+  outerAmplitudeDifferenceMeters,
+  maximumBridgeAsymmetryMeters: maximumFoldAsymmetry / sceneUnitsPerMeter,
   featureLocations
 }));
 

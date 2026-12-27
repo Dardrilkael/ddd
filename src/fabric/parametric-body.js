@@ -565,6 +565,34 @@ function createEvaluator(config) {
   })();
 
   const medialGapBaselineCache = new Map();
+
+  // The scan-derived outer ridge and its medial recess sit beyond the bridge's
+  // narrow attachment span. Evaluate them on each mirrored front-medial leg
+  // surface so their measured lateral positions are represented in the mesh.
+  function foldOffsetsAt(point, u, sourceHeight, side) {
+    const theta = (u - 0.5) * TAU;
+    const medialFacing = -Math.sin(theta) * side;
+    const anteriorFacing = Math.cos(theta);
+    const frontMedialMask = smooth(0.30, 0.56, medialFacing)
+      * smooth(0.38, 0.62, anteriorFacing);
+    const heightMask = smooth(3.04, 3.15, sourceHeight)
+      * (1 - smooth(3.42, 3.54, sourceHeight))
+      * gaussian(sourceHeight, 3.30, 0.15);
+    const lateralDistance = Math.abs(point.x);
+    const outerCenter = lerp(0.082, 0.086, smooth(3.20, 3.40, sourceHeight));
+    const sulcusCenter = lerp(0.042, 0.046, smooth(3.20, 3.40, sourceHeight));
+    const outerMedialShoulder = smooth(0.052, 0.072, lateralDistance);
+    const sulcusSupport = smooth(0.018, 0.035, lateralDistance);
+    return {
+      outerLabiaOffset: (0.0028 * SCENE_UNITS_PER_METER)
+        * heightMask * frontMedialMask * outerMedialShoulder
+        * gaussian(lateralDistance, outerCenter, 0.0492),
+      interlabialSulcusOffset: -(0.00085 * SCENE_UNITS_PER_METER)
+        * heightMask * frontMedialMask * sulcusSupport
+        * gaussian(lateralDistance, sulcusCenter, 0.014)
+    };
+  }
+
   function seatAndPelvisCorrections(point, u, height, side, skipGapCorrection = false) {
     const sourceHeight = height * HEIGHT;
     const lateral = Math.abs(point.x);
@@ -671,6 +699,9 @@ function createEvaluator(config) {
           * angularWeight * fadeBelowMeasuredRange;
       }
     }
+
+    const foldOffsets = foldOffsetsAt(point, u, sourceHeight, side);
+    point.z += foldOffsets.outerLabiaOffset + foldOffsets.interlabialSulcusOffset;
     return point;
   }
 
@@ -730,6 +761,7 @@ function createEvaluator(config) {
     sampleTorso: torsoAt,
     samplePelvis: basePelvis,
     sampleFoot: footSurface,
+    foldOffsetsAt,
     rowMap,
     rowIndex,
     startRow,
@@ -743,12 +775,22 @@ function createEvaluator(config) {
 
 function createLegGeometry(Three, evaluator, side) {
   const {rowMap, angleMap, edgeOffset, rowEase, surface, startRow, mirrorRow} = evaluator;
+  const columns = ANGULAR_SEGMENTS + 1;
+  const outerLabiaOffsets = new Float32Array(columns * (ROWS + 1));
+  const interlabialSulcusOffsets = new Float32Array(columns * (ROWS + 1));
   const geometry = buildGrid(ANGULAR_SEGMENTS, ROWS, (u, v, row, target) => {
     const mappedRow = rowMap(row);
     const adjusted = rowEase(mappedRow * HEIGHT, edgeOffset(angleMap(u, side), side));
     target.copy(surface(u, adjusted / HEIGHT, side, 0));
+    const foldOffsets = evaluator.foldOffsetsAt(target, u, adjusted, side);
+    const diagnosticIndex = row * columns + Math.round(u * ANGULAR_SEGMENTS);
+    outerLabiaOffsets[diagnosticIndex] = foldOffsets.outerLabiaOffset;
+    interlabialSulcusOffsets[diagnosticIndex] = foldOffsets.interlabialSulcusOffset;
     return target;
   }, side, startRow, mirrorRow, row => rowMap(row));
+  geometry.setAttribute('outerLabiaOffset', new Three.BufferAttribute(outerLabiaOffsets, 1));
+  geometry.setAttribute('interlabialSulcusOffset',
+    new Three.BufferAttribute(interlabialSulcusOffsets, 1));
   geometry.name = side < 0 ? 'Body parametric left skin' : 'Body parametric right skin';
   const drawStart = LOWER_FOOT_ROWS * ANGULAR_SEGMENTS * 6;
   geometry.setDrawRange(drawStart, geometry.index.count - drawStart);
@@ -761,7 +803,13 @@ function createLegGeometry(Three, evaluator, side) {
     compressedFactor: COMPRESSED_FACTOR,
     regularRows: REGULAR_ROWS,
     sourceDrawStartRow: LOWER_FOOT_ROWS,
-    sourceSideWedgeStartRow: startRow
+    sourceSideWedgeStartRow: startRow,
+    outerLabiaSurface: 'paired front-medial leg skin',
+    outerLabiaAmplitudeMeters: 0.0028,
+    outerLabiaCenterMetersFromMidline: [0.017, 0.0178],
+    outerLabiaSigmaMeters: 0.0102,
+    interlabialSulcusDepthMeters: 0.00085,
+    interlabialSulcusCenterMetersFromMidline: [0.0087, 0.0095]
   };
   return geometry;
 }
@@ -1745,41 +1793,25 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     const cleftGroove = gaussian(u, 0.5, 0.038);
     const cleftOffset = -(0.003 * SCENE_UNITS_PER_METER) * edgeEnvelope * cleftWindow * cleftGroove;
 
-    // External vulvar folds are shaped as a continuous surface, not separate
-    // overlapping shells. The anterior gate prevents the contours wrapping
-    // onto the posterior bridge; the height envelopes taper both ends.
+    // The narrow medial inner ridge remains on the bridge. The measured
+    // outer ridge and its neighbouring recess are evaluated on the paired
+    // front-medial leg skins, where the target lateral offsets are available.
     const anteriorFace = (1 - s.inside) * smooth(-0.17, -0.03, s.a.z);
     const lateralDistance = Math.abs((u - 0.5) * s.width);
-    const vulvarWidthSupport = smooth(0.08, 0.16, s.width);
-    const outerLabiaWindow = anteriorFace
-      * smooth(3.08, 3.17, s.height)
-      * (1 - smooth(3.42, 3.54, s.height))
-      * gaussian(s.height, 3.30, 0.15);
     const innerLabiaWindow = anteriorFace
       * smooth(3.12, 3.20, s.height)
       * (1 - smooth(3.40, 3.50, s.height))
       * gaussian(s.height, 3.31, 0.13);
-    // The bilateral-averaged scan's anterior cross-sections show an outer
-    // ridge around 16–18 mm from the midline and a neighbouring central
-    // recess around 9–10 mm. The independent scan note places the ridge near
-    // 19 mm with an approximately 17 mm full width. Convert physical cm to
-    // scene units once through REFERENCE_CM; Gaussian width is sigma, so a
-    // 17 mm FWHM corresponds to about 10.2 mm sigma.
-    const outerLabiaCenter = lerp(0.082, 0.086, smooth(3.20, 3.40, s.height));
     const innerLabiaCenter = lerp(0.0065, 0.0085, smooth(3.20, 3.38, s.height));
-    const sulcusCenter = 0.5 * (outerLabiaCenter + innerLabiaCenter);
-    const foldEnvelope = edgeEnvelope * vulvarWidthSupport;
-    const outerLabiaFold = gaussian(lateralDistance, outerLabiaCenter, 0.0492);
+    const foldEnvelope = edgeEnvelope;
     const innerLabiaFold = gaussian(lateralDistance, innerLabiaCenter, 0.0048);
-    const interlabialSulcus = gaussian(lateralDistance, sulcusCenter, 0.0050);
-    const outerLabiaOffset = foldEnvelope * (0.0028 * SCENE_UNITS_PER_METER) * outerLabiaWindow * outerLabiaFold;
-    const innerLabiaOffset = foldEnvelope * (0.0014 * SCENE_UNITS_PER_METER) * innerLabiaWindow * innerLabiaFold;
-    // Keep the interlabial sulcus shallow and broad; the previous 2.4 mm
-    // channel with a 3 mm sigma produced an overly sharp dark crease.
-    const interlabialSulcusOffset =
-      -foldEnvelope * (0.00085 * SCENE_UNITS_PER_METER) * innerLabiaWindow * interlabialSulcus;
-    const vulvarFoldOffset =
-      outerLabiaOffset + innerLabiaOffset + interlabialSulcusOffset;
+    const innerLabiaOffset = foldEnvelope * (0.0014 * SCENE_UNITS_PER_METER)
+      * innerLabiaWindow * innerLabiaFold;
+    // Keep these bridge attributes present for the common CSV schema. Their
+    // non-zero values are now recorded on the paired leg geometries.
+    const outerLabiaOffset = 0;
+    const interlabialSulcusOffset = 0;
+    const vulvarFoldOffset = innerLabiaOffset;
     const ischialWindow = gaussian(s.height, 3.62, 0.13);
     const ischialBumps = gaussian(u, 0.14, 0.09) + gaussian(u, 0.86, 0.09);
     const ischialFeature = edgeEnvelope * (0.003 * SCENE_UNITS_PER_METER) * ischialWindow * ischialBumps;
@@ -1942,7 +1974,9 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     profile: 'anatomical-inner-thigh-bridge-v2',
     contour: 'paired adductor masses, gracilis ridges, midline separation groove, ischial landmarks',
     centralRegion: 'perineal pelvic-floor transition with shallow midline groove',
-    vulvarContour: 'broad paired outer labial folds, narrower inner labial ridges and softened interlabial sulci blended into the anterior bridge surface',
+    vulvarContour: 'narrow medial inner-labial ridge blended into the bridge; outer ridge and recessed sulcus carried by paired front-medial leg surfaces',
+    outerLabiaSurface: 'paired front-medial leg skins',
+    interlabialSulcusSurface: 'paired front-medial leg skins',
     centralBlendAmplitudeMeters: 0.002,
     localizedFeatureAmplitudeMeters: 0.003,
     cleftAmplitudeMeters: 0.003,
