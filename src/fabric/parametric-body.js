@@ -1758,23 +1758,25 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
       * smooth(3.12, 3.20, s.height)
       * (1 - smooth(3.40, 3.50, s.height))
       * gaussian(s.height, 3.31, 0.13);
-    // The supplied scan measurements report a lateral cleft/ridge centre near
-    // 19 mm and a ridge width near 17 mm. Treat these as approximate placement
-    // references, not as segmentation of individual anatomical structures.
-    // Broad, low folds avoid the narrow, high-contrast rails in the prior fit.
-    const outerLabiaCenter = lerp(0.022, 0.019, smooth(3.20, 3.40, s.height));
+    // The bilateral-averaged scan's anterior cross-sections show an outer
+    // ridge around 16–18 mm from the midline and a neighbouring central
+    // recess around 9–10 mm. The independent scan note places the ridge near
+    // 19 mm with an approximately 17 mm full width. Convert physical cm to
+    // scene units once through REFERENCE_CM; Gaussian width is sigma, so a
+    // 17 mm FWHM corresponds to about 10.2 mm sigma.
+    const outerLabiaCenter = lerp(0.082, 0.086, smooth(3.20, 3.40, s.height));
     const innerLabiaCenter = lerp(0.0065, 0.0085, smooth(3.20, 3.38, s.height));
     const sulcusCenter = 0.5 * (outerLabiaCenter + innerLabiaCenter);
     const foldEnvelope = edgeEnvelope * vulvarWidthSupport;
-    const outerLabiaFold = gaussian(lateralDistance, outerLabiaCenter, 0.0072);
+    const outerLabiaFold = gaussian(lateralDistance, outerLabiaCenter, 0.0492);
     const innerLabiaFold = gaussian(lateralDistance, innerLabiaCenter, 0.0048);
     const interlabialSulcus = gaussian(lateralDistance, sulcusCenter, 0.0050);
-    const outerLabiaOffset = foldEnvelope * 0.0028 * outerLabiaWindow * outerLabiaFold;
-    const innerLabiaOffset = foldEnvelope * 0.0014 * innerLabiaWindow * innerLabiaFold;
+    const outerLabiaOffset = foldEnvelope * (0.0028 * REFERENCE_CM * 100) * outerLabiaWindow * outerLabiaFold;
+    const innerLabiaOffset = foldEnvelope * (0.0014 * REFERENCE_CM * 100) * innerLabiaWindow * innerLabiaFold;
     // Keep the interlabial sulcus shallow and broad; the previous 2.4 mm
     // channel with a 3 mm sigma produced an overly sharp dark crease.
     const interlabialSulcusOffset =
-      -foldEnvelope * 0.00085 * innerLabiaWindow * interlabialSulcus;
+      -foldEnvelope * (0.00085 * REFERENCE_CM * 100) * innerLabiaWindow * interlabialSulcus;
     const vulvarFoldOffset =
       outerLabiaOffset + innerLabiaOffset + interlabialSulcusOffset;
     const ischialWindow = gaussian(s.height, 3.62, 0.13);
