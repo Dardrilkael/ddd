@@ -31,15 +31,7 @@ const MEDIAL_GAP_PROFILE_CM = Object.freeze([
   [8, 4.47], [8.5, 5.3]
 ]);
 
-// Height above the crotch fork (cm), broad basin depth/width (cm),
-// then the narrower cleft depth/width (cm). Lateral zero is the STL midline
-// marker at y≈1.9 cm; the measured cleft minimum is about 1.2 cm to its left.
-const FRONT_RELIEF_PROFILE_CM = Object.freeze([
-  [0.5, 4.1, 3.4, 2.4, 0.58],
-  [2.0, 3.5, 3.3, 0.7, 0.8],
-  [3.5, 1.5, 3.6, 0.25, 1.2],
-  [5.0, 1.0, 3.9, 0.15, 1.5]
-]);
+
 
 function smooth(a, b, value) {
   const t = clamp((value - a) / (b - a), 0, 1);
@@ -1918,50 +1910,6 @@ function createWaistCapGeometry(Three, torso, config) {
   return geometry;
 }
 
-/**
- * Apply the measured front cross-section above the fork: a broad recessed
- * basin and a narrower, slightly offset cleft. Displacements are interpolated
- * through the four supplied height stations and shared across every mesh.
- */
-function applyFrontRelief(meshes, forkZ) {
-  const depth = (x, y, z) => {
-    const heightCm = (z - forkZ) / REFERENCE_CM;
-    const heightFade = smooth(0.25, 0.5, heightCm) * (1 - smooth(5, 6, heightCm));
-    const front = smooth(0.12, 0.28, y);
-    if (heightFade === 0 || front === 0) return 0;
-
-    const lateralCm = x / REFERENCE_CM;
-    const broadDepth = sampleReferenceProfile(FRONT_RELIEF_PROFILE_CM, heightCm, 1);
-    const broadWidth = sampleReferenceProfile(FRONT_RELIEF_PROFILE_CM, heightCm, 2);
-    const cleftDepth = sampleReferenceProfile(FRONT_RELIEF_PROFILE_CM, heightCm, 3);
-    const cleftWidth = sampleReferenceProfile(FRONT_RELIEF_PROFILE_CM, heightCm, 4);
-    const basin = broadDepth * gaussian(lateralCm, 0, broadWidth);
-    const cleft = cleftDepth * gaussian(lateralCm, -1.2, cleftWidth);
-    // Lower reference Z is a recessed front surface, hence the negative offset.
-    return -REFERENCE_CM * heightFade * front * (basin + cleft);
-  };
-  for (const {geometry} of meshes) {
-    const position = geometry.getAttribute('position'), normal = geometry.getAttribute('normal');
-    for (let i = 0; i < position.count; i++) {
-      const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
-      const d = depth(x, y, z), e = 1e-4;
-      const dx = (depth(x + e, y, z) - depth(x - e, y, z)) / (2 * e);
-      const dz = (depth(x, y, z + e) - depth(x, y, z - e)) / (2 * e);
-      if (d === 0 && dx === 0 && dz === 0) continue;
-      position.setY(i, y + d);
-      // Tilt the existing normal so stitched seam normals stay shared.
-      const ny = normal.getY(i);
-      const n = [normal.getX(i) - dx * ny, ny, normal.getZ(i) - dz * ny];
-      const length = Math.hypot(...n) || 1;
-      normal.setXYZ(i, n[0] / length, n[1] / length, n[2] / length);
-    }
-    position.needsUpdate = true;
-    normal.needsUpdate = true;
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
-  }
-}
-
 function createRig(Three, bodyGroup) {
   const pelvis = new Three.Group();
   pelvis.name = 'Body waist / skirt anchor';
@@ -2077,7 +2025,6 @@ export function createParametricBody({
   const bridgeMesh = addSkin(createInnerBridgeGeometry(Three, evaluator, legMeshes.map(mesh => mesh.geometry)));
   addSkin(createWaistCapGeometry(Three, torsoGeometry, config));
 
-  applyFrontRelief(meshes, bridgeMesh.geometry.getAttribute('position').getZ(BRIDGE_TRANSVERSE_SEGMENTS / 2));
 
   const anchors = createRig(Three, bodyGroup);
   bodyGroup.updateMatrixWorld(true);
