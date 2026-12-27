@@ -1,6 +1,6 @@
 # Upper-body surface
 
-Opt-in module in `src/fabric/upper-body/`. It is not wired into the app.
+Attached by `main.js` above the parametric torso with `attachUpperBody`; it can also be built standalone.
 
 ```js
 import {attachUpperBody} from './upper-body/upper-body.js';
@@ -50,6 +50,11 @@ Adjusted by hand, so they differ from the reference:
 
 - The side of the trunk is eased inward below the armpit, because the arms were
   lowered from ~43° to 12° (`FLANK_GAP`, `FLANK_SOFTNESS`).
+- The lower pole of the breast is brought forward by up to 0.6 cm, centred 4 cm
+  below the nipple line (`LOWER_POLE`). The 15° samples thin the underside to
+  0.62 and 0.04 of the projection 2 and 4 cm below the nipple line; the
+  anatomical surface scan `224629-FSAN-1-surface.stl` keeps 0.86–0.91 and
+  0.40–0.65 there. Apex, projection and upper pole stay as measured.
 - The upper arm near the shoulder is slimmed laterally by up to 12%.
 - The shoulder is a Hermite blend through a deltoid ring, then bi-Laplacian
   fairing. It is not a measured surface.
