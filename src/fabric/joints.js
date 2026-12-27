@@ -1,0 +1,369 @@
+/**
+ * Posing with layered tissue: bones (dual quaternion blend), muscle bulge,
+ * skin relaxation (delta mush) and a fat spring. Studio axes: Z up, +Y front.
+ * The source meshes are never written; posed copies are shown instead.
+ */
+const PARTS = [['Shoulder', 'shoulder', -10, 100], ['Elbow', 'elbow', 0, 130],
+  ['Hip', 'hip', -25, 80], ['Knee', 'knee', 0, 120], ['Ankle', 'ankle', -30, 30]];
+export const JOINTS = ['left', 'right'].flatMap(side => PARTS.map(([Part, , min, max]) =>
+  ({name: side + Part, label: (side === 'left' ? 'Left ' : 'Right ') + Part.toLowerCase(), min, max})));
+const wave01 = t => 0.5 - 0.5 * Math.cos(t);
+export const MOTIONS = {
+  walk(t) {
+    const pose = {};
+    for (const [side, phase] of [['left', 0], ['right', Math.PI]]) {
+      const a = t * 4 + phase;
+      pose[side + 'Hip'] = 25 * Math.sin(a);
+      pose[side + 'Knee'] = 5 + 50 * Math.max(0, Math.cos(a)) ** 2;
+      pose[side + 'Ankle'] = 8 * Math.sin(a + 1);
+      pose[side + 'Elbow'] = 15 + 10 * wave01(a + Math.PI);
+    }
+    return pose;
+  },
+  wave: t => ({rightShoulder: 85 * Math.min(1, t * 1.5), rightElbow: 45 + 35 * Math.sin(t * 6)})
+};
+
+// Muscles swell along the normal as their joint bends. at/half are fractions of the bone.
+const MUSCLES = [
+  {bone: 'upper', joint: 'Elbow', at: 0.55, half: 0.35, face: 1, gain: 0.07},   // biceps
+  {bone: 'thigh', joint: 'Knee', at: 0.6, half: 0.4, face: -1, gain: 0.06},     // hamstrings
+  {bone: 'thigh', joint: 'Hip', at: 0.45, half: 0.45, face: 1, gain: 0.04},     // quadriceps
+  {bone: 'shin', joint: 'Ankle', at: 0.28, half: 0.28, face: -1, gain: 0.045}   // calf
+];
+const ITERATIONS = 6, STEP = 1 / 120, STIFFNESS = 320, DAMPING = 14, MAX_JIGGLE = 0.07;
+const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+const bump = (v, c, h) => Math.max(0, 1 - ((v - c) / h) ** 2) ** 2;
+
+export function createJoints({THREE, bodyGroup, meshes: sources, rig}) {
+  const V = (...a) => new THREE.Vector3(...a);
+  bodyGroup.updateWorldMatrix(true, true);
+  const upperMesh = sources.find(m => m.geometry.userData.bodySurface?.kind === 'upper-body');
+  const info = upperMesh?.geometry.userData.bodySurface;
+  const pivot = (side, part, fallback) => {
+    const node = rig?.jointRegistry?.get((side < 0 ? 'Left ' : 'Right ') + part)?.pivot;
+    return node ? bodyGroup.worldToLocal(node.getWorldPosition(V())) : V(side * fallback[0], 0.02, fallback[1]);
+  };
+  const limbs = [-1, 1].map(side => {
+    const l = {side, key: side < 0 ? 'left' : 'right', hip: pivot(side, 'hip', [0.407, -0.82]),
+      knee: pivot(side, 'knee', [0.427, -2.07]), ankle: pivot(side, 'ankle', [0.427, -3.2])};
+    if (info) {
+      const H = info.stature, mirror = a => V(side * a[0], a[1], a[2]);
+      l.H = H;
+      l.shoulder = mirror(info.landmarks.shoulderOrigin);
+      l.axis = mirror(info.landmarks.armAxis).normalize();
+      l.elbow = l.shoulder.clone().addScaledVector(l.axis, 0.1463 * H);
+    }
+    return l;
+  });
+
+  // Weld coincident vertices so every seam shares weights, smoothing and normals.
+  const ids = new Map(), rest = [], arm = [];
+  const parts = sources.map(source => {
+    const p = source.geometry.getAttribute('position');
+    const weld = new Uint32Array(p.count), original = Float32Array.from({length: p.count * 3},
+      (_, i) => p.getComponent(i / 3 | 0, i % 3));
+    for (let i = 0; i < p.count; i++) {
+      const c = [p.getX(i), p.getY(i), p.getZ(i)];
+      const key = c.map(v => Math.round(v * 2000)).join();
+      if (!ids.has(key)) { ids.set(key, rest.length); rest.push(V(...c)); arm.push(false); }
+      weld[i] = ids.get(key);
+      if (source === upperMesh && i >= info.armStart) arm[weld[i]] = true;
+    }
+    const geometry = source.geometry.clone();
+    const mesh = new THREE.Mesh(geometry, source.material);
+    mesh.name = source.name + ' (posed)';
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.visible = false;
+    mesh.frustumCulled = false;
+    bodyGroup.add(mesh);
+    const index = geometry.index?.array ?? Uint32Array.from({length: p.count}, (_, i) => i);
+    return {source, mesh, geometry, weld, original, index};
+  });
+  const n = rest.length;
+  const near = Array.from({length: n}, () => new Set());
+  for (const {weld, index} of parts) {
+    for (let i = 0; i < index.length; i += 3) {
+      for (let k = 0; k < 3; k++) {
+        const a = weld[index[i + k]], b = weld[index[i + (k + 1) % 3]];
+        if (a !== b) { near[a].add(b); near[b].add(a); }
+      }
+    }
+  }
+  const adjacency = near.map(set => Uint32Array.from(set));
+  const diffuse = (values, times, pin) => {
+    for (let t = 0; t < times; t++) {
+      values = values.map((v, i) => pin?.(i) ?? (adjacency[i].length
+        ? (v + adjacency[i].reduce((s, j) => s + values[j], 0) / adjacency[i].length) / 2 : v));
+    }
+    return values;
+  };
+
+  // Arm weight spreads over the surface from the arm into the shoulder.
+  const shoulderOf = i => limbs[rest[i].x < 0 ? 0 : 1];
+  const armWeight = !info ? new Array(n).fill(0) : diffuse(arm.map(Number), 40, i => {
+    const l = shoulderOf(i), d = rest[i].clone().sub(l.shoulder);
+    if (arm[i] && d.dot(l.axis) > 0.06 * l.H) return 1;
+    if (!arm[i] && d.length() > 0.11 * l.H) return 0;
+  });
+
+  // Bones: 0 is the fixed trunk, then upper, fore, thigh, shin, foot per side.
+  const skin = rest.map((p, i) => {
+    const w = new Map();
+    const add = (bone, v) => v > 1e-4 && w.set(bone, (w.get(bone) ?? 0) + v);
+    const a = armWeight[i];
+    if (a > 0) {
+      const l = shoulderOf(i), base = rest[i].x < 0 ? 1 : 6;
+      const s = p.clone().sub(l.shoulder).dot(l.axis), bend = smooth(0.116 * l.H, 0.176 * l.H, s);
+      add(base, a * (1 - bend));
+      add(base + 1, a * bend);
+    }
+    const {hip, knee, ankle} = limbs[1];
+    const leg = (1 - a) * smooth(hip.z + 0.3, hip.z - 0.55, p.z);
+    const width = 0.3 - 0.28 * smooth(hip.z - 0.3, hip.z - 0.9, p.z);
+    const right = smooth(-width, width, p.x);
+    const shin = smooth(knee.z + 0.25, knee.z - 0.25, p.z);
+    const foot = smooth(ankle.z + 0.14, ankle.z - 0.1, p.z);
+    for (const [base, share] of [[1, 1 - right], [6, right]]) {
+      add(base + 2, leg * share * (1 - shin));
+      add(base + 3, leg * share * shin * (1 - foot));
+      add(base + 4, leg * share * shin * foot);
+    }
+    add(0, 1 - [...w.values()].reduce((s, v) => s + v, 0));
+    return [...w];
+  });
+
+  // Up to four bone slots per vertex, flat so the frame loop allocates nothing.
+  const boneIds = new Uint8Array(n * 4), weights = new Float32Array(n * 4);
+  skin.forEach((list, i) => [...list].sort((a, b) => b[1] - a[1]).slice(0, 4).forEach(([bone, weight], k) => {
+    boneIds[i * 4 + k] = bone; weights[i * 4 + k] = weight;
+  }));
+
+  // Relax only around blended joints; elsewhere the surface stays rigid.
+  const mixed = skin.map(w => Math.min(1, (1 - Math.max(...w.map(e => e[1]))) * 4));
+  const mask = diffuse(mixed, 8).map(v => Math.min(1, v * 2));
+  const region = [...mask.keys()].filter(i => mask[i] > 0.01);
+  const flat = list => Float32Array.from(list.flatMap(v => [v.x, v.y, v.z]));
+  const restFlat = flat(rest);
+  const scratch = new Float32Array(n * 3);
+  // Flat neighbour lists: this loop dominates the frame.
+  const start = new Uint32Array(region.length + 1);
+  region.forEach((i, r) => { start[r + 1] = start[r] + adjacency[i].length; });
+  const links = new Uint32Array(start[region.length]);
+  region.forEach((i, r) => links.set(adjacency[i].map(j => j * 3), start[r]));
+  const offsets = Uint32Array.from(region, i => i * 3);
+  const relax = buffer => {
+    scratch.set(buffer);
+    let from = buffer, to = scratch;
+    for (let pass = 0; pass < ITERATIONS; pass++) {
+      for (let r = 0; r < offsets.length; r++) {
+        const first = start[r], last = start[r + 1], o = offsets[r];
+        if (first === last) continue;
+        let x = 0, y = 0, z = 0;
+        for (let j = first; j < last; j++) { const l = links[j]; x += from[l]; y += from[l + 1]; z += from[l + 2]; }
+        const f = 1 / (last - first);
+        to[o] = x * f; to[o + 1] = y * f; to[o + 2] = z * f;
+      }
+      [from, to] = [to, from];
+    }
+    return from === buffer ? buffer : (buffer.set(from), buffer);
+  };
+  const detail = relax(restFlat.slice()).map((v, i) => restFlat[i] - v);
+
+  // Fat: soft where thighs, seat and upper arm are.
+  const fat = rest.map((p, i) => {
+    const {hip, knee} = limbs[1];
+    const thigh = bump(p.z, (hip.z + knee.z) / 2 + 0.3, 0.75);
+    const l = shoulderOf(i);
+    const upper = info && arm[i] ? bump(p.clone().sub(l.shoulder).dot(l.axis), 0.08 * l.H, 0.07 * l.H) : 0;
+    return Math.min(1, thigh * (p.y < 0 ? 1 : 0.6) + upper * 0.5);
+  });
+
+  const restNormal = (() => {
+    const out = rest.map(() => V()), a = V(), b = V();
+    for (const {weld, index} of parts) {
+      for (let i = 0; i < index.length; i += 3) {
+        const [x, y, z] = [0, 1, 2].map(k => weld[index[i + k]]);
+        const face = a.subVectors(rest[y], rest[x]).cross(b.subVectors(rest[z], rest[x])).clone();
+        out[x].add(face); out[y].add(face); out[z].add(face);
+      }
+    }
+    return out.map(v => v.normalize());
+  })();
+  const swell = [];
+  for (let i = 0; i < n; i++) {
+    for (const l of limbs) {
+      const base = l.side < 0 ? 1 : 6;
+      for (const m of MUSCLES) {
+        const offset = {upper: 0, thigh: 2, shin: 3}[m.bone];
+        const share = skin[i].find(e => e[0] === base + offset)?.[1];
+        if (!share) continue;
+        const [from, to] = {upper: [l.shoulder, l.elbow], thigh: [l.hip, l.knee], shin: [l.knee, l.ankle]}[m.bone];
+        const along = to.clone().sub(from);
+        const t = rest[i].clone().sub(from).dot(along) / along.lengthSq();
+        const amount = share * bump(t, m.at, m.half) * Math.max(0, restNormal[i].y * m.face) * m.gain;
+        if (amount > 1e-5) swell.push([i, l.key + m.joint, amount]);
+      }
+    }
+  }
+
+  const pose = Object.fromEntries(JOINTS.map(j => [j.name, 0]));
+  const bones = Array.from({length: 11}, () => ({q: new THREE.Quaternion(), t: V()}));
+  const setBone = (bone, parent, centre, x, y, z) => {
+    const local = new THREE.Quaternion().setFromAxisAngle(V(x, y, z).normalize(), Math.hypot(x, y, z));
+    // Rotate about the rest-space joint, then apply the parent transform.
+    bone.t.copy(centre).sub(centre.clone().applyQuaternion(local)).applyQuaternion(parent.q).add(parent.t);
+    bone.q.copy(parent.q).multiply(local);
+  };
+  const updateBones = () => {
+    const r = Math.PI / 180;
+    for (const l of limbs) {
+      const [upper, fore, thigh, shin, foot] = bones.slice(l.side < 0 ? 1 : 6);
+      const a = key => pose[l.key + key] * r;
+      if (info) {
+        setBone(upper, bones[0], l.shoulder, 0, -l.side * a('Shoulder'), 0);
+        setBone(fore, upper, l.elbow, a('Elbow'), 0, 0);
+      }
+      setBone(thigh, bones[0], l.hip, a('Hip'), 0, 0);
+      setBone(shin, thigh, l.knee, -a('Knee'), 0, 0);
+      setBone(foot, shin, l.ankle, a('Ankle'), 0, 0);
+    }
+  };
+
+  const target = new Float32Array(n * 3), rotation = new Float32Array(n * 4);
+  const lag = new Float32Array(n * 3), speed = new Float32Array(n * 3), normals = new Float32Array(n * 3);
+  const soft = new Float32Array(n * 3), q = new THREE.Quaternion(), v = V(), d = V(), t = V();
+  const deform = () => {
+    soft.fill(0);
+    for (const {source, weld, original} of parts) {
+      const a = source.geometry.getAttribute('position').array;
+      for (let i = 0; i < weld.length; i++) {
+        for (let k = 0; k < 3; k++) soft[weld[i] * 3 + k] = a[i * 3 + k] - original[i * 3 + k];
+      }
+    }
+    const bulge = scratch.fill(0);
+    for (const [i, joint, amount] of swell) {
+      const value = amount * Math.abs(Math.sin(pose[joint] * Math.PI / 180));
+      bulge[i * 3] += restNormal[i].x * value;
+      bulge[i * 3 + 1] += restNormal[i].y * value;
+      bulge[i * 3 + 2] += restNormal[i].z * value;
+    }
+    for (let i = 0; i < n; i++) {
+      // Dual quaternion blend: (x,y,z,w) rotation plus dual part (ex,ey,ez,ew).
+      let x = 0, y = 0, z = 0, w = 0, ex = 0, ey = 0, ez = 0, ew = 0;
+      for (let e = i * 4; e < i * 4 + 4; e++) {
+        const weight = weights[e];
+        if (!weight) continue;
+        const {q: b, t: m} = bones[boneIds[e]];
+        const s = x * b.x + y * b.y + z * b.z + w * b.w < 0 ? -weight : weight;
+        x += s * b.x; y += s * b.y; z += s * b.z; w += s * b.w;
+        ex += s * 0.5 * (m.x * b.w + m.y * b.z - m.z * b.y);
+        ey += s * 0.5 * (-m.x * b.z + m.y * b.w + m.z * b.x);
+        ez += s * 0.5 * (m.x * b.y - m.y * b.x + m.z * b.w);
+        ew -= s * 0.5 * (m.x * b.x + m.y * b.y + m.z * b.z);
+      }
+      const len = Math.hypot(x, y, z, w);
+      x /= len; y /= len; z /= len; w /= len; ex /= len; ey /= len; ez /= len; ew /= len;
+      rotation[i * 4] = x; rotation[i * 4 + 1] = y; rotation[i * 4 + 2] = z; rotation[i * 4 + 3] = w;
+      v.fromArray(restFlat, i * 3).add(d.fromArray(bulge, i * 3)).applyQuaternion(q.set(x, y, z, w));
+      target[i * 3] = v.x + 2 * (w * ex - ew * x + y * ez - z * ey);
+      target[i * 3 + 1] = v.y + 2 * (w * ey - ew * y + z * ex - x * ez);
+      target[i * 3 + 2] = v.z + 2 * (w * ez - ew * z + x * ey - y * ex);
+    }
+    const mushed = relax(target.slice());
+    for (let i = 0; i < n; i++) {
+      q.fromArray(rotation, i * 4);
+      v.fromArray(detail, i * 3).applyQuaternion(q);
+      d.fromArray(soft, i * 3).applyQuaternion(q);
+      const j = i * 3, m = mask[i];
+      target[j] += m * (mushed[j] + v.x - target[j]) + d.x;
+      target[j + 1] += m * (mushed[j + 1] + v.y - target[j + 1]) + d.y;
+      target[j + 2] += m * (mushed[j + 2] + v.z - target[j + 2]) + d.z;
+    }
+  };
+
+  let active = false, last = null, accumulator = 0;
+  const show = on => {
+    if (on === active) return;
+    active = on;
+    for (const part of parts) {
+      if (on) { part.wasVisible = part.source.visible; part.source.visible = false; part.mesh.visible = part.wasVisible; }
+      else { part.source.visible = part.wasVisible; part.mesh.visible = false; }
+    }
+    if (on) { updateBones(); lag.set(restFlat); speed.fill(0); last = null; }
+  };
+
+  function update(time = performance.now() / 1000) {
+    if (!active) return;
+    const dt = last === null ? 0 : Math.min(0.05, time - last);
+    last = time;
+    updateBones();
+    deform();
+    accumulator += dt;
+    for (; accumulator >= STEP; accumulator -= STEP) {
+      for (let i = 0; i < n * 3; i++) {
+        speed[i] += (STIFFNESS * (target[i] - lag[i]) - DAMPING * speed[i]) * STEP;
+        lag[i] += speed[i] * STEP;
+      }
+    }
+    let moving = 0;
+    for (let i = 0; i < n; i++) {
+      t.fromArray(lag, i * 3).sub(v.fromArray(target, i * 3));
+      moving = Math.max(moving, t.length() * fat[i], Math.abs(speed[i * 3 + 2]) * fat[i]);
+      t.multiplyScalar(fat[i]).clampLength(0, MAX_JIGGLE);
+      target[i * 3] += t.x; target[i * 3 + 1] += t.y; target[i * 3 + 2] += t.z;
+    }
+    normals.fill(0);
+    const e = V(), f = V();
+    for (const {weld, index} of parts) {
+      for (let i = 0; i < index.length; i += 3) {
+        const a = weld[index[i]], b = weld[index[i + 1]], c = weld[index[i + 2]];
+        e.fromArray(target, b * 3).sub(v.fromArray(target, a * 3));
+        f.fromArray(target, c * 3).sub(v).cross(e).negate();
+        normals[a * 3] += f.x; normals[a * 3 + 1] += f.y; normals[a * 3 + 2] += f.z;
+        normals[b * 3] += f.x; normals[b * 3 + 1] += f.y; normals[b * 3 + 2] += f.z;
+        normals[c * 3] += f.x; normals[c * 3 + 1] += f.y; normals[c * 3 + 2] += f.z;
+      }
+    }
+    for (const {geometry, weld} of parts) {
+      const p = geometry.getAttribute('position'), normal = geometry.getAttribute('normal');
+      for (let i = 0; i < weld.length; i++) {
+        const o = weld[i] * 3;
+        p.setXYZ(i, target[o], target[o + 1], target[o + 2]);
+        v.fromArray(normals, o).normalize();
+        normal.setXYZ(i, v.x, v.y, v.z);
+      }
+      p.needsUpdate = normal.needsUpdate = true;
+      geometry.computeBoundingSphere();
+      geometry.boundingBox = null;
+    }
+    // Once back at the fitting pose and settled, hand over to the source meshes.
+    if (Object.values(pose).every(a => a === 0) && moving < 0.002) show(false);
+  }
+
+  function setPose(next = {}) {
+    let any = false;
+    for (const {name, min, max} of JOINTS) {
+      pose[name] = Math.min(max, Math.max(min, next[name] ?? 0));
+      any ||= pose[name] !== 0;
+    }
+    if (any) show(true);
+  }
+
+  /** Map a hit on a posed copy back to the same spot on its source mesh. */
+  function toRestHit(hit) {
+    const part = parts.find(p => p.mesh === hit.object);
+    if (!part) return hit;
+    const {a, b, c} = hit.face;
+    const local = part.mesh.worldToLocal(hit.point.clone());
+    const posedCorners = [a, b, c].map(i => V().fromBufferAttribute(part.geometry.getAttribute('position'), i));
+    const bary = THREE.Triangle.getBarycoord(local, ...posedCorners, V());
+    const corners = [a, b, c].map(i => V().fromBufferAttribute(part.source.geometry.getAttribute('position'), i));
+    const point = corners[0].clone().multiplyScalar(bary.x)
+      .addScaledVector(corners[1], bary.y).addScaledVector(corners[2], bary.z);
+    part.source.updateWorldMatrix(true, false);
+    return {...hit, object: part.source, point: part.source.localToWorld(point),
+      face: {...hit.face, normal: THREE.Triangle.getNormal(...corners, V())}};
+  }
+
+  return {pose, setPose, update, toRestHit, meshes: parts.map(p => p.mesh), get active() { return active; }};
+}
