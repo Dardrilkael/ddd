@@ -215,7 +215,7 @@ def main() -> None:
                 "inner_labia": "innerLabiaOffset",
                 "interlabial_sulcus": "interlabialSulcusOffset",
             }[name]
-            offsets_m = model[attr_name][full_mask] / (REFERENCE_CM * 100.0)
+            offsets_m = model[attr_name][full_mask] / (REFERENCE_CM_SCENE * 100.0)
             feature_reports[name] = {
                 "nearest_reference_vertex_distance_cm": metric_summary(distances),
                 "measured_displacement_m": metric_summary(np.abs(offsets_m)),
