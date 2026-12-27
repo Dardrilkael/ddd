@@ -30,7 +30,7 @@ const MUSCLES = [
   {bone: 'thigh', joint: 'Hip', at: 0.45, half: 0.45, face: 1, gain: 0.04},     // quadriceps
   {bone: 'shin', joint: 'Ankle', at: 0.28, half: 0.28, face: -1, gain: 0.045}   // calf
 ];
-const ITERATIONS = 6, STEP = 1 / 120, STIFFNESS = 320, DAMPING = 14, MAX_JIGGLE = 0.07;
+const GIRDLE = 0.3, ITERATIONS = 6, STEP = 1 / 120, STIFFNESS = 320, DAMPING = 14, MAX_JIGGLE = 0.07;
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const bump = (v, c, h) => Math.max(0, 1 - ((v - c) / h) ** 2) ** 2;
 
@@ -100,11 +100,20 @@ export function createJoints({THREE, bodyGroup, meshes: sources, rig}) {
 
   // Arm weight spreads over the surface from the arm into the shoulder.
   const shoulderOf = i => limbs[rest[i].x < 0 ? 0 : 1];
-  const armWeight = !info ? new Array(n).fill(0) : diffuse(arm.map(Number), 40, i => {
-    const l = shoulderOf(i), d = rest[i].clone().sub(l.shoulder);
-    if (arm[i] && d.dot(l.axis) > 0.06 * l.H) return 1;
-    if (!arm[i] && d.length() > 0.11 * l.H) return 0;
-  });
+  const inUpper = new Set(parts.find(p => p.source === upperMesh)?.weld);
+  const armWeight = !info ? new Array(n).fill(0) : diffuse(rest.map((p, i) => {
+    if (!inUpper.has(i)) return 0;
+    const l = shoulderOf(i), d = p.clone().sub(l.shoulder), along = d.dot(l.axis);
+    const radial = d.addScaledVector(l.axis, -along).length();
+    // Arm vertices follow along the bone; the trunk only close to the joint.
+    return smooth(-0.035 * l.H, 0.075 * l.H, along) * (arm[i] ? 1 : smooth(0.075 * l.H, 0.035 * l.H, radial) * smooth(0.06 * l.H, 0.015 * l.H, along));
+  }), 16);
+  // Collarbone and shoulder blade: the whole shoulder girdle lifts with the arm.
+  const girdle = !info ? new Array(n).fill(0) : diffuse(rest.map((p, i) => {
+    if (!inUpper.has(i)) return 0;
+    const {H, shoulder} = shoulderOf(i);
+    return smooth(0.01 * H, 0.09 * H, Math.abs(p.x)) * smooth(shoulder.z - 0.09 * H, shoulder.z, p.z);
+  }), 16);
 
   // Bones: 0 is the fixed trunk, then upper, fore, thigh, shin, foot per side.
   const skin = rest.map((p, i) => {
@@ -117,6 +126,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, rig}) {
       add(base, a * (1 - bend));
       add(base + 1, a * bend);
     }
+    add(rest[i].x < 0 ? 11 : 12, girdle[i] * (1 - a));
     const {hip, knee, ankle} = limbs[1];
     const leg = (1 - a) * smooth(hip.z + 0.3, hip.z - 0.55, p.z);
     const width = 0.3 - 0.28 * smooth(hip.z - 0.3, hip.z - 0.9, p.z);
@@ -207,7 +217,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, rig}) {
   }
 
   const pose = Object.fromEntries(JOINTS.map(j => [j.name, 0]));
-  const bones = Array.from({length: 11}, () => ({q: new THREE.Quaternion(), t: V()}));
+  const bones = Array.from({length: 13}, () => ({q: new THREE.Quaternion(), t: V()}));
   const setBone = (bone, parent, centre, x, y, z) => {
     const local = new THREE.Quaternion().setFromAxisAngle(V(x, y, z).normalize(), Math.hypot(x, y, z));
     // Rotate about the rest-space joint, then apply the parent transform.
@@ -220,7 +230,10 @@ export function createJoints({THREE, bodyGroup, meshes: sources, rig}) {
       const [upper, fore, thigh, shin, foot] = bones.slice(l.side < 0 ? 1 : 6);
       const a = key => pose[l.key + key] * r;
       if (info) {
-        setBone(upper, bones[0], l.shoulder, 0, -l.side * a('Shoulder'), 0);
+        const girdleBone = bones[l.side < 0 ? 11 : 12], lift = -l.side * a('Shoulder');
+        const sternum = V(l.side * 0.012 * l.H, l.shoulder.y, l.shoulder.z);
+        setBone(girdleBone, bones[0], sternum, 0, lift * GIRDLE, 0);
+        setBone(upper, girdleBone, l.shoulder, 0, lift * (1 - GIRDLE), 0);
         setBone(fore, upper, l.elbow, a('Elbow'), 0, 0);
       }
       setBone(thigh, bones[0], l.hip, a('Hip'), 0, 0);
@@ -324,12 +337,20 @@ export function createJoints({THREE, bodyGroup, meshes: sources, rig}) {
         normals[c * 3] += f.x; normals[c * 3 + 1] += f.y; normals[c * 3 + 2] += f.z;
       }
     }
-    for (const {geometry, weld} of parts) {
+    for (const {source, geometry, weld} of parts) {
       const p = geometry.getAttribute('position'), normal = geometry.getAttribute('normal');
       for (let i = 0; i < weld.length; i++) {
         const o = weld[i] * 3;
         p.setXYZ(i, target[o], target[o + 1], target[o + 2]);
-        v.fromArray(normals, o).normalize();
+        // Skin that has not moved keeps its authored normal, so static seams stay invisible.
+        const moved = Math.min(1, Math.hypot(target[o] - restFlat[o], target[o + 1] - restFlat[o + 1],
+          target[o + 2] - restFlat[o + 2]) / 0.03);
+        const authored = source.geometry.getAttribute('normal');
+        v.fromArray(normals, o).normalize().multiplyScalar(moved);
+        v.x += authored.getX(i) * (1 - moved);
+        v.y += authored.getY(i) * (1 - moved);
+        v.z += authored.getZ(i) * (1 - moved);
+        v.normalize();
         normal.setXYZ(i, v.x, v.y, v.z);
       }
       p.needsUpdate = normal.needsUpdate = true;
