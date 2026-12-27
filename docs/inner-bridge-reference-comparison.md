@@ -1,12 +1,12 @@
 # Inner-bridge comparison against the bilateral-average scan
 
-This workflow compares the production `createParametricBody().bridgeMesh` output against the bilateral-average STL. It keeps the original scan untouched.
+This workflow compares the production left/right pelvic leg shells plus `createParametricBody().bridgeMesh` against the bilateral-average STL. It keeps the original scan untouched.
 
 ## Files
 
 - Reference input: `224629-FSAN-1-surface-symmetric-average.stl` (download separately; do not commit the 28 MB STL unless explicitly intended).
 - Body data input: `body-surface-data.json`.
-- Exporter: `tools/export-inner-bridge-reference.mjs`.
+- Exporter: `tools/export-inner-bridge-reference.mjs` (exports both pelvic/leg shells and the bridge, with the production draw ranges).
 - Comparator: `tools/compare-inner-bridge-reference.py`.
 
 The STL axes are X=height, Y=left/right, Z=depth (+Z anterior). Its bilateral symmetry plane is Y=0.98 cm. The application axes are converted by the exporter, with the model's `navelHeight` as the vertical anchor. Depth translation is solved from overlapping anterior cross-section profiles by the comparator.
@@ -37,6 +37,6 @@ The exporter writes an STL in the scan's axis order, a per-vertex CSV, and a tra
 
 ## Interpretation
 
-The p95 cross-section envelopes are geometric measurements, not semantic segmentation. The current scan can constrain where a ridge or recess lies, but it does not prove that a specific feature is a labium, vestibule, or clitoral structure. The nearest-neighbour metric is point-to-reference-vertex distance, not exact point-to-triangle distance; use the profile residuals as the primary comparison.
+The p95 cross-section envelopes are geometric measurements, not semantic segmentation. The current scan can constrain where a ridge or recess lies, but it does not prove that a specific feature is a labium, vestibule, or clitoral structure. The nearest-neighbour metric is point-to-reference-vertex distance, not exact point-to-triangle distance; use the profile residuals as the primary comparison. Feature distance masks retain only the central 25% of each feature's displacement peak so Gaussian tails do not masquerade as active folds. The feature displacement attributes are currently defined on the bridge; the complete pelvic-shell export is included to locate where a future outer-fold feature can be attached.
 
 The averaged scan is symmetric by construction. The generated bridge reports its own per-feature and coordinate symmetry residuals so remaining asymmetry can be found instead of silently baked into the fit.
