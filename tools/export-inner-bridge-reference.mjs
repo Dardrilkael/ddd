@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Export the exact runtime inner-bridge mesh in the averaged STL's axis order.
-// This does not alter the source mesh or write into the body-data asset.
+// Export the production lower-body surfaces in the averaged STL axis order.
+// Includes both leg/pelvic shells and the inner-thigh bridge. The source mesh
+// and local body-data asset are never modified.
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -9,6 +10,10 @@ import {createParametricBody} from '../src/fabric/parametric-body.js';
 
 const REFERENCE_CM = 0.04824121; // project scene units per STL centimetre
 const DEFAULT_MIDLINE_Y_CM = 0.98;
+const DIAGNOSTIC_NAMES = [
+  'surfaceOffset', 'centralBlendOffset', 'localizedFeatureOffset', 'cleftOffset',
+  'vulvarFoldOffset', 'outerLabiaOffset', 'innerLabiaOffset', 'interlabialSulcusOffset'
+];
 
 function argument(name, fallback) {
   const prefix = '--' + name + '=';
@@ -21,7 +26,7 @@ function argument(name, fallback) {
 function writeBinaryStl(filePath, positions, indices) {
   const triangleCount = Math.floor(indices.length / 3);
   const buffer = Buffer.alloc(84 + triangleCount * 50);
-  buffer.write('ddd-inner-bridge-reference-export', 0, 'ascii');
+  buffer.write('ddd-lower-body-pelvic-reference-export', 0, 'ascii');
   buffer.writeUInt32LE(triangleCount, 80);
   const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
   let offset = 84;
@@ -53,13 +58,23 @@ function writeBinaryStl(filePath, positions, indices) {
   return triangleCount;
 }
 
+function toReferenceAxes(position, navelHeight, midlineY, output) {
+  for (let i = 0; i < position.count; i++) {
+    const appX = position.getX(i);
+    const appY = position.getY(i);
+    const appZ = position.getZ(i);
+    output[i * 3] = (appZ + 4 - navelHeight) / REFERENCE_CM;
+    output[i * 3 + 1] = appX / REFERENCE_CM + midlineY;
+    output[i * 3 + 2] = appY / REFERENCE_CM;
+  }
+}
+
 const bodyDataPath = path.resolve(argument('body-data', 'body-surface-data.json'));
 const outputDirectory = path.resolve(argument('out-dir', 'render-output/inner-bridge-reference'));
 const midlineY = Number(argument('midline-y', DEFAULT_MIDLINE_Y_CM));
 if (!Number.isFinite(midlineY)) throw new Error('--midline-y must be a finite STL-centimetre value.');
-if (!fs.existsSync(bodyDataPath)) {
-  throw new Error('Body data not found: ' + bodyDataPath);
-}
+if (!fs.existsSync(bodyDataPath)) throw new Error('Body data not found: ' + bodyDataPath);
+
 const bodyData = JSON.parse(fs.readFileSync(bodyDataPath, 'utf8'));
 const config = bodyData?.data?.config ?? bodyData?.config;
 if (!config?.navelHeight || !config?.profile) {
@@ -69,94 +84,122 @@ if (!config?.navelHeight || !config?.profile) {
 fs.mkdirSync(outputDirectory, {recursive: true});
 const bodyGroup = new THREE.Group();
 const material = new THREE.MeshStandardMaterial();
-const body = createParametricBody({THREE, bodyGroup, material, bodyData});
-const geometry = body.bridgeMesh.geometry;
-const position = geometry.getAttribute('position');
-const sourceIndices = geometry.index?.array;
-if (!position || !sourceIndices?.length) {
-  body.dispose();
-  throw new Error('Generated inner-bridge geometry has no indexed position data.');
-}
+let body;
+try {
+  body = createParametricBody({THREE, bodyGroup, material, bodyData});
 
-// The runtime bridge has already passed through sourceToStudio:
-//   app X = source lateral X
-//   app Y = source depth Z
-//   app Z = source height Y - 4
-// The averaged STL uses X=height, Y=lateral, Z=depth.
-// Navel height is the vertical anchor; depth has deliberately no translation
-// here so a later point-to-surface fit can solve the depth origin separately.
-const vertexCount = position.count;
-const mapped = new Float32Array(vertexCount * 3);
-const source = new Float32Array(vertexCount * 3);
-for (let i = 0; i < vertexCount; i++) {
-  const x = position.getX(i);
-  const y = position.getY(i);
-  const z = position.getZ(i);
-  source.set([x, y, z], i * 3);
-  mapped[i * 3] = (z + 4 - config.navelHeight) / REFERENCE_CM;
-  mapped[i * 3 + 1] = x / REFERENCE_CM + midlineY;
-  mapped[i * 3 + 2] = y / REFERENCE_CM;
-}
-
-const stlPath = path.join(outputDirectory, 'inner-bridge-current-model-reference-frame.stl');
-const csvPath = path.join(outputDirectory, 'inner-bridge-current-model-points.csv');
-const reportPath = path.join(outputDirectory, 'inner-bridge-current-model-export.json');
-const triangleCount = writeBinaryStl(stlPath, mapped, sourceIndices);
-
-const diagnosticNames = [
-  'surfaceOffset', 'centralBlendOffset', 'localizedFeatureOffset', 'cleftOffset',
-  'vulvarFoldOffset', 'outerLabiaOffset', 'innerLabiaOffset', 'interlabialSulcusOffset'
-];
-const diagnostics = Object.fromEntries(diagnosticNames.map(name => [name, geometry.getAttribute(name)]));
-const csvHeader = [
-  'vertex', 'row', 'column',
-  'stl_height_X_cm', 'stl_lateral_Y_cm', 'stl_depth_Z_local_cm',
-  'source_lateral_scene', 'source_depth_scene', 'source_height_scene'
-].concat(diagnosticNames);
-const csvRows = [csvHeader.join(',')];
-const columns = Number(geometry.userData?.surfaceRefinement?.transverseSegments ?? 256) + 1;
-for (let i = 0; i < vertexCount; i++) {
-  const values = [
-    i, Math.floor(i / columns), i % columns,
-    mapped[i * 3], mapped[i * 3 + 1], mapped[i * 3 + 2],
-    source[i * 3], source[i * 3 + 1], source[i * 3 + 2]
+  const parts = [
+    {name: 'left-pelvic-leg', mesh: body.legMeshes[0]},
+    {name: 'right-pelvic-leg', mesh: body.legMeshes[1]},
+    {name: 'inner-bridge', mesh: body.bridgeMesh}
   ];
-  for (const name of diagnosticNames) values.push(diagnostics[name]?.getX(i) ?? '');
-  csvRows.push(values.join(','));
-}
-fs.writeFileSync(csvPath, csvRows.join('\n') + '\n');
+  const totalVertices = parts.reduce(
+    (sum, part) => sum + part.mesh.geometry.getAttribute('position').count, 0);
+  const mapped = new Float32Array(totalVertices * 3);
+  const combinedIndices = [];
+  const csvRows = [[
+    'mesh_part', 'mesh_vertex', 'row', 'column',
+    'stl_height_X_cm', 'stl_lateral_Y_cm', 'stl_depth_Z_local_cm',
+    'source_lateral_scene', 'source_depth_scene', 'source_height_scene',
+    ...DIAGNOSTIC_NAMES
+  ].join(',')];
 
-const bounds = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
-for (let i = 0; i < vertexCount; i++) {
-  for (let axis = 0; axis < 3; axis++) {
-    bounds[0][axis] = Math.min(bounds[0][axis], mapped[i * 3 + axis]);
-    bounds[1][axis] = Math.max(bounds[1][axis], mapped[i * 3 + axis]);
+  let vertexBase = 0;
+  const partSummaries = [];
+  for (const part of parts) {
+    const geometry = part.mesh.geometry;
+    const position = geometry.getAttribute('position');
+    const index = geometry.index?.array;
+    if (!position || !index?.length) {
+      throw new Error('Missing indexed position data for ' + part.name);
+    }
+
+    const localMapped = new Float32Array(position.count * 3);
+    toReferenceAxes(position, config.navelHeight, midlineY, localMapped);
+    mapped.set(localMapped, vertexBase * 3);
+
+    const drawRange = geometry.drawRange ?? {start: 0, count: index.length};
+    const start = Math.max(0, Math.floor(drawRange.start ?? 0));
+    const available = Math.max(0, index.length - start);
+    const requested = Number.isFinite(drawRange.count) ? drawRange.count : available;
+    const end = Math.min(index.length, start + Math.max(0, Math.floor(requested)));
+    for (let at = start; at + 2 < end; at += 3) {
+      combinedIndices.push(
+        vertexBase + index[at],
+        vertexBase + index[at + 1],
+        vertexBase + index[at + 2]
+      );
+    }
+
+    const diagnostics = Object.fromEntries(DIAGNOSTIC_NAMES.map(name => [
+      name, geometry.getAttribute(name)
+    ]));
+    const columns = part.name === 'inner-bridge'
+      ? Number(geometry.userData?.surfaceRefinement?.transverseSegments ?? 256) + 1
+      : Number(geometry.userData?.bodySurface?.angularSegments ?? 128) + 1;
+    for (let vertex = 0; vertex < position.count; vertex++) {
+      const values = [
+        part.name, vertex, Math.floor(vertex / columns), vertex % columns,
+        localMapped[vertex * 3], localMapped[vertex * 3 + 1], localMapped[vertex * 3 + 2],
+        position.getX(vertex), position.getY(vertex), position.getZ(vertex)
+      ];
+      for (const name of DIAGNOSTIC_NAMES) values.push(diagnostics[name]?.getX(vertex) ?? '');
+      csvRows.push(values.join(','));
+    }
+
+    partSummaries.push({
+      name: part.name,
+      vertices: position.count,
+      triangles: Math.floor((end - start) / 3),
+      drawRange: {start, count: end - start}
+    });
+    vertexBase += position.count;
   }
+
+  const stlPath = path.join(outputDirectory, 'lower-body-pelvic-current-model-reference-frame.stl');
+  const csvPath = path.join(outputDirectory, 'inner-bridge-current-model-points.csv');
+  const reportPath = path.join(outputDirectory, 'inner-bridge-current-model-export.json');
+  const triangleCount = writeBinaryStl(stlPath, mapped, combinedIndices);
+  fs.writeFileSync(csvPath, csvRows.join('\n') + '\n');
+
+  const bounds = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+  for (let i = 0; i < totalVertices; i++) {
+    for (let axis = 0; axis < 3; axis++) {
+      bounds[0][axis] = Math.min(bounds[0][axis], mapped[i * 3 + axis]);
+      bounds[1][axis] = Math.max(bounds[1][axis], mapped[i * 3 + axis]);
+    }
+  }
+  const report = {
+    bodyData: bodyDataPath,
+    bodySchema: bodyData.schema,
+    sourceGeometry: 'production createParametricBody() lower-body leg/pelvic shells and inner bridge',
+    branchCoordinateConvention: 'app X=lateral, app Y=depth, app Z=height',
+    referenceStlCoordinateConvention: 'STL X=height, Y=lateral, Z=depth',
+    transform: {
+      referenceCmSceneUnits: REFERENCE_CM,
+      stlMidlineYcm: midlineY,
+      navelHeightSceneUnits: config.navelHeight,
+      stlX: '(appZ + 4 - config.navelHeight) / REFERENCE_CM',
+      stlY: 'appX / REFERENCE_CM + midlineY',
+      stlZLocal: 'appY / REFERENCE_CM; depth translation intentionally omitted'
+    },
+    vertices: totalVertices,
+    triangles: triangleCount,
+    boundsStlCm: bounds,
+    parts: partSummaries,
+    diagnosticAttributes: DIAGNOSTIC_NAMES,
+    files: {
+      stl: path.basename(stlPath),
+      csv: path.basename(csvPath)
+    }
+  };
+  fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n');
+  console.log(JSON.stringify({
+    stlPath, csvPath, reportPath,
+    vertices: totalVertices, triangles: triangleCount,
+    parts: partSummaries, boundsStlCm: bounds
+  }, null, 2));
+} finally {
+  material.dispose();
+  body?.dispose();
 }
-const report = {
-  bodyData: bodyDataPath,
-  bodySchema: bodyData.schema,
-  sourceGeometry: 'createParametricBody().bridgeMesh.geometry after production sourceToStudio and seam correction',
-  branchCoordinateConvention: 'app X=lateral, app Y=depth, app Z=height',
-  referenceStlCoordinateConvention: 'STL X=height, Y=lateral, Z=depth',
-  transform: {
-    referenceCmSceneUnits: REFERENCE_CM,
-    stlMidlineYcm: midlineY,
-    navelHeightSceneUnits: config.navelHeight,
-    stlX: '(appZ + 4 - config.navelHeight) / REFERENCE_CM',
-    stlY: 'appX / REFERENCE_CM + midlineY',
-    stlZLocal: 'appY / REFERENCE_CM; depth translation intentionally omitted'
-  },
-  vertices: vertexCount,
-  triangles: triangleCount,
-  boundsStlCm: bounds,
-  diagnosticAttributes: diagnosticNames.filter(name => diagnostics[name]),
-  files: {
-    stl: path.basename(stlPath),
-    csv: path.basename(csvPath)
-  }
-};
-fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n');
-material.dispose();
-body.dispose();
-console.log(JSON.stringify({stlPath, csvPath, reportPath, vertices: vertexCount, triangles: triangleCount, boundsStlCm: bounds}, null, 2));
