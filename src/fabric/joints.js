@@ -10,11 +10,14 @@ const PARTS = [['Shoulder', 'shoulder', 0, 90], ['ShoulderSwing', 'shoulder swin
   ['Elbow', 'elbow', 0, 130], ['Hip', 'hip', -25, 80],
   ['Knee', 'knee', 0, 120], ['Ankle', 'ankle', -30, 30]];
 export const JOINTS = ['left', 'right'].flatMap(side => PARTS.map(([Part, label, min, max]) =>
-  ({name: side + Part, label: (side === 'left' ? 'Left ' : 'Right ') + label, min, max})));
+  ({name: side + Part, label: (side === 'left' ? 'Left ' : 'Right ') + label, min, max})))
+  .concat([['bob', 'Pelvis bob', -12, 12], ['turn', 'Pelvis turn', -12, 12], ['tilt', 'Pelvis tilt', -10, 10]]
+    .map(([name, label, min, max]) => ({name, label, min, max})));
 const wave01 = t => 0.5 - 0.5 * Math.cos(t);
 export const MOTIONS = {
   walk(t) {
-    const pose = {};
+    // Hips turn and drop with the stride; the body is highest over the standing leg.
+    const pose = {bob: 4 * Math.cos(t * 8), turn: -6 * Math.sin(t * 4), tilt: -4 * Math.cos(t * 4)};
     for (const [side, phase] of [['left', 0], ['right', Math.PI]]) {
       const a = t * 4 + phase;
       pose[side + 'Hip'] = 25 * Math.sin(a);
@@ -157,6 +160,13 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
     }
   };
 
+  // The upper arm fades in from the shoulder so swinging does not step at the armpit.
+  const fade = !info ? new Array(n).fill(0) : diffuse(rest.map((p, i) => {
+    if (!arm[i]) return 0;
+    const l = shoulderOf(i);
+    return smooth(-0.02 * l.H, 0.1 * l.H, p.clone().sub(l.shoulder).dot(l.axis));
+  }), 12);
+
   // Bones: 0 is the fixed trunk, then upper, fore, thigh, shin, foot per side.
   const skin = rest.map((p, i) => {
     const w = new Map();
@@ -166,7 +176,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
       const l = shoulderOf(i);
       const s = p.clone().sub(l.shoulder).dot(l.axis);
       const fore = smooth(0.1 * l.H, 0.19 * l.H, s);
-      add(rest[i].x < 0 ? 1 : 6, 1 - fore);
+      add(rest[i].x < 0 ? 1 : 6, Math.max(0, fade[i] - fore));
       add(rest[i].x < 0 ? 2 : 7, fore);
     }
     const {hip, knee, ankle} = limbs[1];
@@ -180,7 +190,11 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
       add(base + 3, leg * share * shin * (1 - foot));
       add(base + 4, leg * share * shin * foot);
     }
-    add(0, 1 - [...w.values()].reduce((s, v) => s + v, 0));
+    // What is left is trunk: the lower part follows the pelvis, the upper part only its bob.
+    const trunk = 1 - [...w.values()].reduce((s, v) => s + v, 0);
+    const low = smooth(hip.z + 1.5, hip.z + 0.2, p.z);
+    add(11, trunk * low);
+    add(0, trunk * (1 - low));
     return [...w];
   });
 
@@ -191,7 +205,11 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
   }));
 
   // Relax only around blended joints; elsewhere the surface stays rigid.
-  const mixed = skin.map(w => Math.min(1, (1 - Math.max(...w.map(e => e[1]))) * 4));
+  const mixed = skin.map(w => {
+    const trunk = w.reduce((s, [bone, v]) => bone === 0 || bone === 11 ? s + v : s, 0);
+    const largest = Math.max(trunk, ...w.map(([bone, v]) => bone === 0 || bone === 11 ? 0 : v));
+    return Math.min(1, (1 - largest) * 4);
+  });
   const mask = diffuse(mixed, 8).map(v => Math.min(1, v * 2));
   const region = [...mask.keys()].filter(i => mask[i] > 0.01);
   const flat = list => Float32Array.from(list.flatMap(v => [v.x, v.y, v.z]));
@@ -227,7 +245,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
     const thigh = bump(p.z, (hip.z + knee.z) / 2 + 0.3, 0.75);
     const l = shoulderOf(i);
     const upper = info && arm[i] ? bump(p.clone().sub(l.shoulder).dot(l.axis), 0.08 * l.H, 0.07 * l.H) : 0;
-    return Math.min(1, thigh * (p.y < 0 ? 1 : 0.6) + upper * 0.5);
+    const seat = bump(p.z, hip.z, 0.6) * (p.y < 0 ? 1 : 0.35);
+    return Math.min(1, Math.max(seat, thigh * (p.y < 0 ? 1 : 0.6)) + upper * 0.5);
   });
 
   const restNormal = (() => {
@@ -261,7 +280,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
   }
 
   const pose = Object.fromEntries(JOINTS.map(j => [j.name, 0]));
-  const bones = Array.from({length: 11}, () => ({q: new THREE.Quaternion(), t: V()}));
+  const bones = Array.from({length: 12}, () => ({q: new THREE.Quaternion(), t: V()}));
   const X = V(1, 0, 0), Y = V(0, 1, 0);
   const about = (axis, angle) => new THREE.Quaternion().setFromAxisAngle(axis, angle);
   const setBone = (bone, parent, centre, local) => {
@@ -271,34 +290,30 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
   };
   const updateBones = () => {
     const r = Math.PI / 180;
+    bones[0].t.set(0, 0, pose.bob / 100);
+    const pelvis = bones[11];
+    setBone(pelvis, bones[0], skeleton.pelvis.position, about(Y, pose.tilt * r).multiply(about(V(0, 0, 1), pose.turn * r)));
     for (const l of limbs) {
       const [upper, fore, thigh, shin, foot] = bones.slice(l.side < 0 ? 1 : 6);
       const a = key => pose[l.key + key] * r;
       if (info) {
+        // Keep authored shoulder-shape elevation separate from the sagittal swing.
         const lift = -l.side * a('Shoulder');
         const swing = a('ShoulderSwing');
         const bend = a('Elbow');
-        const swingRotation = about(X, swing);
-        if (useShapes) {
-          // The generated mesh already supplies shoulder elevation. Rotate the
-          // upper arm by swing only, then place the forearm at the transformed
-          // elbow while keeping its pivot in rest space.
-          setBone(upper, bones[0], l.shoulder, swingRotation);
-          const elbowCentre = l.elbow.clone().sub(l.shoulder)
-            .applyAxisAngle(Y, lift).add(l.shoulder)
-            .sub(l.shoulder).applyQuaternion(swingRotation).add(l.shoulder);
-          const foreRotation = swingRotation.clone()
-            .multiply(about(Y, lift)).multiply(about(X, bend));
-          setBone(fore, bones[0], l.elbow, foreRotation);
-          fore.t.add(elbowCentre.sub(l.elbow));
-        } else {
-          // Without matching generated shapes, both shoulder motions are bones.
-          setBone(upper, bones[0], l.shoulder,
-            swingRotation.clone().multiply(about(Y, lift)));
-          setBone(fore, upper, l.elbow, about(X, bend));
-        }
+        // In shape mode, abduction is already in the generated mesh; swing still
+        // rotates the arm around the shoulder. In fallback mode, both are bones.
+        const upperRotation = about(X, swing);
+        if (!useShapes) upperRotation.multiply(about(Y, lift));
+        setBone(upper, bones[0], l.shoulder, upperRotation);
+        const elbowCentre = useShapes
+          ? l.elbow.clone().sub(l.shoulder).applyAxisAngle(Y, lift).add(l.shoulder)
+          : l.elbow;
+        // The raised mesh already includes the lift, so only its elbow hinge turns with it.
+        const hinge = useShapes ? X.clone().applyAxisAngle(Y, lift) : X;
+        setBone(fore, upper, elbowCentre, about(hinge, bend));
       }
-      setBone(thigh, bones[0], l.hip, about(X, a('Hip')));
+      setBone(thigh, pelvis, l.hip, about(X, a('Hip')));
       setBone(shin, thigh, l.knee, about(X, -a('Knee')));
       setBone(foot, shin, l.ankle, about(X, a('Ankle')));
     }
@@ -406,14 +421,11 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
       for (let i = 0; i < weld.length; i++) {
         const o = weld[i] * 3;
         p.setXYZ(i, target[o], target[o + 1], target[o + 2]);
-        // Skin that has not moved keeps its authored normal, so static seams stay invisible.
-        const moved = Math.min(1, Math.hypot(target[o] - restFlat[o], target[o + 1] - restFlat[o + 1],
-          target[o + 2] - restFlat[o + 2]) / 0.03);
-        const authored = source.geometry.getAttribute('normal');
-        v.fromArray(normals, o).normalize().multiplyScalar(moved);
-        v.x += authored.getX(i) * (1 - moved);
-        v.y += authored.getY(i) * (1 - moved);
-        v.z += authored.getZ(i) * (1 - moved);
+        // Authored normal, turned with the bone, plus only the change caused by bending.
+        const computed = d.fromArray(normals, o).normalize();
+        q.fromArray(rotation, weld[i] * 4);
+        v.fromBufferAttribute(source.geometry.getAttribute('normal'), i).sub(restNormal[weld[i]])
+          .applyQuaternion(q).add(computed);
         v.normalize();
         normal.setXYZ(i, v.x, v.y, v.z);
       }
@@ -438,15 +450,24 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
   const posedSkeleton = () => {
     updateBones();
     const out = Object.fromEntries(Object.entries(skeleton).map(([name, j]) => [name, j.position.clone()]));
+    const carry = (name, bone) => out[name]?.applyQuaternion(bone.q).add(bone.t);
+    for (const name of ['pelvis', 'leftHip', 'rightHip']) carry(name, bones[11]);
+    for (const name of ['spine', 'chest', 'neck', 'head', 'leftShoulder', 'rightShoulder']) carry(name, bones[0]);
     for (const l of limbs) {
-      const [, fore, thigh, shin, foot] = bones.slice(l.side < 0 ? 1 : 6);
+      const [upper, fore, thigh, shin, foot] = bones.slice(l.side < 0 ? 1 : 6);
       const move = (part, bone) => out[l.key + part]?.applyQuaternion(bone.q).add(bone.t);
       move('Knee', thigh);
       move('Ankle', shin);
       move('Toe', foot);
       if (!info) continue;
-      // The forearm transform maps the rest elbow to the lifted and swung pivot.
-      move('Elbow', fore);
+      // Generated shoulder geometry supplies the lift; the upper bone adds swing.
+      if (useShapes) {
+        const lift = -l.side * pose[l.key + 'Shoulder'] * Math.PI / 180;
+        for (const part of ['Elbow', 'Wrist', 'Fingertip']) {
+          out[l.key + part].sub(l.shoulder).applyAxisAngle(Y, lift).add(l.shoulder);
+        }
+      }
+      move('Elbow', upper);
       move('Wrist', fore);
       move('Fingertip', fore);
     }

@@ -27,17 +27,29 @@ for (const [a, b] of [['rightShoulder', 'rightElbow'], ['rightElbow', 'rightWris
   ['rightHip', 'rightKnee'], ['rightKnee', 'rightAnkle']]) {
   assert.ok(Math.abs(length(rest, a, b) - length(posed, a, b)) < 1e-6, 'bone length ' + a);
 }
+joints.setPose({bob: 10});
+assert.ok(Math.abs(joints.posedSkeleton().head.z - rest.head.z - 0.1) < 1e-6, 'body bobs');
+// The hand on screen must stay with the skeleton wrist when the shoulder is raised.
+for (const pose of [{rightShoulder: 85}, {rightShoulder: 60, rightShoulderSwing: 30, rightElbow: 45}]) {
+  joints.setPose(pose);
+  joints.update(time += 1 / 60);
+  const wrist = joints.posedSkeleton().rightWrist, p = joints.meshes[0].geometry.getAttribute('position');
+  let gap = Infinity;
+  for (let i = 0; i < p.count; i++) gap = Math.min(gap, new THREE.Vector3().fromBufferAttribute(p, i).distanceTo(wrist));
+  assert.ok(gap < 0.2, 'hand follows the wrist: ' + gap);
+}
 run({rightKnee: 90});
 assert.ok(bounds(2).min.y < -0.6, 'knee bends backwards');
 assert.ok(bounds(1).min.y > -0.4, 'other leg stays put');
 joints.setPose();
-const neutralWrist = joints.posedSkeleton().rightWrist.clone();
-joints.setPose({rightShoulderSwing: 60});
-const forwardWrist = joints.posedSkeleton().rightWrist.clone();
-joints.setPose({rightShoulderSwing: -40});
-const backwardWrist = joints.posedSkeleton().rightWrist.clone();
-assert.ok(forwardWrist.y > neutralWrist.y + 0.5, 'arm swings forward');
-assert.ok(backwardWrist.y < neutralWrist.y - 0.3, 'arm swings backward');
+const armBounds = () => bounds(0);
+run({leftShoulderSwing: 60, rightShoulderSwing: 60});
+const forward = armBounds().max.y;
+run({leftShoulderSwing: -40, rightShoulderSwing: -40});
+const back = armBounds().min.y;
+run({leftShoulderSwing: 0.001});
+assert.ok(forward > armBounds().max.y + 0.5, 'arms swing forward');
+assert.ok(back < armBounds().min.y - 0.3, 'arms swing back');
 for (let t = 0; t < 2; t += 0.1) { run(MOTIONS.walk(t)); run(MOTIONS.wave(t)); }
 for (const m of joints.meshes) assert.ok(m.geometry.getAttribute('position').array.every(Number.isFinite));
 joints.setPose();
