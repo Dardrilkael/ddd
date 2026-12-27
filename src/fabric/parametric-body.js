@@ -1661,10 +1661,22 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     const slope = normal.x / Math.max(0.2, normal.y * ny + normal.z * nz);
     // Allow slightly more normal excursion so adductor/groove contours read
     // clearly without the bridge ballooning outward.
-    const limit = lerp(0.68, 0.28, smooth(-0.58, 0.48, nz)) + 0.60 * gaussian(nz, 0, 0.43);
-    const bow = 0.12 * width * limit * Math.tanh(slope / limit) * (1 - 0.14 * inside);
-    const relief = 0 * (1 - inside) * smooth(0.022, 0.087, width)
-      * smooth(-0.17, -0.03, a.z) * (1 - smooth(3.29, 3.51, a.y));
+    const limit = lerp(0.62, 0.24, smooth(-0.58, 0.48, nz)) + 0.56 * gaussian(nz, 0, 0.43);
+    const bow = 0.12 * width * limit * Math.tanh(slope / limit) * (1 - 0.16 * inside);
+    // Vulvar cleft relief (STL reference 224629-FSAN-1): on the front of the
+    // strip the reference carves a midline cleft ~6.9 cm deep and ~7 cm wide
+    // at half depth, centred where the legs fork (height 3.24 m) and fading
+    // within ~0.2 m below. The existing gaussian((u - 0.5) * width, 0, 0.029)
+    // lateral profile peaks at the midline with a ~6.8 cm half-width, so the
+    // cleft shape rides on the disabled relief term: gate it to the front
+    // half of the strip and to the height band of the fork, and give it an
+    // 8 mm amplitude (the strip bow is 10 mm, so the midline ends ~2 mm
+    // proud of the edges instead of inverting toward the legs).
+    const vulvarCleft = smooth(0.10, 0.20, a.z)
+      * (1 - smooth(0.30, 0.42, a.z))
+      * smooth(3.16, 3.22, a.y)
+      * (1 - smooth(3.34, 3.44, a.y));
+    const relief = 0.008 * vulvarCleft * smooth(0.022, 0.087, width);
     return {a, b, ny, nz, width, bow, relief, inside, height, angle};
   };
 
