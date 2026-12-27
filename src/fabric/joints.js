@@ -112,8 +112,26 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
     }
     return shapes.get(angle);
   };
+  // The shapes only fit if the generator reproduces the mesh on screen.
+  const report = {upperVertices: upperWeld?.length ?? 0, generatedVertices: 0, armMismatch: null, raisedMotion: 0};
+  if (upperWeld) {
+    const base = shape(KEYS[0]), raised = shape(KEYS[2]);
+    report.generatedVertices = base.length / 3;
+    if (report.generatedVertices === report.upperVertices) {
+      report.armMismatch = 0;
+      upperWeld.forEach((o, i) => {
+        if (!arm[o]) return;
+        report.armMismatch = Math.max(report.armMismatch,
+          Math.hypot(base[i * 3] - rest[o].x, base[i * 3 + 2] - rest[o].z));
+        report.raisedMotion = Math.max(report.raisedMotion, Math.abs(raised[i * 3 + 2] - base[i * 3 + 2]));
+      });
+    }
+  }
+  const useShapes = report.armMismatch !== null && report.armMismatch < 0.05 && report.raisedMotion > 0.3;
+  report.mode = useShapes ? 'shapes' : 'bones';
+  if (upperWeld && !useShapes) console.warn('Raised shoulder shapes do not fit this mesh; rotating the arm instead.', report);
   const morph = out => {
-    if (!upperWeld || shape(KEYS[0]).length !== upperWeld.length * 3) return;
+    if (!useShapes) return;
     const base = shape(KEYS[0]), done = new Set();
     for (const l of limbs) {
       const raise = pose[l.key + 'Shoulder'];
@@ -144,7 +162,9 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
     if (a) {
       const l = shoulderOf(i);
       const s = p.clone().sub(l.shoulder).dot(l.axis);
-      add(rest[i].x < 0 ? 2 : 7, smooth(0.1 * l.H, 0.19 * l.H, s));
+      const fore = smooth(0.1 * l.H, 0.19 * l.H, s);
+      add(rest[i].x < 0 ? 1 : 6, 1 - fore);
+      add(rest[i].x < 0 ? 2 : 7, fore);
     }
     const {hip, knee, ankle} = limbs[1];
     const leg = (1 - a) * smooth(hip.z + 0.3, hip.z - 0.55, p.z);
@@ -248,13 +268,15 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
   const updateBones = () => {
     const r = Math.PI / 180;
     for (const l of limbs) {
-      const [, fore, thigh, shin, foot] = bones.slice(l.side < 0 ? 1 : 6);
+      const [upper, fore, thigh, shin, foot] = bones.slice(l.side < 0 ? 1 : 6);
       const a = key => pose[l.key + key] * r;
       if (info) {
         // The elbow and its hinge axis travel with the raised shoulder shape.
         const lift = -l.side * a('Shoulder');
         const centre = l.elbow.clone().sub(l.shoulder).applyAxisAngle(V(0, 1, 0), lift).add(l.shoulder);
         const bend = a('Elbow');
+        // With shapes the upper arm is already raised; otherwise the bone raises it.
+        setBone(upper, bones[0], l.shoulder, 0, useShapes ? 0 : lift, 0);
         setBone(fore, bones[0], centre, bend * Math.cos(lift), 0, -bend * Math.sin(lift));
       }
       setBone(thigh, bones[0], l.hip, a('Hip'), 0, 0);
@@ -434,5 +456,5 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
       face: {...hit.face, normal: THREE.Triangle.getNormal(...corners, V())}};
   }
 
-  return {skeleton, posedSkeleton, showSkeleton, pose, setPose, update, toRestHit, meshes: parts.map(p => p.mesh), get active() { return active; }};
+  return {report: () => report, skeleton, posedSkeleton, showSkeleton, pose, setPose, update, toRestHit, meshes: parts.map(p => p.mesh), get active() { return active; }};
 }

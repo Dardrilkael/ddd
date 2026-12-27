@@ -39,4 +39,15 @@ meshes.forEach((m, i) => {
   assert.ok(m.visible);
   assert.deepEqual(m.geometry.getAttribute('position').array, before[i], 'sources untouched');
 });
+assert.equal(joints.report().mode, 'shapes');
+// A mesh the generator cannot reproduce must still raise its arm.
+const other = new THREE.Mesh(createUpperBodyGeometry({THREE, abductionDegrees: 20}));
+other.geometry.userData.bodySurface.landmarks = meshes[0].geometry.userData.bodySurface.landmarks;
+const group = new THREE.Group().add(other);
+const fallback = createJoints({THREE, bodyGroup: group, meshes: [other]});
+assert.equal(fallback.report().mode, 'bones');
+fallback.setPose({rightShoulder: 85});
+fallback.update(0);
+const reach = g => new THREE.Box3().setFromBufferAttribute(g.getAttribute('position')).max.x;
+assert.ok(reach(fallback.meshes[0].geometry) > reach(other.geometry) + 1, 'fallback raises the arm');
 console.log('joints: ok');
