@@ -138,7 +138,7 @@ def main() -> None:
     args = parser.parse_args()
 
     reference_vertices = read_binary_stl_vertices(args.reference_stl)
-    model = load_model_csv(args.model_csv)
+    model, model_parts = load_model_csv(args.model_csv)
 
     # Focus on the pelvic and proximal-thigh transition where the bridge and
     # the scan overlap. The model CSV stores depth before Z registration.
