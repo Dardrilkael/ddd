@@ -50,4 +50,12 @@ fallback.setPose({rightShoulder: 85});
 fallback.update(0);
 const reach = g => new THREE.Box3().setFromBufferAttribute(g.getAttribute('position')).max.x;
 assert.ok(reach(fallback.meshes[0].geometry) > reach(other.geometry) + 1, 'fallback raises the arm');
-console.log('joints: ok');
+// The app joins the upper body to a torso seam higher than the default, which changes the row count.
+const plain = meshes[0].geometry.getAttribute('position');
+const points = Array.from({length: 168}, (_, i) => [plain.getX(i), plain.getY(i), plain.getZ(i) + 0.25]);
+const seamed = new THREE.Mesh(createUpperBodyGeometry({THREE,
+  seam: {z: points[0][2], points, slopes: points.map(() => [0, 0])}}));
+assert.notEqual(seamed.geometry.getAttribute('position').count, plain.count);
+const fitted = createJoints({THREE, bodyGroup: new THREE.Group().add(seamed), meshes: [seamed]});
+assert.equal(fitted.report().mode, 'shapes', JSON.stringify(fitted.report()));
+console.log('joints: ok', plain.count, seamed.geometry.getAttribute('position').count, fitted.report());

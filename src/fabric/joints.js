@@ -106,7 +106,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
   const shapes = new Map();
   const shape = angle => {
     if (!shapes.has(angle)) {
-      const g = createUpperBodyGeometry({THREE, stature: info.stature, floorZ: info.floorZ, abductionDegrees: angle});
+      const g = createUpperBodyGeometry({THREE, stature: info.stature, floorZ: info.floorZ,
+        seam: info.seam, abductionDegrees: angle});
       shapes.set(angle, g.getAttribute('position').array);
       g.dispose();
     }
