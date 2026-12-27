@@ -55,6 +55,8 @@ Adjusted by hand, so they differ from the reference:
   fairing. It is not a measured surface.
 - Finger radius is capped to 46% of its knuckle slot and thumb radius to 0.0075 H.
 - Palm breadth comes from knuckle joint spacing.
+- The bust is a smooth forward offset (`BUST`) fitted to a second reference
+  scan, assuming 1 STL unit = 1 cm.
 
 ## Construction
 
