@@ -89,6 +89,10 @@ try {
   body = createParametricBody({THREE, bodyGroup, material, bodyData});
 
   const parts = [
+    // The lower rows of this shell are the anterior pelvis. It must be
+    // included: the labial contour cannot be calibrated against the bridge
+    // alone because the bridge only spans the inner-thigh attachment gap.
+    {name: 'torso-pelvic-shell', mesh: body.bodyMesh},
     {name: 'left-pelvic-leg', mesh: body.legMeshes[0]},
     {name: 'right-pelvic-leg', mesh: body.legMeshes[1]},
     {name: 'inner-bridge', mesh: body.bridgeMesh}
@@ -172,7 +176,7 @@ try {
   const report = {
     bodyData: bodyDataPath,
     bodySchema: bodyData.schema,
-    sourceGeometry: 'production createParametricBody() lower-body leg/pelvic shells and inner bridge',
+    sourceGeometry: 'production createParametricBody() anterior torso/pelvic shell, both leg shells and inner bridge',
     branchCoordinateConvention: 'app X=lateral, app Y=depth, app Z=height',
     referenceStlCoordinateConvention: 'STL X=height, Y=lateral, Z=depth',
     transform: {
