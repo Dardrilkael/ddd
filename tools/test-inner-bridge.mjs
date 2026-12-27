@@ -55,8 +55,11 @@ assert.ok(cleftOffset && cleftOffset.count === position.count,
   'missing cleft displacement diagnostic attribute');
 let minimumCleftOffset = 0;
 for (const value of cleftOffset.array) minimumCleftOffset = Math.min(minimumCleftOffset, value);
-assert.ok(minimumCleftOffset < -0.0015,
-  'midline cleft is too shallow or missing: ' + minimumCleftOffset);
+const referenceCm = 0.04824121; // project scene units per STL centimetre
+const sceneUnitsPerMeter = referenceCm * 100;
+const minimumCleftOffsetMeters = minimumCleftOffset / sceneUnitsPerMeter;
+assert.ok(minimumCleftOffsetMeters < -0.0015,
+  'midline cleft is shallower than 1.5 mm or missing: ' + minimumCleftOffsetMeters);
 assert.ok(cleftOffset.array.every(value => value <= 1e-8),
   'cleft displacement must be recessed, never raised');
 
@@ -71,8 +74,6 @@ for (const [name, attribute] of Object.entries(foldAttributes)) {
 }
 const maximum = attribute => attribute.array.reduce((value, sample) => Math.max(value, sample), 0);
 const minimum = attribute => attribute.array.reduce((value, sample) => Math.min(value, sample), 0);
-const referenceCm = 0.04824121; // project scene units per STL centimetre
-const sceneUnitsPerMeter = referenceCm * 100;
 const outerMaximumMeters = maximum(foldAttributes.outer) / sceneUnitsPerMeter;
 const innerMaximumMeters = maximum(foldAttributes.inner) / sceneUnitsPerMeter;
 const sulcusMinimumMeters = minimum(foldAttributes.sulcus) / sceneUnitsPerMeter;
@@ -141,7 +142,7 @@ console.log('vulvar-fold-profile', JSON.stringify({
   outerMaximumMeters,
   innerMaximumMeters,
   sulcusMinimumMeters,
-  maximumAsymmetryMeters: maximumFoldAsymmetry,
+  maximumAsymmetryMeters: maximumFoldAsymmetry / sceneUnitsPerMeter,
   featureLocations
 }));
 
@@ -205,7 +206,7 @@ console.log('crease-row-details', JSON.stringify({
   localizedFeatureAmplitudeMeters: refinement.localizedFeatureAmplitudeMeters,
   cleftAmplitudeMeters: refinement.cleftAmplitudeMeters,
   maximumCleftDisplacementMeters: refinement.maximumCleftDisplacementMeters,
-  minimumCleftOffset,
+  minimumCleftOffsetMeters,
   maximumDisplacementMeters: refinement.maximumDisplacementMeters,
   rows: diagnosticRows
 }));
