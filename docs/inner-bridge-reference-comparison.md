@@ -33,7 +33,10 @@ py tools\compare-inner-bridge-reference.py --reference-stl reference\224629-FSAN
 The exporter writes `lower-body-pelvic-current-model-reference-frame.stl` in the scan's axis order, a per-vertex CSV containing all three mesh parts, and a transform report. The comparator writes:
 
 - `inner-bridge-reference-comparison.json`: fitted depth offset, per-band profile errors, nearest-reference-vertex distances, fold displacement values and symmetry residuals.
-- `inner-bridge-reference-profile-comparison.csv`: reference and generated front-depth profiles at matching height/lateral bins. The comparator samples the interiors of STL triangles using a barycentric lattice instead of estimating these profiles from sparse mesh vertices. It automatically reads the generated sibling STL; pass `--model-stl` only when it is stored elsewhere.
+- `inner-bridge-reference-profile-comparison.csv`: combined reference/model front-depth profiles at matching height/lateral bins.
+- `inner-bridge-reference-profile-by-part.csv`: separate profiles for the torso-pelvic shell, left leg, right leg, and bridge, aligned using the same global depth translation. This isolates which production mesh contributes the front surface in each cell.
+
+The comparator samples the interiors of STL triangles using a barycentric lattice instead of estimating profiles from sparse vertices. It reads the generated sibling STL and `inner-bridge-current-model-export.json`; pass `--model-stl` only when the STL is stored elsewhere.
 
 ## Interpretation
 
