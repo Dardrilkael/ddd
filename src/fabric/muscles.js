@@ -4,8 +4,8 @@
  */
 // from/to: [joint, x, y, z] offsets as fractions of stature (x is away from the midline).
 const MUSCLES = [
-  {name: 'Glute', from: ['Hip', 0, -0.045, 0.03], to: ['Knee', 0.01, -0.02, 0.15], carry: ['pelvis', 'thigh'], radius: 0.055, face: -1},
-  {name: 'Quadriceps', from: ['Hip', 0.012, 0.03, 0], to: ['Knee', 0, 0.03, -0.02], carry: ['pelvis', 'shin'], radius: 0.045, face: 1},
+  {name: 'Glute', from: ['Hip', 0.006, -0.042, 0.065], to: ['Knee', 0.015, -0.02, 0.16], carry: ['pelvis', 'thigh'], radius: 0.068, face: -1},
+  {name: 'Quadriceps', from: ['Hip', 0.012, 0.022, 0], to: ['Knee', 0, 0.024, -0.02], carry: ['pelvis', 'shin'], radius: 0.045, face: 1},
   {name: 'Hamstrings', from: ['Hip', -0.01, -0.035, -0.04], to: ['Knee', 0, -0.025, -0.03], carry: ['pelvis', 'shin'], radius: 0.042, face: -1}
 ];
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
