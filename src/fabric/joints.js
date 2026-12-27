@@ -277,7 +277,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
         const bend = a('Elbow');
         // With shapes the upper arm is already raised; otherwise the bone raises it.
         setBone(upper, bones[0], l.shoulder, 0, useShapes ? 0 : lift, 0);
-        setBone(fore, bones[0], centre, bend * Math.cos(lift), 0, -bend * Math.sin(lift));
+        if (useShapes) setBone(fore, bones[0], centre, bend * Math.cos(lift), 0, -bend * Math.sin(lift));
+        else setBone(fore, upper, l.elbow, bend, 0, 0);
       }
       setBone(thigh, bones[0], l.hip, a('Hip'), 0, 0);
       setBone(shin, thigh, l.knee, -a('Knee'), 0, 0);
