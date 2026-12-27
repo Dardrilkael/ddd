@@ -18,7 +18,8 @@ const COMPRESSED_EXTRA = COMPRESSED_ROWS * (COMPRESSED_FACTOR - 1);
 const TOTAL_ROWS = REGULAR_ROWS + COMPRESSED_EXTRA;
 const LOWER_FOOT_ROWS = 27;
 const BRIDGE_TRANSVERSE_SEGMENTS = 256;
-const REFERENCE_CM = 0.04824121; // studio units per centimetre (1 STL unit = 1 cm)
+const REFERENCE_CM = 0.04824121; // studio units per STL centimetre
+const SCENE_UNITS_PER_METER = REFERENCE_CM * 100;
 const clamp = THREE.MathUtils.clamp;
 const lerp = THREE.MathUtils.lerp;
 
@@ -1735,14 +1736,14 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     );
     const pelvicBlend = gaussian(s.height, 3.30, 0.26)
       * gaussian(u, 0.5, 0.34);
-    const centralBlendOffset = edgeEnvelope * 0.002 * pelvicBlend;
+    const centralBlendOffset = edgeEnvelope * (0.002 * SCENE_UNITS_PER_METER) * pelvicBlend;
 
     // A narrow, shallow midline cleft. It is strongest just above the fork,
     // fades smoothly in height, and vanishes at both bridge attachment edges.
     const cleftWindow = smooth(3.04, 3.15, s.height)
       * (1 - smooth(3.39, 3.53, s.height));
     const cleftGroove = gaussian(u, 0.5, 0.038);
-    const cleftOffset = -0.003 * edgeEnvelope * cleftWindow * cleftGroove;
+    const cleftOffset = -(0.003 * SCENE_UNITS_PER_METER) * edgeEnvelope * cleftWindow * cleftGroove;
 
     // External vulvar folds are shaped as a continuous surface, not separate
     // overlapping shells. The anterior gate prevents the contours wrapping
@@ -1771,17 +1772,17 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     const outerLabiaFold = gaussian(lateralDistance, outerLabiaCenter, 0.0492);
     const innerLabiaFold = gaussian(lateralDistance, innerLabiaCenter, 0.0048);
     const interlabialSulcus = gaussian(lateralDistance, sulcusCenter, 0.0050);
-    const outerLabiaOffset = foldEnvelope * (0.0028 * REFERENCE_CM * 100) * outerLabiaWindow * outerLabiaFold;
-    const innerLabiaOffset = foldEnvelope * (0.0014 * REFERENCE_CM * 100) * innerLabiaWindow * innerLabiaFold;
+    const outerLabiaOffset = foldEnvelope * (0.0028 * SCENE_UNITS_PER_METER) * outerLabiaWindow * outerLabiaFold;
+    const innerLabiaOffset = foldEnvelope * (0.0014 * SCENE_UNITS_PER_METER) * innerLabiaWindow * innerLabiaFold;
     // Keep the interlabial sulcus shallow and broad; the previous 2.4 mm
     // channel with a 3 mm sigma produced an overly sharp dark crease.
     const interlabialSulcusOffset =
-      -foldEnvelope * (0.00085 * REFERENCE_CM * 100) * innerLabiaWindow * interlabialSulcus;
+      -foldEnvelope * (0.00085 * SCENE_UNITS_PER_METER) * innerLabiaWindow * interlabialSulcus;
     const vulvarFoldOffset =
       outerLabiaOffset + innerLabiaOffset + interlabialSulcusOffset;
     const ischialWindow = gaussian(s.height, 3.62, 0.13);
     const ischialBumps = gaussian(u, 0.14, 0.09) + gaussian(u, 0.86, 0.09);
-    const ischialFeature = edgeEnvelope * 0.003 * ischialWindow * ischialBumps;
+    const ischialFeature = edgeEnvelope * (0.003 * SCENE_UNITS_PER_METER) * ischialWindow * ischialBumps;
 
     // Fade every added contour out where the strip narrows to a point;
     // full-height offsets on a near-zero width fold the end rows over.
@@ -1948,14 +1949,14 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     outerLabiaAmplitudeMeters: 0.0028,
     innerLabiaAmplitudeMeters: 0.0014,
     interlabialSulcusDepthMeters: 0.00085,
-    maximumOuterLabiaDisplacementMeters: maximumOuterLabiaDisplacement,
-    maximumInnerLabiaDisplacementMeters: maximumInnerLabiaDisplacement,
-    maximumInterlabialSulcusDepthMeters: maximumInterlabialSulcusDepth,
-    maximumVulvarFoldDisplacementMeters: maximumVulvarFoldDisplacement,
-    maximumDisplacementMeters: maximumAddedContourDisplacement,
-    maximumCentralBlendDisplacementMeters: maximumCentralBlendDisplacement,
-    maximumLocalizedFeatureDisplacementMeters: maximumLocalizedFeatureDisplacement,
-    maximumCleftDisplacementMeters: maximumCleftDisplacement,
+    maximumOuterLabiaDisplacementMeters: maximumOuterLabiaDisplacement / SCENE_UNITS_PER_METER,
+    maximumInnerLabiaDisplacementMeters: maximumInnerLabiaDisplacement / SCENE_UNITS_PER_METER,
+    maximumInterlabialSulcusDepthMeters: maximumInterlabialSulcusDepth / SCENE_UNITS_PER_METER,
+    maximumVulvarFoldDisplacementMeters: maximumVulvarFoldDisplacement / SCENE_UNITS_PER_METER,
+    maximumDisplacementMeters: maximumAddedContourDisplacement / SCENE_UNITS_PER_METER,
+    maximumCentralBlendDisplacementMeters: maximumCentralBlendDisplacement / SCENE_UNITS_PER_METER,
+    maximumLocalizedFeatureDisplacementMeters: maximumLocalizedFeatureDisplacement / SCENE_UNITS_PER_METER,
+    maximumCleftDisplacementMeters: maximumCleftDisplacement / SCENE_UNITS_PER_METER,
     removedDegenerateTriangles:
       removedDegenerateTriangles + postCorrectionWeld.removedDegenerateTriangles,
     postCorrectionWeldedVertices: postCorrectionWeld.weldedVertices,
