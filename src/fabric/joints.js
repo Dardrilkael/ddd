@@ -3,7 +3,9 @@
  * skin relaxation (delta mush) and a fat spring. Studio axes: Z up, +Y front.
  * The source meshes are never written; posed copies are shown instead.
  */
-const PARTS = [['Shoulder', 'shoulder', -10, 100], ['Elbow', 'elbow', 0, 130],
+import {createUpperBodyGeometry} from './upper-body/upper-body.js';
+
+const PARTS = [['Shoulder', 'shoulder', 0, 90], ['Elbow', 'elbow', 0, 130],
   ['Hip', 'hip', -25, 80], ['Knee', 'knee', 0, 120], ['Ankle', 'ankle', -30, 30]];
 export const JOINTS = ['left', 'right'].flatMap(side => PARTS.map(([Part, , min, max]) =>
   ({name: side + Part, label: (side === 'left' ? 'Left ' : 'Right ') + Part.toLowerCase(), min, max})));
@@ -25,12 +27,13 @@ export const MOTIONS = {
 
 // Muscles swell along the normal as their joint bends. at/half are fractions of the bone.
 const MUSCLES = [
-  {bone: 'upper', joint: 'Elbow', at: 0.55, half: 0.35, face: 1, gain: 0.07},   // biceps
+  {bone: 'upper', joint: 'Elbow', at: 0.55, half: 0.35, face: 1, gain: 0.025},  // biceps
   {bone: 'thigh', joint: 'Knee', at: 0.6, half: 0.4, face: -1, gain: 0.06},     // hamstrings
   {bone: 'thigh', joint: 'Hip', at: 0.45, half: 0.45, face: 1, gain: 0.04},     // quadriceps
   {bone: 'shin', joint: 'Ankle', at: 0.28, half: 0.28, face: -1, gain: 0.045}   // calf
 ];
-const GIRDLE = 0.3, ITERATIONS = 6, STEP = 1 / 120, STIFFNESS = 320, DAMPING = 14, MAX_JIGGLE = 0.07;
+// Arm angles (from vertical) at which the generator authors a shoulder shape.
+const KEYS = [12, 42, 72, 102], ITERATIONS = 6, STEP = 1 / 120, STIFFNESS = 320, DAMPING = 14, MAX_JIGGLE = 0.07;
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const bump = (v, c, h) => Math.max(0, 1 - ((v - c) / h) ** 2) ** 2;
 
@@ -100,33 +103,52 @@ export function createJoints({THREE, bodyGroup, meshes: sources, rig}) {
 
   // Arm weight spreads over the surface from the arm into the shoulder.
   const shoulderOf = i => limbs[rest[i].x < 0 ? 0 : 1];
-  const inUpper = new Set(parts.find(p => p.source === upperMesh)?.weld);
-  const armWeight = !info ? new Array(n).fill(0) : diffuse(rest.map((p, i) => {
-    if (!inUpper.has(i)) return 0;
-    const l = shoulderOf(i), d = p.clone().sub(l.shoulder), along = d.dot(l.axis);
-    const radial = d.addScaledVector(l.axis, -along).length();
-    // Arm vertices follow along the bone; the trunk only close to the joint.
-    return smooth(-0.035 * l.H, 0.075 * l.H, along) * (arm[i] ? 1 : smooth(0.075 * l.H, 0.035 * l.H, radial) * smooth(0.06 * l.H, 0.015 * l.H, along));
-  }), 16);
-  // Collarbone and shoulder blade: the whole shoulder girdle lifts with the arm.
-  const girdle = !info ? new Array(n).fill(0) : diffuse(rest.map((p, i) => {
-    if (!inUpper.has(i)) return 0;
-    const {H, shoulder} = shoulderOf(i);
-    return smooth(0.01 * H, 0.09 * H, Math.abs(p.x)) * smooth(shoulder.z - 0.09 * H, shoulder.z, p.z);
-  }), 16);
+  // Shoulders are not bent by bones: the generator builds each raised shape
+  // with the same vertex layout, and the pose blends between them.
+  const upperWeld = parts.find(p => p.source === upperMesh)?.weld;
+  const shapes = new Map();
+  const shape = angle => {
+    if (!shapes.has(angle)) {
+      const g = createUpperBodyGeometry({THREE, stature: info.stature, floorZ: info.floorZ, abductionDegrees: angle});
+      shapes.set(angle, g.getAttribute('position').array);
+      g.dispose();
+    }
+    return shapes.get(angle);
+  };
+  const morph = out => {
+    if (!upperWeld || shape(KEYS[0]).length !== upperWeld.length * 3) return;
+    const base = shape(KEYS[0]), done = new Set();
+    for (const l of limbs) {
+      const raise = pose[l.key + 'Shoulder'];
+      if (!raise) continue;
+      const angle = KEYS[0] + raise;
+      const k = Math.max(1, KEYS.findIndex(key => key >= angle));
+      const low = shape(KEYS[k - 1]), high = shape(KEYS[k]);
+      const f = (angle - KEYS[k - 1]) / (KEYS[k] - KEYS[k - 1]);
+      done.clear();
+      for (let i = 0; i < upperWeld.length; i++) {
+        const o = upperWeld[i];
+        const share = smooth(-0.04 * l.H, 0.04 * l.H, l.side * rest[o].x);
+        if (!share || done.has(o)) continue;
+        done.add(o);
+        for (let c = 0; c < 3; c++) {
+          const j = i * 3 + c;
+          out[o * 3 + c] += share * (low[j] + f * (high[j] - low[j]) - base[j]);
+        }
+      }
+    }
+  };
 
   // Bones: 0 is the fixed trunk, then upper, fore, thigh, shin, foot per side.
   const skin = rest.map((p, i) => {
     const w = new Map();
     const add = (bone, v) => v > 1e-4 && w.set(bone, (w.get(bone) ?? 0) + v);
-    const a = armWeight[i];
-    if (a > 0) {
-      const l = shoulderOf(i), base = rest[i].x < 0 ? 1 : 6;
-      const s = p.clone().sub(l.shoulder).dot(l.axis), bend = smooth(0.116 * l.H, 0.176 * l.H, s);
-      add(base, a * (1 - bend));
-      add(base + 1, a * bend);
+    const a = arm[i] ? 1 : 0;
+    if (a) {
+      const l = shoulderOf(i);
+      const s = p.clone().sub(l.shoulder).dot(l.axis);
+      add(rest[i].x < 0 ? 2 : 7, smooth(0.1 * l.H, 0.19 * l.H, s));
     }
-    add(rest[i].x < 0 ? 11 : 12, girdle[i] * (1 - a));
     const {hip, knee, ankle} = limbs[1];
     const leg = (1 - a) * smooth(hip.z + 0.3, hip.z - 0.55, p.z);
     const width = 0.3 - 0.28 * smooth(hip.z - 0.3, hip.z - 0.9, p.z);
@@ -205,7 +227,9 @@ export function createJoints({THREE, bodyGroup, meshes: sources, rig}) {
       const base = l.side < 0 ? 1 : 6;
       for (const m of MUSCLES) {
         const offset = {upper: 0, thigh: 2, shin: 3}[m.bone];
-        const share = skin[i].find(e => e[0] === base + offset)?.[1];
+        const fore = skin[i].find(e => e[0] === base + 1)?.[1] ?? 0;
+        const share = m.bone === 'upper' ? (arm[i] && rest[i].x * l.side > 0 ? 1 - fore : 0)
+          : skin[i].find(e => e[0] === base + offset)?.[1];
         if (!share) continue;
         const [from, to] = {upper: [l.shoulder, l.elbow], thigh: [l.hip, l.knee], shin: [l.knee, l.ankle]}[m.bone];
         const along = to.clone().sub(from);
@@ -217,7 +241,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, rig}) {
   }
 
   const pose = Object.fromEntries(JOINTS.map(j => [j.name, 0]));
-  const bones = Array.from({length: 13}, () => ({q: new THREE.Quaternion(), t: V()}));
+  const bones = Array.from({length: 11}, () => ({q: new THREE.Quaternion(), t: V()}));
   const setBone = (bone, parent, centre, x, y, z) => {
     const local = new THREE.Quaternion().setFromAxisAngle(V(x, y, z).normalize(), Math.hypot(x, y, z));
     // Rotate about the rest-space joint, then apply the parent transform.
@@ -227,14 +251,14 @@ export function createJoints({THREE, bodyGroup, meshes: sources, rig}) {
   const updateBones = () => {
     const r = Math.PI / 180;
     for (const l of limbs) {
-      const [upper, fore, thigh, shin, foot] = bones.slice(l.side < 0 ? 1 : 6);
+      const [, fore, thigh, shin, foot] = bones.slice(l.side < 0 ? 1 : 6);
       const a = key => pose[l.key + key] * r;
       if (info) {
-        const girdleBone = bones[l.side < 0 ? 11 : 12], lift = -l.side * a('Shoulder');
-        const sternum = V(l.side * 0.012 * l.H, l.shoulder.y, l.shoulder.z);
-        setBone(girdleBone, bones[0], sternum, 0, lift * GIRDLE, 0);
-        setBone(upper, girdleBone, l.shoulder, 0, lift * (1 - GIRDLE), 0);
-        setBone(fore, upper, l.elbow, a('Elbow'), 0, 0);
+        // The elbow and its hinge axis travel with the raised shoulder shape.
+        const lift = -l.side * a('Shoulder');
+        const centre = l.elbow.clone().sub(l.shoulder).applyAxisAngle(V(0, 1, 0), lift).add(l.shoulder);
+        const bend = a('Elbow');
+        setBone(fore, bones[0], centre, bend * Math.cos(lift), 0, -bend * Math.sin(lift));
       }
       setBone(thigh, bones[0], l.hip, a('Hip'), 0, 0);
       setBone(shin, thigh, l.knee, -a('Knee'), 0, 0);
@@ -260,6 +284,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, rig}) {
       bulge[i * 3 + 1] += restNormal[i].y * value;
       bulge[i * 3 + 2] += restNormal[i].z * value;
     }
+    morph(bulge);
     for (let i = 0; i < n; i++) {
       // Dual quaternion blend: (x,y,z,w) rotation plus dual part (ex,ey,ez,ew).
       let x = 0, y = 0, z = 0, w = 0, ex = 0, ey = 0, ez = 0, ew = 0;
@@ -302,7 +327,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, rig}) {
       if (on) { part.wasVisible = part.source.visible; part.source.visible = false; part.mesh.visible = part.wasVisible; }
       else { part.source.visible = part.wasVisible; part.mesh.visible = false; }
     }
-    if (on) { updateBones(); lag.set(restFlat); speed.fill(0); last = null; }
+    if (on) { if (info) KEYS.forEach(shape); updateBones(); lag.set(restFlat); speed.fill(0); last = null; }
   };
 
   function update(time = performance.now() / 1000) {
