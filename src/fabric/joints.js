@@ -251,6 +251,30 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
     return Math.min(1, Math.max(seat, thigh * (p.y < 0 ? 1 : 0.6)) + upper * 0.5);
   });
 
+  // Breast tissue: centred on the most forward point of each side of the chest.
+  const chest = [], bust = [];
+  if (info) {
+    const H = info.stature;
+    for (const side of [-1, 1]) {
+      let apex = null;
+      rest.forEach((p, i) => {
+        const height = (p.z - info.floorZ) / H, out = p.x * side / H;
+        if (arm[i] || height < 0.68 || height > 0.76 || out < 0.025 || out > 0.085) return;
+        if (!apex || p.y > apex.y) apex = p;
+      });
+      if (!apex) continue;
+      bust.push(apex.toArray());
+      rest.forEach((p, i) => {
+        if (arm[i] || p.x * side <= 0) return;
+        const weight = bump(p.distanceTo(apex), 0, 0.065 * H) * smooth(apex.y - 0.06 * H, apex.y - 0.025 * H, p.y);
+        if (weight < 0.01) return;
+        fat[i] = Math.max(fat[i], weight * 0.9);
+        chest.push([i, side < 0 ? 'left' : 'right', weight]);
+      });
+    }
+  }
+  report.bust = bust;
+
   const restNormal = (() => {
     const out = rest.map(() => V()), a = V(), b = V();
     for (const {weld, index} of parts) {
@@ -359,6 +383,10 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
     }
     morph(bulge);
     muscles.bulge(bulge, muscleBone);
+    // The chest muscle under the breast draws it up as the arm rises.
+    for (const [i, side, weight] of chest) {
+      bulge[i * 3 + 2] += weight * 0.012 * info.stature * Math.sin(pose[side + 'Shoulder'] * Math.PI / 180);
+    }
     for (let i = 0; i < n; i++) {
       // Dual quaternion blend: (x,y,z,w) rotation plus dual part (ex,ey,ez,ew).
       let x = 0, y = 0, z = 0, w = 0, ex = 0, ey = 0, ez = 0, ew = 0;

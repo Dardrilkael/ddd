@@ -65,6 +65,24 @@ const radius = thickness => {
   return built.muscles().find(m => m.muscle.name === 'Quadriceps').muscle.R;
 };
 assert.ok(radius(0.45) > radius(0.32) * 1.2, 'muscles follow thickness');
+// Each breast has soft tissue, and it lifts with the arm on the same side only.
+assert.equal(joints.report().bust.length, 2);
+const apexHeight = side => {
+  const at = new THREE.Vector3(...joints.report().bust[side]);
+  const source = meshes[0].geometry.getAttribute('position'), v = new THREE.Vector3();
+  let best = 0;
+  for (let i = 1; i < source.count; i++) {
+    if (v.fromBufferAttribute(source, i).distanceTo(at) < v.fromBufferAttribute(source, best).distanceTo(at)) best = i;
+  }
+  return joints.meshes[0].geometry.getAttribute('position').getZ(best);
+};
+joints.setPose({rightShoulder: 0.001});
+for (let i = 0; i < 200; i++) joints.update(time += 1 / 60);
+const before2 = [apexHeight(0), apexHeight(1)];
+joints.setPose({rightShoulder: 90});
+for (let i = 0; i < 200; i++) joints.update(time += 1 / 60);
+assert.ok(apexHeight(1) - before2[1] > 0.04, 'raised side lifts');
+assert.ok(Math.abs(apexHeight(0) - before2[0]) < 0.02, 'other side stays');
 run({rightKnee: 90});
 assert.ok(bounds(2).min.y < -0.6, 'knee bends backwards');
 assert.ok(bounds(1).min.y > -0.4, 'other leg stays put');
