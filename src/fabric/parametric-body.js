@@ -1682,11 +1682,13 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   let maximumCentralBlendDisplacement = 0;
   let maximumLocalizedFeatureDisplacement = 0;
   let maximumCleftDisplacement = 0;
+  let maximumVulvarFoldDisplacement = 0;
   const bridgeColumns = BRIDGE_TRANSVERSE_SEGMENTS + 1;
   const contourOffsets = new Float32Array(bridgeColumns * sections.length);
   const centralBlendOffsets = new Float32Array(bridgeColumns * sections.length);
   const localizedFeatureOffsets = new Float32Array(bridgeColumns * sections.length);
   const cleftOffsets = new Float32Array(bridgeColumns * sections.length);
+  const vulvarFoldOffsets = new Float32Array(bridgeColumns * sections.length);
   const geometry = buildGrid(BRIDGE_TRANSVERSE_SEGMENTS, sections.length - 1, (u, v, row, target) => {
     const s = sections[row];
     const arc = 4 * u * (1 - u);
@@ -1736,6 +1738,28 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     const cleftGroove = gaussian(u, 0.5, 0.038);
     const cleftOffset = -0.003 * edgeEnvelope * cleftWindow * cleftGroove;
 
+    // External vulvar folds are shaped as a continuous surface, not separate
+    // overlapping shells. The anterior gate prevents the contours wrapping
+    // onto the posterior bridge; the height envelopes taper both ends.
+    const anteriorFace = (1 - s.inside) * smooth(-0.17, -0.03, s.a.z);
+    const lateralDistance = Math.abs((u - 0.5) * s.width);
+    const vulvarWidthSupport = smooth(0.08, 0.16, s.width);
+    const outerLabiaWindow = anteriorFace
+      * smooth(3.08, 3.17, s.height)
+      * (1 - smooth(3.42, 3.54, s.height))
+      * gaussian(s.height, 3.30, 0.15);
+    const innerLabiaWindow = anteriorFace
+      * smooth(3.12, 3.20, s.height)
+      * (1 - smooth(3.40, 3.50, s.height))
+      * gaussian(s.height, 3.31, 0.13);
+    const outerLabiaFold = gaussian(lateralDistance, 0.026, 0.010);
+    const innerLabiaFold = gaussian(lateralDistance, 0.0085, 0.004);
+    const interlabialSulcus = gaussian(lateralDistance, 0.0165, 0.003);
+    const vulvarFoldOffset = edgeEnvelope * vulvarWidthSupport * (
+      0.0042 * outerLabiaWindow * outerLabiaFold
+      + 0.0020 * innerLabiaWindow * innerLabiaFold
+      - 0.0024 * outerLabiaWindow * interlabialSulcus
+    );
     const ischialWindow = gaussian(s.height, 3.62, 0.13);
     const ischialBumps = gaussian(u, 0.14, 0.09) + gaussian(u, 0.86, 0.09);
     const ischialFeature = edgeEnvelope * 0.003 * ischialWindow * ischialBumps;
@@ -1745,8 +1769,9 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     const taper = smooth(0, 0.14, s.width);
     const localizedFeatureOffset = taper * ischialFeature;
     const taperedCleftOffset = taper * cleftOffset;
+    const taperedVulvarFoldOffset = taper * vulvarFoldOffset;
     const addedContourDisplacement = taper * (edgeEnvelope * surfaceContour
-      + centralBlendOffset + cleftOffset) + localizedFeatureOffset;
+      + centralBlendOffset + cleftOffset + vulvarFoldOffset) + localizedFeatureOffset;
     const column = Math.round(u * BRIDGE_TRANSVERSE_SEGMENTS);
     const offsetIndex = row * bridgeColumns + column;
     contourOffsets[offsetIndex] = addedContourDisplacement;
@@ -1761,6 +1786,9 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
       maximumLocalizedFeatureDisplacement, Math.abs(localizedFeatureOffset));
     maximumCleftDisplacement = Math.max(
       maximumCleftDisplacement, Math.abs(taperedCleftOffset));
+    vulvarFoldOffsets[offsetIndex] = taperedVulvarFoldOffset;
+    maximumVulvarFoldDisplacement = Math.max(
+      maximumVulvarFoldDisplacement, Math.abs(taperedVulvarFoldOffset));
     const bulge = arc * (s.bow - s.relief * arc * gaussian((u - 0.5) * s.width, 0, 0.029))
       + addedContourDisplacement;
     target.copy(s.a).lerp(s.b, u);
@@ -1771,6 +1799,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   geometry.setAttribute('centralBlendOffset', new Three.BufferAttribute(centralBlendOffsets, 1));
   geometry.setAttribute('localizedFeatureOffset', new Three.BufferAttribute(localizedFeatureOffsets, 1));
   geometry.setAttribute('cleftOffset', new Three.BufferAttribute(cleftOffsets, 1));
+  geometry.setAttribute('vulvarFoldOffset', new Three.BufferAttribute(vulvarFoldOffsets, 1));
   const columns = BRIDGE_TRANSVERSE_SEGMENTS + 1;
   const rowCount = geometry.getAttribute('position').count / columns;
   const positionArray = geometry.getAttribute('position').array;
@@ -1880,9 +1909,13 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     profile: 'anatomical-inner-thigh-bridge-v2',
     contour: 'paired adductor masses, gracilis ridges, midline separation groove, ischial landmarks',
     centralRegion: 'perineal pelvic-floor transition with shallow midline groove',
+    vulvarContour: 'paired outer labial folds, inner labial ridges and interlabial sulci blended into the anterior bridge surface',
     centralBlendAmplitudeMeters: 0.002,
     localizedFeatureAmplitudeMeters: 0.009,
     cleftAmplitudeMeters: 0.003,
+    outerLabiaAmplitudeMeters: 0.0042,
+    innerLabiaAmplitudeMeters: 0.002,
+    maximumVulvarFoldDisplacementMeters: maximumVulvarFoldDisplacement,
     maximumDisplacementMeters: maximumAddedContourDisplacement,
     maximumCentralBlendDisplacementMeters: maximumCentralBlendDisplacement,
     maximumLocalizedFeatureDisplacementMeters: maximumLocalizedFeatureDisplacement,
