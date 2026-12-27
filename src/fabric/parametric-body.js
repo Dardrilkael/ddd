@@ -1663,25 +1663,28 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
 
     const widthSupport = clamp(s.width / 0.18, 0.45, 1);
     const surfaceContour = s.inside * widthSupport * (
-      0.011 * adductorWindow * pairedThighContours
-      + 0.0025 * gracilisWindow * gracilisSweep
-      - 0.007 * midlineWindow * midlineGroove
-      + 0.0035 * tendonBoundary * tendonRidge
+      0.008 * adductorWindow * pairedThighContours
+      + 0.0015 * gracilisWindow * gracilisSweep
+      - 0.003 * midlineWindow * midlineGroove
+      + 0.0015 * tendonBoundary * tendonRidge
     );
     const pelvicBlend = gaussian(s.height, 3.30, 0.26)
       * gaussian(u, 0.5, 0.34);
-    const centralBlendOffset = edgeEnvelope * 0.002 * pelvicBlend;
 
     const ischialWindow = gaussian(s.height, 3.62, 0.13);
     const ischialBumps = gaussian(u, 0.14, 0.09) + gaussian(u, 0.86, 0.09);
-    const ischialFeature = edgeEnvelope * 0.009 * ischialWindow * ischialBumps;
+    const ischialFeature = edgeEnvelope * 0.003 * ischialWindow * ischialBumps;
 
-    const localizedFeatureOffset = ischialFeature;
-    const addedContourDisplacement = edgeEnvelope * surfaceContour
-      + centralBlendOffset + localizedFeatureOffset;    const column = Math.round(u * BRIDGE_TRANSVERSE_SEGMENTS);
+    // Fade every added contour out where the strip narrows to a point;
+    // full-height offsets on a near-zero width fold the end rows over.
+    const taper = smooth(0, 0.14, s.width);
+    const localizedFeatureOffset = taper * ischialFeature;
+    const addedContourDisplacement = taper * (edgeEnvelope * surfaceContour
+      + centralBlendOffset) + localizedFeatureOffset;
+    const column = Math.round(u * BRIDGE_TRANSVERSE_SEGMENTS);
     const offsetIndex = row * bridgeColumns + column;
     contourOffsets[offsetIndex] = addedContourDisplacement;
-    centralBlendOffsets[offsetIndex] = centralBlendOffset;
+    centralBlendOffsets[offsetIndex] = taper * centralBlendOffset;
     localizedFeatureOffsets[offsetIndex] = localizedFeatureOffset;
     maximumAddedContourDisplacement = Math.max(
       maximumAddedContourDisplacement, Math.abs(addedContourDisplacement));
