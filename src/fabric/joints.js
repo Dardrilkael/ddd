@@ -275,19 +275,28 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
       const [upper, fore, thigh, shin, foot] = bones.slice(l.side < 0 ? 1 : 6);
       const a = key => pose[l.key + key] * r;
       if (info) {
-        // Keep authored shoulder-shape elevation separate from the sagittal swing.
         const lift = -l.side * a('Shoulder');
         const swing = a('ShoulderSwing');
         const bend = a('Elbow');
-        // In shape mode, abduction is already in the generated mesh; swing still
-        // rotates the arm around the shoulder. In fallback mode, both are bones.
-        const upperRotation = about(X, swing);
-        if (!useShapes) upperRotation.multiply(about(Y, lift));
-        setBone(upper, bones[0], l.shoulder, upperRotation);
-        const elbowCentre = useShapes
-          ? l.elbow.clone().sub(l.shoulder).applyAxisAngle(Y, lift).add(l.shoulder)
-          : l.elbow;
-        setBone(fore, upper, elbowCentre, about(X, bend));
+        const swingRotation = about(X, swing);
+        if (useShapes) {
+          // The generated mesh already supplies shoulder elevation. Rotate the
+          // upper arm by swing only, then place the forearm at the transformed
+          // elbow while keeping its pivot in rest space.
+          setBone(upper, bones[0], l.shoulder, swingRotation);
+          const elbowCentre = l.elbow.clone().sub(l.shoulder)
+            .applyAxisAngle(Y, lift).add(l.shoulder)
+            .sub(l.shoulder).applyQuaternion(swingRotation).add(l.shoulder);
+          const foreRotation = swingRotation.clone()
+            .multiply(about(Y, lift)).multiply(about(X, bend));
+          setBone(fore, bones[0], l.elbow, foreRotation);
+          fore.t.add(elbowCentre.sub(l.elbow));
+        } else {
+          // Without matching generated shapes, both shoulder motions are bones.
+          setBone(upper, bones[0], l.shoulder,
+            swingRotation.clone().multiply(about(Y, lift)));
+          setBone(fore, upper, l.elbow, about(X, bend));
+        }
       }
       setBone(thigh, bones[0], l.hip, about(X, a('Hip')));
       setBone(shin, thigh, l.knee, about(X, -a('Knee')));
@@ -430,18 +439,14 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
     updateBones();
     const out = Object.fromEntries(Object.entries(skeleton).map(([name, j]) => [name, j.position.clone()]));
     for (const l of limbs) {
-      const [upper, fore, thigh, shin, foot] = bones.slice(l.side < 0 ? 1 : 6);
+      const [, fore, thigh, shin, foot] = bones.slice(l.side < 0 ? 1 : 6);
       const move = (part, bone) => out[l.key + part]?.applyQuaternion(bone.q).add(bone.t);
       move('Knee', thigh);
       move('Ankle', shin);
       move('Toe', foot);
       if (!info) continue;
-      // Generated shoulder geometry supplies the lift; the upper bone adds swing.
-      if (useShapes) {
-        const lift = -l.side * pose[l.key + 'Shoulder'] * Math.PI / 180;
-        out[l.key + 'Elbow'].sub(l.shoulder).applyAxisAngle(Y, lift).add(l.shoulder);
-      }
-      move('Elbow', upper);
+      // The forearm transform maps the rest elbow to the lifted and swung pivot.
+      move('Elbow', fore);
       move('Wrist', fore);
       move('Fingertip', fore);
     }
