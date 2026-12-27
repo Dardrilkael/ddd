@@ -1670,6 +1670,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     );
     const pelvicBlend = gaussian(s.height, 3.30, 0.26)
       * gaussian(u, 0.5, 0.34);
+    const centralBlendOffset = edgeEnvelope * 0.002 * pelvicBlend;
 
     const ischialWindow = gaussian(s.height, 3.62, 0.13);
     const ischialBumps = gaussian(u, 0.14, 0.09) + gaussian(u, 0.86, 0.09);
