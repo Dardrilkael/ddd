@@ -5,6 +5,7 @@
  */
 import {createUpperBodyGeometry} from './upper-body/upper-body.js';
 import {createSkeleton, createSkeletonOverlay} from './skeleton.js';
+import {createMuscles, createMuscleOverlay} from './muscles.js';
 
 const PARTS = [['Shoulder', 'shoulder', 0, 90], ['ShoulderSwing', 'shoulder swing', -40, 90],
   ['Elbow', 'elbow', 0, 130], ['Hip', 'hip', -25, 80],
@@ -34,8 +35,6 @@ export const MOTIONS = {
 // Muscles swell along the normal as their joint bends. at/half are fractions of the bone.
 const MUSCLES = [
   {bone: 'upper', joint: 'Elbow', at: 0.55, half: 0.35, face: 1, gain: 0.025},  // biceps
-  {bone: 'thigh', joint: 'Knee', at: 0.6, half: 0.4, face: -1, gain: 0.06},     // hamstrings
-  {bone: 'thigh', joint: 'Hip', at: 0.45, half: 0.45, face: 1, gain: 0.04},     // quadriceps
   {bone: 'shin', joint: 'Ankle', at: 0.28, half: 0.28, face: -1, gain: 0.045}   // calf
 ];
 // Arm angles (from vertical) at which the generator authors a shoulder shape.
@@ -279,6 +278,12 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
     }
   }
 
+  const muscles = createMuscles({THREE, skeleton, stature: info?.stature ?? 7.68,
+    rest, normals: restNormal, allowed: i => !arm[i]});
+  const muscleOverlay = createMuscleOverlay(THREE, muscles);
+  overlay.add(muscleOverlay);
+  const muscleBone = (part, side) => bones[part === 'pelvis' ? 11 : (side < 0 ? 1 : 6) + (part === 'thigh' ? 2 : 3)];
+
   const pose = Object.fromEntries(JOINTS.map(j => [j.name, 0]));
   const bones = Array.from({length: 12}, () => ({q: new THREE.Quaternion(), t: V()}));
   const X = V(1, 0, 0), Y = V(0, 1, 0);
@@ -338,6 +343,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
       bulge[i * 3 + 2] += restNormal[i].z * value;
     }
     morph(bulge);
+    muscles.bulge(bulge, muscleBone);
     for (let i = 0; i < n; i++) {
       // Dual quaternion blend: (x,y,z,w) rotation plus dual part (ex,ey,ez,ew).
       let x = 0, y = 0, z = 0, w = 0, ex = 0, ey = 0, ez = 0, ew = 0;
@@ -384,7 +390,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
   };
 
   function update(time = performance.now() / 1000) {
-    if (overlay.visible) overlay.update(posedSkeleton());
+    if (overlay.visible) { overlay.update(posedSkeleton()); muscleOverlay.update(muscleBone); }
     if (!active) return;
     const dt = last === null ? 0 : Math.min(0.05, time - last);
     last = time;
@@ -475,7 +481,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
   };
   function showSkeleton(on) {
     overlay.visible = on;
-    if (on) overlay.update(posedSkeleton());
+    if (on) { overlay.update(posedSkeleton()); muscleOverlay.update(muscleBone); }
   }
 
   /** Map a hit on a posed copy back to the same spot on its source mesh. */
@@ -494,5 +500,5 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
       face: {...hit.face, normal: THREE.Triangle.getNormal(...corners, V())}};
   }
 
-  return {report: () => report, skeleton, posedSkeleton, showSkeleton, pose, setPose, update, toRestHit, meshes: parts.map(p => p.mesh), get active() { return active; }};
+  return {muscles: () => muscles.state(muscleBone), report: () => report, skeleton, posedSkeleton, showSkeleton, pose, setPose, update, toRestHit, meshes: parts.map(p => p.mesh), get active() { return active; }};
 }

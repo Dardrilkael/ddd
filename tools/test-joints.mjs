@@ -38,6 +38,18 @@ for (const pose of [{rightShoulder: 85}, {rightShoulder: 60, rightShoulderSwing:
   for (let i = 0; i < p.count; i++) gap = Math.min(gap, new THREE.Vector3().fromBufferAttribute(p, i).distanceTo(wrist));
   assert.ok(gap < 0.2, 'hand follows the wrist: ' + gap);
 }
+const gain = (pose, name) => {
+  joints.setPose(pose);
+  joints.update(time += 1 / 60);
+  return joints.muscles().find(m => m.muscle.side === 1 && m.muscle.name === name).gain;
+};
+assert.ok(gain({rightKnee: 100}, 'Hamstrings') > 0.02, 'hamstrings bunch when the knee bends');
+assert.ok(gain({rightKnee: 100}, 'Quadriceps') < 0, 'quadriceps stretch');
+assert.ok(gain({rightHip: -25}, 'Glute') > 0.02, 'glute bunches when the leg goes back');
+assert.ok(gain({rightHip: 70}, 'Glute') < 0, 'glute stretches when the leg comes forward');
+joints.showSkeleton(true);
+joints.update(time += 1 / 60);
+joints.showSkeleton(false);
 run({rightKnee: 90});
 assert.ok(bounds(2).min.y < -0.6, 'knee bends backwards');
 assert.ok(bounds(1).min.y > -0.4, 'other leg stays put');
