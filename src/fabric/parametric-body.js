@@ -18,8 +18,28 @@ const COMPRESSED_EXTRA = COMPRESSED_ROWS * (COMPRESSED_FACTOR - 1);
 const TOTAL_ROWS = REGULAR_ROWS + COMPRESSED_EXTRA;
 const LOWER_FOOT_ROWS = 27;
 const BRIDGE_TRANSVERSE_SEGMENTS = 256;
+const REFERENCE_CM = 0.04824121; // studio units per centimetre (1 STL unit = 1 cm)
 const clamp = THREE.MathUtils.clamp;
 const lerp = THREE.MathUtils.lerp;
+
+// Approximate digitization of the supplied medial-gap plot.
+// Columns: distance below the fork (cm), measured gap between thighs (cm).
+const MEDIAL_GAP_PROFILE_CM = Object.freeze([
+  [0, 0], [0.5, 0.6], [1, 0.8], [1.5, 1.05], [2, 1.33], [2.5, 1.54],
+  [3, 1.72], [3.5, 1.84], [4, 1.94], [4.5, 2.05], [5, 2.25],
+  [5.5, 2.5], [6, 2.85], [6.5, 3.25], [7, 3.68], [7.5, 4.08],
+  [8, 4.47], [8.5, 5.3]
+]);
+
+// Height above the crotch fork (cm), broad basin depth/width (cm),
+// then the narrower cleft depth/width (cm). Lateral zero is the STL midline
+// marker at y≈1.9 cm; the measured cleft minimum is about 1.2 cm to its left.
+const FRONT_RELIEF_PROFILE_CM = Object.freeze([
+  [0.5, 4.1, 3.4, 2.4, 0.58],
+  [2.0, 3.5, 3.3, 0.7, 0.8],
+  [3.5, 1.5, 3.6, 0.25, 1.2],
+  [5.0, 1.0, 3.9, 0.15, 1.5]
+]);
 
 function smooth(a, b, value) {
   const t = clamp((value - a) / (b - a), 0, 1);
@@ -28,6 +48,17 @@ function smooth(a, b, value) {
 
 function gaussian(value, center, width) {
   return Math.exp(-Math.pow((value - center) / width, 2));
+}
+
+function sampleReferenceProfile(table, coordinate, component = 1) {
+  if (coordinate <= table[0][0]) return table[0][component];
+  const last = table.at(-1);
+  if (coordinate >= last[0]) return last[component];
+  let index = 0;
+  while (index < table.length - 2 && coordinate > table[index + 1][0]) index++;
+  const a = table[index], b = table[index + 1];
+  return lerp(a[component], b[component],
+    (coordinate - a[0]) / (b[0] - a[0]));
 }
 
 function sampleHermite(table, slopes, coordinate, component) {
@@ -540,7 +571,8 @@ function createEvaluator(config) {
     return {rail, flank};
   })();
 
-  function seatAndPelvisCorrections(point, u, height, side) {
+  const medialGapBaselineCache = new Map();
+  function seatAndPelvisCorrections(point, u, height, side, skipGapCorrection = false) {
     const sourceHeight = height * HEIGHT;
     const lateral = Math.abs(point.x);
     const frontness = Math.cos((u - 0.5) * TAU);
@@ -613,6 +645,37 @@ function createEvaluator(config) {
         point.x += side * weight * sampleProfile(frontTurn, turnSlopes, angle, 1);
         point.y += weight * sampleProfile(frontTurn, turnSlopes, angle, 2);
         point.z += weight * sampleProfile(frontTurn, turnSlopes, angle, 3);
+      }
+    }
+
+    // Match the measured opening below the crotch fork. Compute the existing
+    // medial-front boundary once per height, then move the paired leg surfaces
+    // symmetrically so the bridge receives the same evaluator positions.
+    if (!skipGapCorrection && sourceHeight <= lowerFoldHeight) {
+      const belowForkCm = (lowerFoldHeight - sourceHeight) / REFERENCE_CM;
+      if (belowForkCm <= 11.5) {
+        const sampleDepth = Math.min(8.5, belowForkCm);
+        const targetHalfGap = 0.5
+          * sampleReferenceProfile(MEDIAL_GAP_PROFILE_CM, sampleDepth) * REFERENCE_CM;
+        const cacheKey = side + ':' + Math.round(sourceHeight * 1e6);
+        let currentHalfGap = medialGapBaselineCache.get(cacheKey);
+        if (currentHalfGap === undefined) {
+          // The front/medial silhouette is approximately 45 degrees from the
+          // anterior axis on each leg (u=0.375 on the right, 0.625 on the left).
+          const medialU = 0.5 - side / 8;
+          const medialPoint = seatAndPelvisCorrections(
+            mainBody(medialU, height, side), medialU, height, side, true);
+          currentHalfGap = side * medialPoint.x;
+          medialGapBaselineCache.set(cacheKey, currentHalfGap);
+        }
+        const theta = (u - 0.5) * TAU;
+        const medialDepth = -Math.sin(theta) * side;
+        const frontFacing = Math.max(0, Math.cos(theta));
+        const angularWeight = gaussian(medialDepth, Math.SQRT1_2, 0.34)
+          * gaussian(frontFacing, Math.SQRT1_2, 0.34);
+        const fadeBelowMeasuredRange = 1 - smooth(8.5, 11.5, belowForkCm);
+        point.x += side * (targetHalfGap - currentHalfGap)
+          * angularWeight * fadeBelowMeasuredRange;
       }
     }
     return point;
@@ -1856,20 +1919,26 @@ function createWaistCapGeometry(Three, torso, config) {
 }
 
 /**
- * Neutral front relief above the leg fork: a low central mound and one shallow
- * crease each side, following the reference scan's cross-sections. It is a
- * function of position applied to every mesh, so shared seams stay closed.
- * Studio units; 1 cm is about 0.0482 (assumes 1 STL unit = 1 cm).
+ * Apply the measured front cross-section above the fork: a broad recessed
+ * basin and a narrower, slightly offset cleft. Displacements are interpolated
+ * through the four supplied height stations and shared across every mesh.
  */
 function applyFrontRelief(meshes, forkZ) {
-  const CM = 0.04824121;
   const depth = (x, y, z) => {
-    const h = (z - forkZ) / CM, side = Math.abs(x) / CM;
-    const height = smooth(0.5, 3, h) * (1 - smooth(5, 8, h));
-    const front = smooth(0.12, 0.28, y); // never the back of the body
-    if (height === 0 || front === 0) return 0;
-    const crease = 2 + 0.8 * clamp(h - 3.5, -1, 2); // creases open upward
-    return CM * height * front * (0.2 * gaussian(side, 0, 1.3) - 0.35 * gaussian(side, crease, 0.8));
+    const heightCm = (z - forkZ) / REFERENCE_CM;
+    const heightFade = smooth(0.25, 0.5, heightCm) * (1 - smooth(5, 6, heightCm));
+    const front = smooth(0.12, 0.28, y);
+    if (heightFade === 0 || front === 0) return 0;
+
+    const lateralCm = x / REFERENCE_CM;
+    const broadDepth = sampleReferenceProfile(FRONT_RELIEF_PROFILE_CM, heightCm, 1);
+    const broadWidth = sampleReferenceProfile(FRONT_RELIEF_PROFILE_CM, heightCm, 2);
+    const cleftDepth = sampleReferenceProfile(FRONT_RELIEF_PROFILE_CM, heightCm, 3);
+    const cleftWidth = sampleReferenceProfile(FRONT_RELIEF_PROFILE_CM, heightCm, 4);
+    const basin = broadDepth * gaussian(lateralCm, 0, broadWidth);
+    const cleft = cleftDepth * gaussian(lateralCm, -1.2, cleftWidth);
+    // Lower reference Z is a recessed front surface, hence the negative offset.
+    return -REFERENCE_CM * heightFade * front * (basin + cleft);
   };
   for (const {geometry} of meshes) {
     const position = geometry.getAttribute('position'), normal = geometry.getAttribute('normal');
