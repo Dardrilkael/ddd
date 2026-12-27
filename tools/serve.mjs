@@ -15,7 +15,9 @@ const option = (name, fallback) => {
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
 };
 const port = Number(option('--port', process.env.PORT || 8080));
-const host = option('--host', '127.0.0.1');
+// Bind all network interfaces so other devices on the same LAN can connect.
+// Pass --host 127.0.0.1 to restrict access to this computer only.
+const host = option('--host', '0.0.0.0');
 
 const mime = {
   '.html': 'text/html; charset=utf-8',
@@ -54,6 +56,9 @@ const server = http.createServer((request, response) => {
 });
 
 server.listen(port, host, () => {
-  console.log('Cloth & Form Studio: http://' + host + ':' + port + '/');
-  console.log('Press Ctrl+C to stop.');
+  console.log('Cloth & Form Studio listening on ' + host + ':' + port + '/');
+  console.log('On this PC, open http://localhost:' + port + '/');
+  console.log('On another LAN device, open http://<this-PC-LAN-IPv4>:' + port + '/');
+  console.log('Use ipconfig to find this PC LAN IPv4 address.');
+  console.log('Only expose this development server on a trusted network. Press Ctrl+C to stop.');
 });
