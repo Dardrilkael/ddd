@@ -52,9 +52,9 @@ def read_binary_stl_vertices(path: Path) -> np.ndarray:
     return np.asarray(triangles.reshape(-1, 3), dtype=np.float64)
 
 
-def load_model_csv(path: Path) -> dict[str, np.ndarray]:
+def load_model_csv(path: Path) -> tuple[dict[str, np.ndarray], np.ndarray]:
     required = {
-        "vertex", "row", "column",
+        "mesh_part", "mesh_vertex", "row", "column",
         "stl_height_X_cm", "stl_lateral_Y_cm", "stl_depth_Z_local_cm",
         "outerLabiaOffset", "innerLabiaOffset", "interlabialSulcusOffset",
     }
@@ -63,12 +63,15 @@ def load_model_csv(path: Path) -> dict[str, np.ndarray]:
         missing = required - set(reader.fieldnames or [])
         if missing:
             raise ValueError("Model CSV missing columns: " + ", ".join(sorted(missing)))
-        columns = {name: [] for name in reader.fieldnames or []}
+        part_names: list[str] = []
+        columns = {name: [] for name in reader.fieldnames or [] if name != "mesh_part"}
         for row in reader:
+            part_names.append(row["mesh_part"])
             for name in columns:
                 value = row[name]
                 columns[name].append(float(value) if value != "" else math.nan)
-    return {name: np.asarray(values, dtype=np.float64) for name, values in columns.items()}
+    arrays = {name: np.asarray(values, dtype=np.float64) for name, values in columns.items()}
+    return arrays, np.asarray(part_names, dtype=object)
 
 
 def front_profile(points: np.ndarray, height_edges: np.ndarray, lateral_edges: np.ndarray,
@@ -198,33 +201,54 @@ def main() -> None:
     model_points_aligned[:, 2] += depth_offset_cm
     nearest_distances, _ = tree.query(model_points_aligned, k=1, workers=-1)
 
-    # Per-feature nearest distances use the same registered reference surface.
+    # Feature attributes exist only on the bridge. A Gaussian has a nonzero tail
+    # almost everywhere, so count only its central 25% amplitude region rather
+    # than treating every positive/negative floating-point tail as a feature.
     feature_reports = {}
-    feature_masks = {
-        "outer_labia": model_roi_mask & (model["outerLabiaOffset"] > 0),
-        "inner_labia": model_roi_mask & (model["innerLabiaOffset"] > 0),
-        "interlabial_sulcus": model_roi_mask & (model["interlabialSulcusOffset"] < 0),
+    bridge_part = model_parts == "inner-bridge"
+    feature_specs = {
+        "outer_labia": ("outerLabiaOffset", "positive"),
+        "inner_labia": ("innerLabiaOffset", "positive"),
+        "interlabial_sulcus": ("interlabialSulcusOffset", "negative"),
     }
-    for name, full_mask in feature_masks.items():
+    scene_units_per_meter = REFERENCE_CM_SCENE * 100.0
+    for name, (attr_name, polarity) in feature_specs.items():
+        values = model[attr_name]
+        finite_values = values[np.isfinite(values)]
+        if len(finite_values) == 0:
+            full_mask = np.zeros(len(values), dtype=bool)
+            peak_magnitude = 0.0
+        else:
+            peak_magnitude = float(np.max(finite_values) if polarity == "positive"
+                                   else abs(np.min(finite_values)))
+            threshold = max(peak_magnitude * 0.25, 1e-12)
+            if polarity == "positive":
+                active = values >= threshold
+            else:
+                active = values <= -threshold
+            full_mask = model_roi_mask & bridge_part & active
         points = model_points_local[full_mask].copy()
+        offsets_m = values[full_mask] / scene_units_per_meter
         if len(points):
             points[:, 2] += depth_offset_cm
             distances, _ = tree.query(points, k=1, workers=-1)
-            attr_name = {
-                "outer_labia": "outerLabiaOffset",
-                "inner_labia": "innerLabiaOffset",
-                "interlabial_sulcus": "interlabialSulcusOffset",
-            }[name]
-            offsets_m = model[attr_name][full_mask] / (REFERENCE_CM_SCENE * 100.0)
+            lateral_cm = np.abs(points[:, 1] - args.midline_y)
             feature_reports[name] = {
                 "nearest_reference_vertex_distance_cm": metric_summary(distances),
                 "measured_displacement_m": metric_summary(np.abs(offsets_m)),
+                "active_threshold_fraction_of_peak": 0.25,
+                "active_threshold_m": threshold / scene_units_per_meter,
+                "peak_displacement_m": peak_magnitude / scene_units_per_meter,
+                "active_lateral_distance_cm": metric_summary(lateral_cm),
+                "active_height_X_cm": metric_summary(points[:, 0]),
                 "point_count": int(len(points)),
             }
         else:
             feature_reports[name] = {
                 "nearest_reference_vertex_distance_cm": metric_summary(np.array([])),
                 "measured_displacement_m": metric_summary(np.array([])),
+                "active_threshold_fraction_of_peak": 0.25,
+                "peak_displacement_m": peak_magnitude / scene_units_per_meter,
                 "point_count": 0,
             }
 
@@ -241,23 +265,25 @@ def main() -> None:
         mask = eligible & (lateral_centers[None, :] >= lo) & (lateral_centers[None, :] < hi)
         band_reports[name] = metric_summary(np.abs(profile_residual[mask]))
 
-    # Check mirror symmetry of the generated diagnostics and positions within
-    # each bridge row. The output geometry itself may retain small seam-driven
-    # differences in the underlying leg attachments; feature offsets should
-    # nevertheless be exactly bilateral.
-    columns = int(np.nanmax(model["column"])) + 1
-    rows = int(np.nanmax(model["row"])) + 1
+    # Feature offsets can be compared exactly on the regular bridge grid.
+    bridge_rows = model_parts == "inner-bridge"
+    bridge_columns = int(np.nanmax(model["column"][bridge_rows])) + 1
+    bridge_row_count = int(np.nanmax(model["row"][bridge_rows])) + 1
     symmetry = {}
     for name in ("outerLabiaOffset", "innerLabiaOffset", "interlabialSulcusOffset"):
-        values = model[name].reshape(rows, columns)
-        symmetry[name] = float(np.nanmax(np.abs(values - values[:, ::-1])))
-    x = model["stl_lateral_Y_cm"].reshape(rows, columns) - args.midline_y
-    z = model["stl_depth_Z_local_cm"].reshape(rows, columns)
-    height = model["stl_height_X_cm"].reshape(rows, columns)
+        grid = np.full((bridge_row_count, bridge_columns), np.nan, dtype=np.float64)
+        grid[model["row"][bridge_rows].astype(int), model["column"][bridge_rows].astype(int)] = model[name][bridge_rows]
+        symmetry[name] = float(np.nanmax(np.abs(grid - grid[:, ::-1])))
+
+    # The pelvic shells have different triangulated grids, so compare the full
+    # generated pelvic point cloud against its own reflected point cloud.
+    model_roi_all = model_points_local[model_roi_mask]
+    reflected = model_roi_all.copy()
+    reflected[:, 1] = 2.0 * args.midline_y - reflected[:, 1]
+    generated_tree = cKDTree(model_roi_all)
+    mirror_distances, _ = generated_tree.query(reflected, k=1, workers=-1)
     coordinate_symmetry = {
-        "max_lateral_mirror_error_cm": float(np.nanmax(np.abs(x + x[:, ::-1]))),
-        "max_depth_mirror_error_cm": float(np.nanmax(np.abs(z - z[:, ::-1]))),
-        "max_height_mirror_error_cm": float(np.nanmax(np.abs(height - height[:, ::-1]))),
+        "reflected_surface_nearest_point_error_cm": metric_summary(mirror_distances),
     }
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -310,7 +336,11 @@ def main() -> None:
         },
         "point_counts": {
             "reference_vertices_in_roi": int(len(ref_roi)),
-            "generated_anterior_bridge_vertices_in_roi": int(len(model_roi_local)),
+            "generated_anterior_surface_vertices_in_roi": int(len(model_roi_local)),
+            "generated_mesh_parts": {
+                str(name): int(np.count_nonzero(model_parts[model_roi_mask] == name))
+                for name in np.unique(model_parts[model_roi_mask])
+            },
         },
         "caveats": [
             "The STL is bilateral-averaged and not semantically segmented.",
