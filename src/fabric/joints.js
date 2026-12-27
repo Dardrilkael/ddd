@@ -312,6 +312,36 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
   overlay.add(muscleOverlay);
   const muscleBone = (part, side) => bones[part === 'pelvis' ? 11 : (side < 0 ? 1 : 6) + (part === 'thigh' ? 2 : 3)];
 
+  // The inner-thigh bridge only joins two legs, so it rides on the leg skin beside it.
+  const tied = [];
+  const idsOf = test => new Set(parts.filter(p => test(p.source.name)).flatMap(p => [...p.weld]));
+  const bridge = idsOf(name => name.includes('inner-thigh bridge'));
+  if (bridge.size) {
+    const box = new THREE.Box3().setFromPoints([...bridge].map(i => rest[i])).expandByScalar(0.2);
+    const sides = ['left', 'right'].map(key => [...idsOf(name => name.includes(key + ' parametric skin'))]
+      .filter(i => box.containsPoint(rest[i])));
+    // A wide blend of leg points (both sides) keeps the connector smooth.
+    if (sides.every(ids => ids.length)) {
+      for (const i of bridge) {
+        const links = sides.flatMap(ids => ids.map(j => [j, rest[i].distanceToSquared(rest[j])])
+          .sort((a, b) => a[1] - b[1]).slice(0, 24));
+        const weights = links.map(([, d2]) => 1 / (d2 + 2e-4) ** 2);
+        const total = weights.reduce((a, b) => a + b, 0);
+        tied.push([i, links.map(([j]) => j * 3), weights.map(w => w / total)]);
+      }
+    }
+  }
+  const isTied = new Set(tied.map(([i]) => i));
+  const follow = buffer => {
+    for (const [i, links, weights] of tied) {
+      for (let k = 0; k < 3; k++) {
+        let value = restFlat[i * 3 + k];
+        for (let j = 0; j < links.length; j++) value += weights[j] * (buffer[links[j] + k] - restFlat[links[j] + k]);
+        buffer[i * 3 + k] = value;
+      }
+    }
+  };
+
   const pose = Object.fromEntries(JOINTS.map(j => [j.name, 0]));
   const bones = Array.from({length: 12}, () => ({q: new THREE.Quaternion(), t: V()}));
   const X = V(1, 0, 0), Y = V(0, 1, 0);
@@ -453,6 +483,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
       t.multiplyScalar(fat[i]).clampLength(0, MAX_JIGGLE);
       target[i * 3] += t.x; target[i * 3 + 1] += t.y; target[i * 3 + 2] += t.z;
     }
+    follow(target);
     normals.fill(0);
     const e = V(), f = V();
     for (const {weld, index} of parts) {
@@ -475,6 +506,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
         q.fromArray(rotation, weld[i] * 4);
         v.fromBufferAttribute(source.geometry.getAttribute('normal'), i).sub(restNormal[weld[i]])
           .applyQuaternion(q).add(computed);
+        // The connector keeps its authored shading; its triangles are too thin to trust.
+        if (isTied.has(weld[i])) v.fromBufferAttribute(source.geometry.getAttribute('normal'), i).applyQuaternion(q);
         v.normalize();
         normal.setXYZ(i, v.x, v.y, v.z);
       }
