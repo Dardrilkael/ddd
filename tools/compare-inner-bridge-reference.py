@@ -29,7 +29,7 @@ LATERAL_STEP_CM = 0.25
 REFERENCE_CM_SCENE = 0.04824121
 
 
-def read_binary_stl_vertices(path: Path) -> np.ndarray:
+def read_binary_stl_triangles(path: Path) -> np.ndarray:
     data = path.read_bytes()
     if len(data) < 84:
         raise ValueError(f"STL is too short: {path}")
@@ -49,7 +49,51 @@ def read_binary_stl_vertices(path: Path) -> np.ndarray:
         offset=96,
         strides=(50, 12, 4),
     )
-    return np.asarray(triangles.reshape(-1, 3), dtype=np.float64)
+    return np.asarray(triangles, dtype=np.float64)
+
+
+def sample_triangle_surface(
+    triangles: np.ndarray,
+    midline_y: float,
+    subdivisions: int = 3,
+) -> tuple[np.ndarray, int]:
+    """Sample a triangular surface on a barycentric lattice inside the pelvic ROI."""
+    if subdivisions < 1:
+        raise ValueError("Triangle sampling subdivisions must be at least one")
+    if len(triangles) == 0:
+        return np.empty((0, 3), dtype=np.float64), 0
+
+    tri_min = np.min(triangles, axis=1)
+    tri_max = np.max(triangles, axis=1)
+    candidate_mask = (
+        (tri_max[:, 0] >= HEIGHT_MIN_CM)
+        & (tri_min[:, 0] <= HEIGHT_MAX_CM)
+        & (tri_max[:, 1] >= midline_y - LATERAL_MAX_CM)
+        & (tri_min[:, 1] <= midline_y + LATERAL_MAX_CM)
+    )
+    candidates = triangles[candidate_mask]
+    candidate_count = int(len(candidates))
+    if candidate_count == 0:
+        return np.empty((0, 3), dtype=np.float64), 0
+
+    # A triangular lattice includes vertices, edge points and interior points.
+    # Ten points per facet at the default three subdivisions provide a denser
+    # profile than the source vertex cloud without changing the underlying mesh.
+    barycentric = np.asarray([
+        (a / subdivisions, b / subdivisions, c / subdivisions)
+        for a in range(subdivisions + 1)
+        for b in range(subdivisions + 1 - a)
+        for c in (subdivisions - a - b,)
+    ], dtype=np.float64)
+    samples = np.einsum("sj,tjk->tsk", barycentric, candidates, optimize=True)
+    samples = samples.reshape(-1, 3)
+    inside_roi = (
+        (samples[:, 0] >= HEIGHT_MIN_CM)
+        & (samples[:, 0] <= HEIGHT_MAX_CM)
+        & (np.abs(samples[:, 1] - midline_y) <= LATERAL_MAX_CM)
+        & np.isfinite(samples).all(axis=1)
+    )
+    return samples[inside_roi], candidate_count
 
 
 def load_model_csv(path: Path) -> tuple[dict[str, np.ndarray], np.ndarray]:
@@ -133,11 +177,23 @@ def main() -> None:
                         help="224629-FSAN-1-surface-symmetric-average.stl")
     parser.add_argument("--model-csv", required=True, type=Path,
                         help="CSV exported by export-inner-bridge-reference.mjs")
+    parser.add_argument("--model-stl", type=Path, default=None,
+                        help="Generated binary STL; defaults to the exporter's sibling STL")
     parser.add_argument("--out-dir", type=Path, default=Path("render-output/inner-bridge-reference"))
     parser.add_argument("--midline-y", type=float, default=REFERENCE_MIDLINE_Y_CM)
     args = parser.parse_args()
 
-    reference_vertices = read_binary_stl_vertices(args.reference_stl)
+    model_stl_path = args.model_stl or args.model_csv.with_name(
+        "lower-body-pelvic-current-model-reference-frame.stl"
+    )
+    if not model_stl_path.is_file():
+        raise FileNotFoundError(
+            f"Generated model STL not found: {model_stl_path}. "
+            "Run export:inner-bridge-reference first or pass --model-stl."
+        )
+    reference_triangles = read_binary_stl_triangles(args.reference_stl)
+    model_triangles = read_binary_stl_triangles(model_stl_path)
+    reference_vertices = reference_triangles.reshape(-1, 3)
     model, model_parts = load_model_csv(args.model_csv)
 
     # Focus on the pelvic and proximal-thigh transition where the bridge and
@@ -148,6 +204,9 @@ def main() -> None:
         & (np.abs(reference_vertices[:, 1] - args.midline_y) <= LATERAL_MAX_CM)
     )
     ref_roi = reference_vertices[ref_roi_mask]
+    reference_profile_points, reference_candidate_triangles = sample_triangle_surface(
+        reference_triangles, args.midline_y
+    )
 
     model_points_local = np.column_stack((
         model["stl_height_X_cm"],
@@ -161,19 +220,29 @@ def main() -> None:
         & (model_points_local[:, 2] > 0.0)  # anterior-facing half of the bridge
     )
     model_roi_local = model_points_local[model_roi_mask]
+    model_profile_points, model_candidate_triangles = sample_triangle_surface(
+        model_triangles, args.midline_y
+    )
+    model_profile_roi_local = model_profile_points[model_profile_points[:, 2] > 0.0]
     if len(ref_roi) < 100 or len(model_roi_local) < 100:
         raise RuntimeError(
-            "Insufficient overlapping points in pelvic ROI: "
+            "Insufficient overlapping point-cloud data in pelvic ROI: "
             f"reference={len(ref_roi)}, model={len(model_roi_local)}"
+        )
+    if len(reference_profile_points) < 100 or len(model_profile_roi_local) < 100:
+        raise RuntimeError(
+            "Insufficient triangulated surface samples in pelvic ROI: "
+            f"reference={len(reference_profile_points)}, "
+            f"model={len(model_profile_roi_local)}"
         )
 
     height_edges = np.arange(HEIGHT_MIN_CM, HEIGHT_MAX_CM + HEIGHT_STEP_CM, HEIGHT_STEP_CM)
     lateral_edges = np.arange(0.0, LATERAL_MAX_CM + LATERAL_STEP_CM, LATERAL_STEP_CM)
     ref_profile, ref_counts = front_profile(
-        ref_roi, height_edges, lateral_edges, args.midline_y
+        reference_profile_points, height_edges, lateral_edges, args.midline_y
     )
     model_profile_local, model_counts = front_profile(
-        model_roi_local, height_edges, lateral_edges, args.midline_y
+        model_profile_roi_local, height_edges, lateral_edges, args.midline_y
     )
 
     # Use cells with real support on both surfaces to solve only a constant
@@ -313,7 +382,8 @@ def main() -> None:
         writer.writerow([
             "height_X_cm", "abs_lateral_cm", "reference_front_Z_p95_cm",
             "model_front_Z_local_p95_cm", "model_front_Z_aligned_p95_cm",
-            "residual_model_minus_reference_cm", "reference_samples", "model_samples",
+            "residual_model_minus_reference_cm",
+            "reference_surface_samples", "model_surface_samples",
         ])
         for hi, height_cm in enumerate(height_centers):
             for li, lateral_cm in enumerate(lateral_centers):
@@ -329,7 +399,17 @@ def main() -> None:
 
     report = {
         "reference_stl": str(args.reference_stl.resolve()),
+        "model_stl": str(model_stl_path.resolve()),
         "model_csv": str(args.model_csv.resolve()),
+        "surface_profile_sampling": {
+            "method": "uniform barycentric lattice samples inside binary STL triangles",
+            "subdivisions_per_edge": 3,
+            "samples_per_triangle": 10,
+            "reference_candidate_triangles": reference_candidate_triangles,
+            "model_candidate_triangles": model_candidate_triangles,
+            "reference_samples_in_roi": int(len(reference_profile_points)),
+            "model_anterior_samples_in_roi": int(len(model_profile_roi_local)),
+        },
         "coordinate_system": {
             "STL_X": "height in cm",
             "STL_Y": "left/right in cm",
@@ -365,7 +445,8 @@ def main() -> None:
         "caveats": [
             "The STL is bilateral-averaged and not semantically segmented.",
             "The lateral bands are geometric comparison regions, not verified anatomical labels.",
-            "Nearest-reference distances are nearest-vertex approximations, not exact point-to-triangle distances.",
+            "Profile envelopes are estimated from barycentric samples inside STL facets, not exact analytic surface intersections.",
+            "Nearest-reference distances remain nearest-vertex approximations, not exact point-to-triangle distances.",
             "The fitted depth translation is a single robust offset; any remaining profile error reflects shape or registration differences.",
         ],
         "profile_csv": str(profile_csv.resolve()),
