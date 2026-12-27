@@ -1681,10 +1681,12 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   let maximumAddedContourDisplacement = 0;
   let maximumCentralBlendDisplacement = 0;
   let maximumLocalizedFeatureDisplacement = 0;
+  let maximumCleftDisplacement = 0;
   const bridgeColumns = BRIDGE_TRANSVERSE_SEGMENTS + 1;
   const contourOffsets = new Float32Array(bridgeColumns * sections.length);
   const centralBlendOffsets = new Float32Array(bridgeColumns * sections.length);
   const localizedFeatureOffsets = new Float32Array(bridgeColumns * sections.length);
+  const cleftOffsets = new Float32Array(bridgeColumns * sections.length);
   const geometry = buildGrid(BRIDGE_TRANSVERSE_SEGMENTS, sections.length - 1, (u, v, row, target) => {
     const s = sections[row];
     const arc = 4 * u * (1 - u);
@@ -1727,6 +1729,13 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
       * gaussian(u, 0.5, 0.34);
     const centralBlendOffset = edgeEnvelope * 0.002 * pelvicBlend;
 
+    // A narrow, shallow midline cleft. It is strongest just above the fork,
+    // fades smoothly in height, and vanishes at both bridge attachment edges.
+    const cleftWindow = smooth(3.04, 3.15, s.height)
+      * (1 - smooth(3.39, 3.53, s.height));
+    const cleftGroove = gaussian(u, 0.5, 0.038);
+    const cleftOffset = -0.003 * edgeEnvelope * cleftWindow * cleftGroove;
+
     const ischialWindow = gaussian(s.height, 3.62, 0.13);
     const ischialBumps = gaussian(u, 0.14, 0.09) + gaussian(u, 0.86, 0.09);
     const ischialFeature = edgeEnvelope * 0.003 * ischialWindow * ischialBumps;
@@ -1735,19 +1744,23 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     // full-height offsets on a near-zero width fold the end rows over.
     const taper = smooth(0, 0.14, s.width);
     const localizedFeatureOffset = taper * ischialFeature;
+    const taperedCleftOffset = taper * cleftOffset;
     const addedContourDisplacement = taper * (edgeEnvelope * surfaceContour
-      + centralBlendOffset) + localizedFeatureOffset;
+      + centralBlendOffset + cleftOffset) + localizedFeatureOffset;
     const column = Math.round(u * BRIDGE_TRANSVERSE_SEGMENTS);
     const offsetIndex = row * bridgeColumns + column;
     contourOffsets[offsetIndex] = addedContourDisplacement;
     centralBlendOffsets[offsetIndex] = taper * centralBlendOffset;
     localizedFeatureOffsets[offsetIndex] = localizedFeatureOffset;
+    cleftOffsets[offsetIndex] = taperedCleftOffset;
     maximumAddedContourDisplacement = Math.max(
       maximumAddedContourDisplacement, Math.abs(addedContourDisplacement));
     maximumCentralBlendDisplacement = Math.max(
       maximumCentralBlendDisplacement, Math.abs(centralBlendOffset));
     maximumLocalizedFeatureDisplacement = Math.max(
       maximumLocalizedFeatureDisplacement, Math.abs(localizedFeatureOffset));
+    maximumCleftDisplacement = Math.max(
+      maximumCleftDisplacement, Math.abs(taperedCleftOffset));
     const bulge = arc * (s.bow - s.relief * arc * gaussian((u - 0.5) * s.width, 0, 0.029))
       + addedContourDisplacement;
     target.copy(s.a).lerp(s.b, u);
@@ -1757,6 +1770,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   geometry.setAttribute('surfaceOffset', new Three.BufferAttribute(contourOffsets, 1));
   geometry.setAttribute('centralBlendOffset', new Three.BufferAttribute(centralBlendOffsets, 1));
   geometry.setAttribute('localizedFeatureOffset', new Three.BufferAttribute(localizedFeatureOffsets, 1));
+  geometry.setAttribute('cleftOffset', new Three.BufferAttribute(cleftOffsets, 1));
   const columns = BRIDGE_TRANSVERSE_SEGMENTS + 1;
   const rowCount = geometry.getAttribute('position').count / columns;
   const positionArray = geometry.getAttribute('position').array;
@@ -1868,9 +1882,11 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     centralRegion: 'perineal pelvic-floor transition with shallow midline groove',
     centralBlendAmplitudeMeters: 0.002,
     localizedFeatureAmplitudeMeters: 0.009,
+    cleftAmplitudeMeters: 0.003,
     maximumDisplacementMeters: maximumAddedContourDisplacement,
     maximumCentralBlendDisplacementMeters: maximumCentralBlendDisplacement,
     maximumLocalizedFeatureDisplacementMeters: maximumLocalizedFeatureDisplacement,
+    maximumCleftDisplacementMeters: maximumCleftDisplacement,
     removedDegenerateTriangles:
       removedDegenerateTriangles + postCorrectionWeld.removedDegenerateTriangles,
     postCorrectionWeldedVertices: postCorrectionWeld.weldedVertices,
