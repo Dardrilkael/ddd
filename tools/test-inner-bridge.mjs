@@ -50,6 +50,20 @@ const worstCreases = [...edges.entries()]
 console.log('worst-creases', JSON.stringify(worstCreases));
 
 const refinement = bridge.geometry.userData.surfaceRefinement ?? {};
+const cleftOffset = bridge.geometry.getAttribute('cleftOffset');
+assert.ok(cleftOffset && cleftOffset.count === position.count,
+  'missing cleft displacement diagnostic attribute');
+let minimumCleftOffset = 0;
+for (const value of cleftOffset.array) minimumCleftOffset = Math.min(minimumCleftOffset, value);
+assert.ok(minimumCleftOffset < -0.0015,
+  'midline cleft is too shallow or missing: ' + minimumCleftOffset);
+assert.ok(cleftOffset.array.every(value => value <= 1e-8),
+  'cleft displacement must be recessed, never raised');
+for (let row = 0; row < position.count / columns; row++) {
+  assert.ok(Math.abs(cleftOffset.getX(row * columns)) < 1e-8
+    && Math.abs(cleftOffset.getX(row * columns + columns - 1)) < 1e-8,
+  'cleft must fade to zero at bridge attachment edges, row ' + row);
+}
 
 const sampleColumns = [
   0, 1, 2, 3, 4, 8, 16, 32, 40,
@@ -60,7 +74,8 @@ const sampleColumns = [
 const offsetAttributes = [
   'surfaceOffset',
   'centralBlendOffset',
-  'localizedFeatureOffset'
+  'localizedFeatureOffset',
+  'cleftOffset'
 ];
 
 const diagnosticRows = [49, 50].map(row => ({
@@ -98,6 +113,9 @@ console.log('crease-row-details', JSON.stringify({
   profile: refinement.profile,
   centralBlendAmplitudeMeters: refinement.centralBlendAmplitudeMeters,
   localizedFeatureAmplitudeMeters: refinement.localizedFeatureAmplitudeMeters,
+  cleftAmplitudeMeters: refinement.cleftAmplitudeMeters,
+  maximumCleftDisplacementMeters: refinement.maximumCleftDisplacementMeters,
+  minimumCleftOffset,
   maximumDisplacementMeters: refinement.maximumDisplacementMeters,
   rows: diagnosticRows
 }));
