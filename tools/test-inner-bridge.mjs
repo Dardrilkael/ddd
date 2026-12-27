@@ -1,0 +1,59 @@
+#!/usr/bin/env node
+// Inner-bridge regressions: topology, seams, creases, normals and deformation.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import * as THREE from 'three';
+import {createParametricBody} from '../src/fabric/parametric-body.js';
+import {createSoftSkin} from '../src/fabric/soft-skin.js';
+
+const file = process.argv[2] ?? 'body-surface-data.json';
+const body = createParametricBody({THREE, bodyGroup: new THREE.Group(),
+  material: new THREE.MeshStandardMaterial(), bodyData: JSON.parse(fs.readFileSync(file, 'utf8'))});
+const bridge = body.bridgeMesh, position = bridge.geometry.attributes.position;
+const index = bridge.geometry.index.array, columns = 257;
+const at = (attribute, i) => new THREE.Vector3().fromBufferAttribute(attribute, i);
+
+const edges = new Map();
+for (let f = 0; f < index.length; f += 3) {
+  const [a, b, c] = [0, 1, 2].map(k => at(position, index[f + k]));
+  const normal = b.sub(a).cross(c.sub(a)).normalize();
+  for (let k = 0; k < 3; k++) {
+    const key = [index[f + k], index[f + (k + 1) % 3]].sort((x, y) => x - y).join(':');
+    edges.set(key, [...(edges.get(key) ?? []), normal]);
+  }
+}
+const angles = [];
+for (const faces of edges.values()) {
+  assert.ok(faces.length <= 2, 'non-manifold bridge edge');
+  if (faces.length === 2) angles.push(THREE.MathUtils.radToDeg(faces[0].angleTo(faces[1])));
+}
+angles.sort((a, b) => a - b);
+const creases = {p999: angles[Math.floor(angles.length * 0.999)], sharp: angles.filter(a => a > 30).length};
+console.log('creases', JSON.stringify(creases));
+
+// Every used attachment vertex must coincide with a leg vertex.
+const used = new Set(index);
+const seam = [...used].filter(i => i % columns === 0 || i % columns === columns - 1);
+const pairs = seam.map(i => {
+  const p = at(position, i);
+  for (const mesh of body.legMeshes) {
+    const q = mesh.geometry.attributes.position;
+    for (let j = 0; j < q.count; j++) if (p.distanceToSquared(at(q, j)) < 1e-10) return [i, mesh, j];
+  }
+  assert.fail('bridge vertex ' + i + ' is detached from the legs');
+});
+for (const i of used) {
+  assert.ok(Math.abs(at(bridge.geometry.attributes.normal, i).length() - 1) < 1e-3, 'bad normal at ' + i);
+}
+
+// Seams must stay closed while the soft body moves.
+const skin = createSoftSkin({THREE, meshes: body.meshes, rig: body.rig});
+skin.bounce();
+let gap = 0;
+for (let frame = 0; frame < 30; frame++) {
+  skin.step(1 / 60);
+  for (const [i, mesh, j] of pairs) gap = Math.max(gap, at(position, i).distanceTo(at(mesh.geometry.attributes.position, j)));
+}
+assert.ok(gap < 1e-4, 'seam opened during motion: ' + gap);
+assert.ok(creases.p999 < 95 && creases.sharp < 1350, "bridge creases got worse: " + JSON.stringify(creases));
+console.log('Inner bridge tests passed. seam vertices', pairs.length, 'gap', gap);

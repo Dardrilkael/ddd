@@ -12,6 +12,7 @@
                     "test:browser":  "node tools/test-browser.mjs",
                     "test":  "npm run check \u0026\u0026 npm run check:syntax \u0026\u0026 npm run test:geometry \u0026\u0026 npm run test:soft-skin \u0026\u0026 npm run test:browser \u0026\u0026 npm run test:upper-body",
                     "test:body-surface":  "node tools/test-body-surface.mjs",
+                    "test:inner-bridge":  "node tools/test-inner-bridge.mjs",
                     "test:upper-body":  "node tools/test-upper-body.mjs"
                 },
     "dependencies":  {

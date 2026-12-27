@@ -1581,8 +1581,8 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     const normal = along.cross(up).normalize();
     const slope = normal.x / Math.max(0.2, normal.y * ny + normal.z * nz);
     const limit = lerp(0.62, 0.24, smooth(-0.58, 0.48, nz)) + 0.56 * gaussian(nz, 0, 0.43);
-    const bow = 0.25 * width * limit * Math.tanh(slope / limit) * (1 - 0.16 * inside);
-    const relief = (0.008 - 0.003 * inside) * smooth(0.022, 0.087, width)
+    const bow = 0.12 * width * limit * Math.tanh(slope / limit) * (1 - 0.16 * inside);
+    const relief = 0 * (1 - inside) * smooth(0.022, 0.087, width)
       * smooth(-0.17, -0.03, a.z) * (1 - smooth(3.29, 3.51, a.y));
     return {a, b, ny, nz, width, bow, relief, inside, height};
   };
@@ -1630,7 +1630,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
 
     const widthSupport = clamp(s.width / 0.18, 0.45, 1);
     const surfaceContour = s.inside * widthSupport * (
-      0.0022 * adductorWindow * pairedThighContours
+      0.0035 * adductorWindow * pairedThighContours
       + 0.00055 * gracilisWindow * gracilisSweep
     );
 
