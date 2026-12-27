@@ -4,6 +4,7 @@ import {createScene} from '../core/scene.js';
 import {createBody, loadBodySurfaceData} from './body.js';
 import {createFabricStudio} from './studio.js';
 import {attachUpperBody} from './upper-body/upper-body.js';
+import {createJoints, JOINTS, MOTIONS} from './joints.js';
 const $ = id => document.getElementById(id);
 const app = createScene(THREE, {alpha: true});
 const {scene, camera, renderer, controls, limbMat, bodyGroup} = app;
@@ -83,6 +84,45 @@ function frameFabric(view = 'front') {
 frameFabric();
 
 let skirtVisible = true;
+const joints = createJoints({THREE, bodyGroup, meshes: [...body.meshes, ...upper.meshes], rig});
+let motion = null, motionStart = 0, posed = false;
+const poseInputs = new Map();
+for (const {name, label, min, max} of JOINTS) {
+  const field = document.createElement('label');
+  field.className = 'range-field';
+  const input = Object.assign(document.createElement('input'), {type: 'range', min, max, value: 0});
+  input.addEventListener('input', () => {
+    motion = null;
+    joints.setPose({...joints.pose, [name]: Number(input.value)});
+  });
+  field.append(label, input);
+  $('jointSliders').append(field);
+  poseInputs.set(name, input);
+}
+const syncPoseInputs = () => { for (const [name, input] of poseInputs) input.value = joints.pose[name]; };
+function startMotion(name) {
+  motion = MOTIONS[name];
+  motionStart = performance.now();
+}
+$('motionWalk').addEventListener('click', () => startMotion('walk'));
+$('motionWave').addEventListener('click', () => startMotion('wave'));
+$('poseReset').addEventListener('click', () => {
+  motion = null;
+  joints.setPose();
+  syncPoseInputs();
+});
+// Garments are simulated on the fitting pose only, so they are hidden while posed.
+function syncGarments() {
+  const next = Object.values(joints.pose).some(angle => angle !== 0);
+  if (next === posed) return;
+  posed = next;
+  releasePointer();
+  fabric.setSkirtVisible(!posed && skirtVisible);
+  fabric.setLegwearVisible(!posed && legwearVisible);
+  for (const leg of fabric.hosiery.legs) leg.skin.visible = false;
+  for (const id of ['skirtToggle', 'legwearToggle', 'skirtCut']) $(id).disabled = posed;
+  if (posed) setStatus('Posing · garments return when the pose is reset');
+}
 let legwearVisible = false;
 fabric.setSkirtVisible(skirtVisible);
 fabric.setLegwearVisible(false);
@@ -101,7 +141,7 @@ const dragWorld = new THREE.Vector3();
 const skirtTarget = () => skirtVisible ? fabric.skirtMeshes() : [];
 const legwearTarget = () => legwearVisible ? fabric.hosieryMeshes() : [];
 // Bare skin is picked only when no garment sits in front of it.
-const skinMeshes = () => fabric.softSkin?.meshes ?? [];
+const skinMeshes = () => joints.active ? joints.meshes : fabric.softSkin?.meshes ?? [];
 const skinNormalMatrix = new THREE.Matrix3();
 const skinToBody = new THREE.Matrix4();
 let skinPointer = null;
@@ -137,9 +177,9 @@ function beginPointer(event) {
   updatePointer(event);
   const hits = raycaster.intersectObjects([...skirtTarget(), ...legwearTarget(), ...skinMeshes()], false);
   if (!hits.length) return;
-  const hit = hits[0];
+  const hit = joints.toRestHit(hits[0]);
   camera.getWorldDirection(cameraDirection);
-  dragPlane.setFromNormalAndCoplanarPoint(cameraDirection, hit.point);
+  dragPlane.setFromNormalAndCoplanarPoint(cameraDirection, hits[0].point);
   const garmentDrape = hit.object.name.startsWith('Skirt cloth') ? fabric.getDrape() : null;
   if (garmentDrape) {
     const local = hit.object.worldToLocal(hit.point.clone());
@@ -279,6 +319,7 @@ window.__FABRIC_APP__ = {
   get skirtMesh() { return fabric.skirt.mesh; },
   get hosieryMeshes() { return fabric.hosieryMeshes(); },
   get softSkin() { return fabric.softSkin; },
+  joints,
   exportScene: () => scene.toJSON()
 };
 
@@ -293,10 +334,17 @@ renderer.setAnimationLoop(time => {
     // many pointer events arrived; sliding off the body leaves it where it was.
     updatePointer(skinPointer);
     skinPointer = null;
-    const hit = raycaster.intersectObjects(skinMeshes(), false)[0];
+    const found = raycaster.intersectObjects(skinMeshes(), false)[0];
+    const hit = found && joints.toRestHit(found);
     if (hit) fabric.softSkin.movePress(activeDrag.press, bodyGroup.worldToLocal(hit.point.clone()), skinLocalNormal(hit));
   }
+  if (motion) {
+    joints.setPose(motion((performance.now() - motionStart) / 1000));
+    syncPoseInputs();
+  }
+  syncGarments();
   fabric.step(dt);
+  joints.update();
   renderer.render(scene, camera);
 });
 window.__FABRIC_APP_READY__ = true;

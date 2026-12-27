@@ -433,6 +433,8 @@ export function createUpperBodyGeometry({
   geometry.name = 'Parametric upper body';
   geometry.userData.bodySurface = {
     kind: 'upper-body', columns: COLUMNS, stature, floorZ, seamHeightH: f0,
+    // Every vertex from here on belongs to an arm or hand.
+    armStart: remap.slice(0, firstPoint).filter(v => v >= 0).length,
     neckRing: rows.at(-1).map(v => remap[v]),
     landmarks: {
       shoulderOrigin: right.origin, armAxis: right.axis,
