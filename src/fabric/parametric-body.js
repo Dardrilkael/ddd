@@ -1584,7 +1584,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     const bow = 0.12 * width * limit * Math.tanh(slope / limit) * (1 - 0.16 * inside);
     const relief = 0 * (1 - inside) * smooth(0.022, 0.087, width)
       * smooth(-0.17, -0.03, a.z) * (1 - smooth(3.29, 3.51, a.y));
-    return {a, b, ny, nz, width, bow, relief, inside, height};
+    return {a, b, ny, nz, width, bow, relief, inside, height, angle};
   };
 
   const edge = (angle, row) => section(angle, rowEase(rowMap(row) * HEIGHT, edgeOffset(angle, 1)));
@@ -1612,26 +1612,84 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     // The adductor mass is broad rather than a pair of isolated muscle knots.
     // Its medial position and width change gradually as the bridge approaches
     // the central body transition.
-    const proximalConvergence = smooth(3.18, 3.5, s.height);
-    const adductorCenter = lerp(0.235, 0.305, proximalConvergence);
-    const adductorWidth = lerp(0.155, 0.19, proximalConvergence);
-    const pairedThighContours = gaussian(u, adductorCenter, adductorWidth)
-      + gaussian(u, 1 - adductorCenter, adductorWidth);
-    const adductorWindow = smooth(3.02, 3.14, s.height)
-      * (1 - smooth(3.48, 3.62, s.height));
+    // --- Anatomical landmarks ---
+    // Longitudinal orientation along the inner arc: sin(angle) > 0 is
+    // anterior (front of thigh); sin(angle) < 0 is posterior (back of thigh).
+    const anterior = smooth(-0.35, 0.35, Math.sin(s.angle));
+    const posterior = 1 - anterior;
+    const midGap = gaussian(u, 0.5, 0.22);
+    const proximal = smooth(3.18, 3.42, s.height);
 
-    // A much smaller gracilis-side sweep adds continuity near each medial
-    // thigh edge; the edge envelope prevents it from moving the attachment.
-    const gracilisCenter = lerp(0.115, 0.145, proximalConvergence);
-    const gracilisSweep = gaussian(u, gracilisCenter, 0.085)
-      + gaussian(u, 1 - gracilisCenter, 0.085);
-    const gracilisWindow = smooth(3.0, 3.16, s.height)
-      * (1 - smooth(3.37, 3.55, s.height));
+    // Broad adductor mass, moving proximally and toward the middle of the thigh.
+    const adductorCenter = lerp(0.235, 0.31, proximal);
+    const adductorWidth = lerp(0.155, 0.185, proximal);
+    const adductorBelly = gaussian(u, adductorCenter, adductorWidth)
+      + gaussian(u, 1 - adductorCenter, adductorWidth);
+    const adductorWindow = smooth(3.06, 3.18, s.height)
+      * (1 - smooth(3.44, 3.58, s.height));
+
+    // Adductor longus: narrower anterior belly.
+    const longusCenter = lerp(0.30, 0.34, proximal);
+    const longus = gaussian(u, longusCenter, 0.10)
+      + gaussian(u, 1 - longusCenter, 0.10);
+    const longusWindow = smooth(3.14, 3.24, s.height)
+      * (1 - smooth(3.40, 3.52, s.height)) * anterior;
+
+    // Adductor magnus: deeper posteromedial mass.
+    const magnusCenter = lerp(0.19, 0.24, proximal);
+    const magnus = gaussian(u, magnusCenter, 0.13)
+      + gaussian(u, 1 - magnusCenter, 0.13);
+    const magnusWindow = smooth(3.08, 3.20, s.height)
+      * (1 - smooth(3.40, 3.56, s.height))
+      * (0.55 + 0.45 * posterior);
+
+    // Gracilis: thin, medial strap.
+    const gracilisCenter = lerp(0.115, 0.14, proximal);
+    const gracilis = gaussian(u, gracilisCenter, 0.07)
+      + gaussian(u, 1 - gracilisCenter, 0.07);
+    const gracilisWindow = smooth(3.02, 3.14, s.height)
+      * (1 - smooth(3.42, 3.60, s.height));
+
+    // Pectineus: superior-anterior contour.
+    const pectineusCenter = lerp(0.34, 0.38, proximal);
+    const pectineus = gaussian(u, pectineusCenter, 0.09)
+      + gaussian(u, 1 - pectineusCenter, 0.09);
+    const pectineusWindow = smooth(3.36, 3.44, s.height)
+      * (1 - smooth(3.52, 3.62, s.height)) * anterior;
+
+    // Sartorius: narrow anterior sweep.
+    const sartoriusCenter = lerp(0.42, 0.30, proximal);
+    const sartorius = gaussian(u, sartoriusCenter, 0.06)
+      + gaussian(u, 1 - sartoriusCenter, 0.06);
+    const sartoriusWindow = smooth(3.28, 3.40, s.height)
+      * (1 - smooth(3.52, 3.66, s.height)) * anterior;
+
+    // Blended anterior and posterior folds at the thigh/pelvis transition.
+    const inguinal = gaussian(s.height, 3.42, 0.055) * midGap
+      * smooth(0.15, 0.55, anterior);
+    const gluteal = gaussian(s.height, 3.36, 0.075) * midGap
+      * smooth(0.15, 0.55, posterior);
+
+    // Subtle posteromedial ischial support contour.
+    const ischial = gaussian(s.height, 3.28, 0.06)
+      * (gaussian(u, 0.20, 0.09) + gaussian(u, 0.80, 0.09))
+      * smooth(0.25, 0.75, posterior);
+
+    // Low-amplitude central soft-tissue transition, not a discrete feature.
+    const perineum = gaussian(s.height, 3.20, 0.075) * midGap;
 
     const widthSupport = clamp(s.width / 0.18, 0.45, 1);
     const surfaceContour = s.inside * widthSupport * (
-      0.0035 * adductorWindow * pairedThighContours
-      + 0.00055 * gracilisWindow * gracilisSweep
+      0.0032 * adductorWindow * adductorBelly
+      + 0.0016 * longusWindow * longus
+      + 0.0018 * magnusWindow * magnus
+      + 0.0006 * gracilisWindow * gracilis
+      + 0.0012 * pectineusWindow * pectineus
+      + 0.0008 * sartoriusWindow * sartorius
+      - 0.0022 * inguinal
+      - 0.0028 * gluteal
+      + 0.0015 * ischial
+      + 0.0012 * perineum
     );
 
     const pelvicBlend = gaussian(s.height, 3.34, 0.22)
@@ -1765,9 +1823,9 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     transverseSegments: BRIDGE_TRANSVERSE_SEGMENTS,
     longitudinalSections: sections.length,
     sectionHeightsMeters: sections.map(section => section.height),
-    profile: 'neutral-apparel-bridge-v1',
-    contour: 'continuous inner-thigh bridge with a broad, shallow blended transition',
-    centralRegion: 'smooth continuous surface without localized contours or openings',
+    profile: 'anatomical-inner-thigh-landmarks-v2',
+    contour: 'blended adductor, gracilis, pectineus and sartorius contours',
+    centralRegion: 'continuous neutral surface with blended anterior and posterior pelvic transitions',
     centralBlendAmplitudeMeters: 0.0014,
     localizedFeatureAmplitudeMeters: 0,
     maximumDisplacementMeters: maximumAddedContourDisplacement,
