@@ -71,15 +71,54 @@ for (const [name, attribute] of Object.entries(foldAttributes)) {
 }
 const maximum = attribute => attribute.array.reduce((value, sample) => Math.max(value, sample), 0);
 const minimum = attribute => attribute.array.reduce((value, sample) => Math.min(value, sample), 0);
-assert.ok(maximum(foldAttributes.outer) > 1e-5
-  && maximum(foldAttributes.outer) <= 0.002801,
-'outer labial fold is missing or exceeds its 2.8 mm profile cap');
-assert.ok(maximum(foldAttributes.inner) > 1e-5
-  && maximum(foldAttributes.inner) <= 0.001401,
-'inner labial fold is missing or exceeds its 1.4 mm profile cap');
-assert.ok(minimum(foldAttributes.sulcus) < -1e-5
-  && minimum(foldAttributes.sulcus) >= -0.000851,
-'interlabial sulcus is missing or exceeds its 0.85 mm depth cap');
+const referenceCm = 0.04824121; // project scene units per STL centimetre
+const sceneUnitsPerMeter = referenceCm * 100;
+const outerMaximumMeters = maximum(foldAttributes.outer) / sceneUnitsPerMeter;
+const innerMaximumMeters = maximum(foldAttributes.inner) / sceneUnitsPerMeter;
+const sulcusMinimumMeters = minimum(foldAttributes.sulcus) / sceneUnitsPerMeter;
+assert.ok(outerMaximumMeters > 1e-5 && outerMaximumMeters <= 0.002801,
+  'outer labial fold is missing or exceeds its 2.8 mm physical cap: ' + outerMaximumMeters);
+assert.ok(innerMaximumMeters > 1e-5 && innerMaximumMeters <= 0.001401,
+  'inner labial fold is missing or exceeds its 1.4 mm physical cap: ' + innerMaximumMeters);
+assert.ok(sulcusMinimumMeters < -1e-5 && sulcusMinimumMeters >= -0.000851,
+  'interlabial sulcus is missing or exceeds its 0.85 mm physical depth cap: ' + sulcusMinimumMeters);
+
+const peakIndex = attribute => {
+  let bestIndex = 0, bestValue = -Infinity;
+  for (let i = 0; i < attribute.count; i++) {
+    const value = attribute.getX(i);
+    if (value > bestValue) { bestValue = value; bestIndex = i; }
+  }
+  return bestIndex;
+};
+const troughIndex = attribute => {
+  let bestIndex = 0, bestValue = Infinity;
+  for (let i = 0; i < attribute.count; i++) {
+    const value = attribute.getX(i);
+    if (value < bestValue) { bestValue = value; bestIndex = i; }
+  }
+  return bestIndex;
+};
+const lateralOffsetCm = vertex => Math.abs(position.getX(vertex)) / referenceCm;
+const outerPeakIndex = peakIndex(foldAttributes.outer);
+const innerPeakIndex = peakIndex(foldAttributes.inner);
+const sulcusTroughIndex = troughIndex(foldAttributes.sulcus);
+const featureLocations = {
+  outerFoldCenterCm: lateralOffsetCm(outerPeakIndex),
+  innerFoldCenterCm: lateralOffsetCm(innerPeakIndex),
+  sulcusCenterCm: lateralOffsetCm(sulcusTroughIndex)
+};
+assert.ok(featureLocations.outerFoldCenterCm >= 1.0
+  && featureLocations.outerFoldCenterCm <= 2.6,
+'outer fold is not positioned in the scan-derived 1.0–2.6 cm ridge band: '
+  + featureLocations.outerFoldCenterCm);
+assert.ok(featureLocations.innerFoldCenterCm <= 0.8,
+'inner fold has moved outside the medial 0–0.8 cm band: '
+  + featureLocations.innerFoldCenterCm);
+assert.ok(featureLocations.sulcusCenterCm >= 0.5
+  && featureLocations.sulcusCenterCm <= 1.5,
+'sulcus is not aligned with the scan-derived 0.5–1.5 cm recess band: '
+  + featureLocations.sulcusCenterCm);
 
 let maximumFoldAsymmetry = 0;
 for (let row = 0; row < position.count / columns; row++) {
@@ -99,10 +138,11 @@ for (let row = 0; row < position.count / columns; row++) {
 assert.ok(maximumFoldAsymmetry < 1e-6,
   'vulvar folds must remain bilaterally symmetric: ' + maximumFoldAsymmetry);
 console.log('vulvar-fold-profile', JSON.stringify({
-  outerMaximumMeters: maximum(foldAttributes.outer),
-  innerMaximumMeters: maximum(foldAttributes.inner),
-  sulcusMinimumMeters: minimum(foldAttributes.sulcus),
-  maximumAsymmetryMeters: maximumFoldAsymmetry
+  outerMaximumMeters,
+  innerMaximumMeters,
+  sulcusMinimumMeters,
+  maximumAsymmetryMeters: maximumFoldAsymmetry,
+  featureLocations
 }));
 
 for (let row = 0; row < position.count / columns; row++) {
