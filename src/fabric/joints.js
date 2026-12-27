@@ -18,12 +18,15 @@ const wave01 = t => 0.5 - 0.5 * Math.cos(t);
 export const MOTIONS = {
   walk(t) {
     // Hips turn and drop with the stride; the body is highest over the standing leg.
-    const pose = {bob: 4 * Math.cos(t * 8), turn: -6 * Math.sin(t * 4), tilt: -4 * Math.cos(t * 4)};
+    const pose = {turn: -6 * Math.sin(t * 4), tilt: -4 * Math.cos(t * 4)};
     for (const [side, phase] of [['left', 0], ['right', Math.PI]]) {
       const a = t * 4 + phase;
       pose[side + 'Hip'] = 25 * Math.sin(a);
       pose[side + 'Knee'] = 5 + 50 * Math.max(0, Math.cos(a)) ** 2;
-      pose[side + 'Ankle'] = 8 * Math.sin(a + 1);
+      // Standing foot stays level with the floor; the swinging foot moves freely.
+      const stance = smooth(-0.3, 0.3, -Math.cos(a));
+      const level = Math.min(30, Math.max(-30, pose[side + 'Knee'] - pose[side + 'Hip']));
+      pose[side + 'Ankle'] = stance * level + (1 - stance) * 8 * Math.sin(a + 1);
       pose[side + 'ShoulderSwing'] = -18 * Math.sin(a); // opposes the same-side leg
       pose[side + 'Elbow'] = 15 + 10 * wave01(a + Math.PI);
     }
@@ -293,6 +296,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
     bone.t.copy(centre).sub(centre.clone().applyQuaternion(local)).applyQuaternion(parent.q).add(parent.t);
     bone.q.copy(parent.q).multiply(local);
   };
+  const floor = info?.floorZ ?? -4.54, sole = V();
   const updateBones = () => {
     const r = Math.PI / 180;
     bones[0].t.set(0, 0, pose.bob / 100);
@@ -322,6 +326,16 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
       setBone(shin, thigh, l.knee, about(X, -a('Knee')));
       setBone(foot, shin, l.ankle, about(X, a('Ankle')));
     }
+    // Raise or lower the whole body so that the lowest sole touches the floor.
+    let lowest = Infinity;
+    for (const l of limbs) {
+      const foot = bones[(l.side < 0 ? 1 : 6) + 4];
+      for (const y of [l.ankle.y - 0.035 * l.H, l.ankle.y + 0.1 * l.H]) {
+        sole.set(l.ankle.x, y, floor).applyQuaternion(foot.q).add(foot.t);
+        lowest = Math.min(lowest, sole.z - pose.bob / 100);
+      }
+    }
+    for (const bone of bones) bone.t.z += floor - lowest;
   };
 
   const target = new Float32Array(n * 3), rotation = new Float32Array(n * 4);

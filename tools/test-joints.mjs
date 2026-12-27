@@ -50,6 +50,13 @@ assert.ok(gain({rightHip: 70}, 'Glute') < 0, 'glute stretches when the leg comes
 joints.showSkeleton(true);
 joints.update(time += 1 / 60);
 joints.showSkeleton(false);
+// The lowest foot joint stays at floor level through the stride.
+for (let t = 0; t < 1.6; t += 0.1) {
+  joints.setPose(MOTIONS.walk(t));
+  const s = joints.posedSkeleton();
+  const low = Math.min(s.leftToe.z, s.rightToe.z, s.leftAnkle.z - 0.0372 * 7.68, s.rightAnkle.z - 0.0372 * 7.68);
+  assert.ok(Math.abs(low + 4.54) < 0.2, 'foot on floor at ' + t.toFixed(1) + ': ' + (low + 4.54).toFixed(2));
+}
 run({rightKnee: 90});
 assert.ok(bounds(2).min.y < -0.6, 'knee bends backwards');
 assert.ok(bounds(1).min.y > -0.4, 'other leg stays put');
