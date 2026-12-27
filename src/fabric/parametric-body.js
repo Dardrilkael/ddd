@@ -1875,7 +1875,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     contour: 'paired adductor masses, gracilis ridges, midline separation groove, ischial landmarks',
     centralRegion: 'perineal pelvic-floor transition with shallow midline groove',
     centralBlendAmplitudeMeters: 0.002,
-    localizedFeatureAmplitudeMeters: 0.003,
+    localizedFeatureAmplitudeMeters: 0.009,
     maximumDisplacementMeters: maximumAddedContourDisplacement,
     maximumCentralBlendDisplacementMeters: maximumCentralBlendDisplacement,
     maximumLocalizedFeatureDisplacementMeters: maximumLocalizedFeatureDisplacement,
