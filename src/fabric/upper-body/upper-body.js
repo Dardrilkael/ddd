@@ -62,6 +62,14 @@ const BUST = Object.freeze({
   midline: 0.03141, fadeIn: [0.6941, 0.7192], fadeOut: [0.7726, 0.7977]
 });
 
+// Small forward landmark at each bust apex. Its width is close to the mesh spacing.
+const NIPPLE = Object.freeze({height: 0.0025, halfWidth: 0.0038, x: 0.05025, f: 0.7312});
+
+function nipple(x, f) {
+  const d2 = (Math.abs(x) - NIPPLE.x) ** 2 + (f - NIPPLE.f) ** 2;
+  return NIPPLE.height * Math.exp(-Math.LN2 * d2 / NIPPLE.halfWidth ** 2);
+}
+
 /** Forward offset (H) at lateral position x (H), height f and section angle. */
 function bust(x, f, angle) {
   const height = smooth((f - BUST.fadeIn[0]) / (BUST.fadeIn[1] - BUST.fadeIn[0]))
@@ -136,7 +144,8 @@ function buildTrunk(mesh, {H, floorZ, offsetY, seam, abduction}) {
           p[k] += delta * (2 * t3 - 3 * t2 + 1) + slope * span * (t3 - 2 * t2 + t);
         }
       }
-      p[1] += bust(p[0] / H, f, a) * H;
+      p[1] += (bust(p[0] / H, f, a)
+        + (Math.cos(a) > 0 ? nipple(p[0] / H, f) : 0)) * H;
       return mesh.vertex(p);
     });
   });
