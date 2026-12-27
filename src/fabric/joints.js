@@ -183,7 +183,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
     }
     const {hip, knee, ankle} = limbs[1];
     const leg = (1 - a) * smooth(hip.z + 0.3, hip.z - 0.55, p.z);
-    const width = 0.3 - 0.28 * smooth(hip.z - 0.3, hip.z - 0.9, p.z);
+    const width = 0.18 - 0.15 * smooth(hip.z - 0.1, hip.z - 0.45, p.z);
     const right = smooth(-width, width, p.x);
     const shin = smooth(knee.z + 0.25, knee.z - 0.25, p.z);
     const foot = smooth(ankle.z + 0.14, ankle.z - 0.1, p.z);
@@ -283,6 +283,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
 
   const muscles = createMuscles({THREE, skeleton, stature: info?.stature ?? 7.68,
     rest, normals: restNormal, allowed: i => !arm[i]});
+  report.build = muscles.build;
   const muscleOverlay = createMuscleOverlay(THREE, muscles);
   overlay.add(muscleOverlay);
   const muscleBone = (part, side) => bones[part === 'pelvis' ? 11 : (side < 0 ? 1 : 6) + (part === 'thigh' ? 2 : 3)];

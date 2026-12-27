@@ -57,6 +57,14 @@ for (let t = 0; t < 1.6; t += 0.1) {
   const low = Math.min(s.leftToe.z, s.rightToe.z, s.leftAnkle.z - 0.0372 * 7.68, s.rightAnkle.z - 0.0372 * 7.68);
   assert.ok(Math.abs(low + 4.54) < 0.2, 'foot on floor at ' + t.toFixed(1) + ': ' + (low + 4.54).toFixed(2));
 }
+// Thicker legs get bigger muscles.
+const radius = thickness => {
+  const tubes = [-1, 1].map(side => new THREE.Mesh(new THREE.CylinderGeometry(thickness, thickness, 3.6, 40, 120, true)
+    .rotateX(Math.PI / 2).translate(side * 0.42, 0, -2.3)));
+  const built = createJoints({THREE, bodyGroup: new THREE.Group().add(...tubes), meshes: tubes});
+  return built.muscles().find(m => m.muscle.name === 'Quadriceps').muscle.R;
+};
+assert.ok(radius(0.45) > radius(0.32) * 1.2, 'muscles follow thickness');
 run({rightKnee: 90});
 assert.ok(bounds(2).min.y < -0.6, 'knee bends backwards');
 assert.ok(bounds(1).min.y > -0.4, 'other leg stays put');
