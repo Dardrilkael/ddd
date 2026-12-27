@@ -1683,12 +1683,18 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   let maximumLocalizedFeatureDisplacement = 0;
   let maximumCleftDisplacement = 0;
   let maximumVulvarFoldDisplacement = 0;
+  let maximumOuterLabiaDisplacement = 0;
+  let maximumInnerLabiaDisplacement = 0;
+  let maximumInterlabialSulcusDepth = 0;
   const bridgeColumns = BRIDGE_TRANSVERSE_SEGMENTS + 1;
   const contourOffsets = new Float32Array(bridgeColumns * sections.length);
   const centralBlendOffsets = new Float32Array(bridgeColumns * sections.length);
   const localizedFeatureOffsets = new Float32Array(bridgeColumns * sections.length);
   const cleftOffsets = new Float32Array(bridgeColumns * sections.length);
   const vulvarFoldOffsets = new Float32Array(bridgeColumns * sections.length);
+  const outerLabiaOffsets = new Float32Array(bridgeColumns * sections.length);
+  const innerLabiaOffsets = new Float32Array(bridgeColumns * sections.length);
+  const interlabialSulcusOffsets = new Float32Array(bridgeColumns * sections.length);
   const geometry = buildGrid(BRIDGE_TRANSVERSE_SEGMENTS, sections.length - 1, (u, v, row, target) => {
     const s = sections[row];
     const arc = 4 * u * (1 - u);
@@ -1752,14 +1758,25 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
       * smooth(3.12, 3.20, s.height)
       * (1 - smooth(3.40, 3.50, s.height))
       * gaussian(s.height, 3.31, 0.13);
-    const outerLabiaFold = gaussian(lateralDistance, 0.026, 0.010);
-    const innerLabiaFold = gaussian(lateralDistance, 0.0085, 0.004);
-    const interlabialSulcus = gaussian(lateralDistance, 0.0165, 0.003);
-    const vulvarFoldOffset = edgeEnvelope * vulvarWidthSupport * (
-      0.0042 * outerLabiaWindow * outerLabiaFold
-      + 0.0020 * innerLabiaWindow * innerLabiaFold
-      - 0.0024 * outerLabiaWindow * interlabialSulcus
-    );
+    // The supplied scan measurements report a lateral cleft/ridge centre near
+    // 19 mm and a ridge width near 17 mm. Treat these as approximate placement
+    // references, not as segmentation of individual anatomical structures.
+    // Broad, low folds avoid the narrow, high-contrast rails in the prior fit.
+    const outerLabiaCenter = lerp(0.022, 0.019, smooth(3.20, 3.40, s.height));
+    const innerLabiaCenter = lerp(0.0065, 0.0085, smooth(3.20, 3.38, s.height));
+    const sulcusCenter = 0.5 * (outerLabiaCenter + innerLabiaCenter);
+    const foldEnvelope = edgeEnvelope * vulvarWidthSupport;
+    const outerLabiaFold = gaussian(lateralDistance, outerLabiaCenter, 0.0072);
+    const innerLabiaFold = gaussian(lateralDistance, innerLabiaCenter, 0.0048);
+    const interlabialSulcus = gaussian(lateralDistance, sulcusCenter, 0.0050);
+    const outerLabiaOffset = foldEnvelope * 0.0028 * outerLabiaWindow * outerLabiaFold;
+    const innerLabiaOffset = foldEnvelope * 0.0014 * innerLabiaWindow * innerLabiaFold;
+    // Keep the interlabial sulcus shallow and broad; the previous 2.4 mm
+    // channel with a 3 mm sigma produced an overly sharp dark crease.
+    const interlabialSulcusOffset =
+      -foldEnvelope * 0.00085 * innerLabiaWindow * interlabialSulcus;
+    const vulvarFoldOffset =
+      outerLabiaOffset + innerLabiaOffset + interlabialSulcusOffset;
     const ischialWindow = gaussian(s.height, 3.62, 0.13);
     const ischialBumps = gaussian(u, 0.14, 0.09) + gaussian(u, 0.86, 0.09);
     const ischialFeature = edgeEnvelope * 0.003 * ischialWindow * ischialBumps;
@@ -1787,8 +1804,17 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     maximumCleftDisplacement = Math.max(
       maximumCleftDisplacement, Math.abs(taperedCleftOffset));
     vulvarFoldOffsets[offsetIndex] = taperedVulvarFoldOffset;
+    outerLabiaOffsets[offsetIndex] = outerLabiaOffset * taper;
+    innerLabiaOffsets[offsetIndex] = innerLabiaOffset * taper;
+    interlabialSulcusOffsets[offsetIndex] = interlabialSulcusOffset * taper;
     maximumVulvarFoldDisplacement = Math.max(
       maximumVulvarFoldDisplacement, Math.abs(taperedVulvarFoldOffset));
+    maximumOuterLabiaDisplacement = Math.max(
+      maximumOuterLabiaDisplacement, outerLabiaOffset * taper);
+    maximumInnerLabiaDisplacement = Math.max(
+      maximumInnerLabiaDisplacement, innerLabiaOffset * taper);
+    maximumInterlabialSulcusDepth = Math.max(
+      maximumInterlabialSulcusDepth, Math.abs(interlabialSulcusOffset * taper));
     const bulge = arc * (s.bow - s.relief * arc * gaussian((u - 0.5) * s.width, 0, 0.029))
       + addedContourDisplacement;
     target.copy(s.a).lerp(s.b, u);
@@ -1800,6 +1826,10 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   geometry.setAttribute('localizedFeatureOffset', new Three.BufferAttribute(localizedFeatureOffsets, 1));
   geometry.setAttribute('cleftOffset', new Three.BufferAttribute(cleftOffsets, 1));
   geometry.setAttribute('vulvarFoldOffset', new Three.BufferAttribute(vulvarFoldOffsets, 1));
+  geometry.setAttribute('outerLabiaOffset', new Three.BufferAttribute(outerLabiaOffsets, 1));
+  geometry.setAttribute('innerLabiaOffset', new Three.BufferAttribute(innerLabiaOffsets, 1));
+  geometry.setAttribute('interlabialSulcusOffset',
+    new Three.BufferAttribute(interlabialSulcusOffsets, 1));
   const columns = BRIDGE_TRANSVERSE_SEGMENTS + 1;
   const rowCount = geometry.getAttribute('position').count / columns;
   const positionArray = geometry.getAttribute('position').array;
@@ -1909,12 +1939,16 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     profile: 'anatomical-inner-thigh-bridge-v2',
     contour: 'paired adductor masses, gracilis ridges, midline separation groove, ischial landmarks',
     centralRegion: 'perineal pelvic-floor transition with shallow midline groove',
-    vulvarContour: 'paired outer labial folds, inner labial ridges and interlabial sulci blended into the anterior bridge surface',
+    vulvarContour: 'broad paired outer labial folds, narrower inner labial ridges and softened interlabial sulci blended into the anterior bridge surface',
     centralBlendAmplitudeMeters: 0.002,
     localizedFeatureAmplitudeMeters: 0.009,
     cleftAmplitudeMeters: 0.003,
-    outerLabiaAmplitudeMeters: 0.0042,
-    innerLabiaAmplitudeMeters: 0.002,
+    outerLabiaAmplitudeMeters: 0.0028,
+    innerLabiaAmplitudeMeters: 0.0014,
+    interlabialSulcusDepthMeters: 0.00085,
+    maximumOuterLabiaDisplacementMeters: maximumOuterLabiaDisplacement,
+    maximumInnerLabiaDisplacementMeters: maximumInnerLabiaDisplacement,
+    maximumInterlabialSulcusDepthMeters: maximumInterlabialSulcusDepth,
     maximumVulvarFoldDisplacementMeters: maximumVulvarFoldDisplacement,
     maximumDisplacementMeters: maximumAddedContourDisplacement,
     maximumCentralBlendDisplacementMeters: maximumCentralBlendDisplacement,

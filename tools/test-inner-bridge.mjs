@@ -59,6 +59,52 @@ assert.ok(minimumCleftOffset < -0.0015,
   'midline cleft is too shallow or missing: ' + minimumCleftOffset);
 assert.ok(cleftOffset.array.every(value => value <= 1e-8),
   'cleft displacement must be recessed, never raised');
+
+const foldAttributes = {
+  outer: bridge.geometry.getAttribute('outerLabiaOffset'),
+  inner: bridge.geometry.getAttribute('innerLabiaOffset'),
+  sulcus: bridge.geometry.getAttribute('interlabialSulcusOffset')
+};
+for (const [name, attribute] of Object.entries(foldAttributes)) {
+  assert.ok(attribute && attribute.count === position.count,
+    'missing ' + name + ' vulvar-fold diagnostic');
+}
+const maximum = attribute => attribute.array.reduce((value, sample) => Math.max(value, sample), 0);
+const minimum = attribute => attribute.array.reduce((value, sample) => Math.min(value, sample), 0);
+assert.ok(maximum(foldAttributes.outer) > 1e-5
+  && maximum(foldAttributes.outer) <= 0.002801,
+'outer labial fold is missing or exceeds its 2.8 mm profile cap');
+assert.ok(maximum(foldAttributes.inner) > 1e-5
+  && maximum(foldAttributes.inner) <= 0.001401,
+'inner labial fold is missing or exceeds its 1.4 mm profile cap');
+assert.ok(minimum(foldAttributes.sulcus) < -1e-5
+  && minimum(foldAttributes.sulcus) >= -0.000851,
+'interlabial sulcus is missing or exceeds its 0.85 mm depth cap');
+
+let maximumFoldAsymmetry = 0;
+for (let row = 0; row < position.count / columns; row++) {
+  for (const attribute of Object.values(foldAttributes)) {
+    const first = row * columns;
+    const last = first + columns - 1;
+    assert.ok(Math.abs(attribute.getX(first)) < 1e-8
+      && Math.abs(attribute.getX(last)) < 1e-8,
+    'vulvar fold must fade to zero at bridge attachment edges');
+    for (let column = 0; column <= 128; column++) {
+      maximumFoldAsymmetry = Math.max(maximumFoldAsymmetry,
+        Math.abs(attribute.getX(first + column)
+          - attribute.getX(first + columns - 1 - column)));
+    }
+  }
+}
+assert.ok(maximumFoldAsymmetry < 1e-6,
+  'vulvar folds must remain bilaterally symmetric: ' + maximumFoldAsymmetry);
+console.log('vulvar-fold-profile', JSON.stringify({
+  outerMaximumMeters: maximum(foldAttributes.outer),
+  innerMaximumMeters: maximum(foldAttributes.inner),
+  sulcusMinimumMeters: minimum(foldAttributes.sulcus),
+  maximumAsymmetryMeters: maximumFoldAsymmetry
+}));
+
 for (let row = 0; row < position.count / columns; row++) {
   assert.ok(Math.abs(cleftOffset.getX(row * columns)) < 1e-8
     && Math.abs(cleftOffset.getX(row * columns + columns - 1)) < 1e-8,
@@ -75,7 +121,11 @@ const offsetAttributes = [
   'surfaceOffset',
   'centralBlendOffset',
   'localizedFeatureOffset',
-  'cleftOffset'
+  'cleftOffset',
+  'vulvarFoldOffset',
+  'outerLabiaOffset',
+  'innerLabiaOffset',
+  'interlabialSulcusOffset'
 ];
 
 const diagnosticRows = [49, 50].map(row => ({
