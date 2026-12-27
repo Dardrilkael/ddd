@@ -20,7 +20,7 @@ git switch feature/inner-bridge-anatomical-landmarks
 git pull --ff-only origin feature/inner-bridge-anatomical-landmarks
 npm install
 
-# Export the exact bridge mesh and all per-vertex diagnostics.
+# Export both pelvic/leg shells, the bridge, and all per-vertex diagnostics.
 npm run export:inner-bridge-reference -- --body-data body-surface-data.json --out-dir render-output/inner-bridge-reference
 
 # Install the small Python comparison dependencies (once).
@@ -30,7 +30,7 @@ py -m pip install -r tools\requirements-inner-bridge-reference.txt
 py tools\compare-inner-bridge-reference.py --reference-stl reference\224629-FSAN-1-surface-symmetric-average.stl --model-csv render-output\inner-bridge-reference\inner-bridge-current-model-points.csv --out-dir render-output\inner-bridge-reference
 ```
 
-The exporter writes an STL in the scan's axis order, a per-vertex CSV, and a transform report. The comparator writes:
+The exporter writes `lower-body-pelvic-current-model-reference-frame.stl` in the scan's axis order, a per-vertex CSV containing all three mesh parts, and a transform report. The comparator writes:
 
 - `inner-bridge-reference-comparison.json`: fitted depth offset, per-band profile errors, nearest-reference-vertex distances, fold displacement values and symmetry residuals.
 - `inner-bridge-reference-profile-comparison.csv`: reference and generated front-depth profiles at matching height/lateral bins.
@@ -39,4 +39,4 @@ The exporter writes an STL in the scan's axis order, a per-vertex CSV, and a tra
 
 The p95 cross-section envelopes are geometric measurements, not semantic segmentation. The current scan can constrain where a ridge or recess lies, but it does not prove that a specific feature is a labium, vestibule, or clitoral structure. The nearest-neighbour metric is point-to-reference-vertex distance, not exact point-to-triangle distance; use the profile residuals as the primary comparison. Feature distance masks retain only the central 25% of each feature's displacement peak so Gaussian tails do not masquerade as active folds. The feature displacement attributes are currently defined on the bridge; the complete pelvic-shell export is included to locate where a future outer-fold feature can be attached.
 
-The averaged scan is symmetric by construction. The generated bridge reports its own per-feature and coordinate symmetry residuals so remaining asymmetry can be found instead of silently baked into the fit.
+The averaged scan is symmetric by construction. The comparator checks per-feature symmetry on the bridge grid and whole-pelvic-surface symmetry by reflecting the exported point cloud.
