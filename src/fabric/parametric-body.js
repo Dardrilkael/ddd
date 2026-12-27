@@ -18,9 +18,6 @@ const COMPRESSED_EXTRA = COMPRESSED_ROWS * (COMPRESSED_FACTOR - 1);
 const TOTAL_ROWS = REGULAR_ROWS + COMPRESSED_EXTRA;
 const LOWER_FOOT_ROWS = 27;
 const BRIDGE_TRANSVERSE_SEGMENTS = 256;
-// Row-to-row smoothing strength and forward fill (scene units) of the bridge.
-const BRIDGE_FAIRING_PASSES = 8;
-const BRIDGE_FILL = 0.012;
 const clamp = THREE.MathUtils.clamp;
 const lerp = THREE.MathUtils.lerp;
 
@@ -1547,66 +1544,6 @@ function weldNearDuplicateBridgeRowVertices(
   };
 }
 
-/**
- * Fair the strip between the legs. Its offset from the straight chord between
- * the two attachment curves is smoothed from row to row, which removes creases,
- * and then filled out so it flows into the thighs. Attachment vertices and the
- * two end rows do not move, and the fill has zero slope at both seams.
- */
-function fairBridge(geometry, transverseSegments, skipRows, fill = BRIDGE_FILL) {
-  const position = geometry.getAttribute('position').array;
-  const columns = transverseSegments + 1;
-  const rows = position.length / 3 / columns;
-  geometry.computeVertexNormals();
-  const normal = geometry.getAttribute('normal').array;
-  const chord = (row, column, axis) => {
-    const left = position[row * columns * 3 + axis];
-    const right = position[(row * columns + transverseSegments) * 3 + axis];
-    return left + (right - left) * column / transverseSegments;
-  };
-  const offset = new Float64Array(position.length);
-  const outward = Array.from({length: rows}, (_, row) => {
-    const sum = [0, 0, 0];
-    for (let column = 0; column < columns; column++) {
-      for (let axis = 0; axis < 3; axis++) {
-        const at = (row * columns + column) * 3 + axis;
-        offset[at] = position[at] - chord(row, column, axis);
-        sum[axis] += normal[at];
-      }
-    }
-    return sum;
-  });
-  const smoothRows = (field, width, passes) => {
-    for (let pass = 0; pass < passes; pass++) {
-      const source = field.slice();
-      for (let at = width; at < field.length - width; at++) {
-        field[at] = 0.25 * source[at - width] + 0.5 * source[at] + 0.25 * source[at + width];
-      }
-    }
-  };
-  const matched = offset.slice();
-  smoothRows(offset, columns * 3, BRIDGE_FAIRING_PASSES);
-  const direction = Float64Array.from(outward.flat());
-  smoothRows(direction, 3, BRIDGE_FAIRING_PASSES);
-  for (let row = 1; row < rows - 1; row++) {
-    if (skipRows.has(row)) continue;
-    const length = Math.hypot(...direction.subarray(row * 3, row * 3 + 3)) || 1;
-    const window = smooth(0, 0.2, row / (rows - 1)) * (1 - smooth(0.8, 1, row / (rows - 1)));
-    for (let column = 1; column < transverseSegments; column++) {
-      const u = column / transverseSegments;
-      // Zero next to each leg, so the curvature-matched seam is kept as built.
-      const keep = smooth(0.04, 0.35, u) * smooth(0.04, 0.35, 1 - u);
-      const bump = fill * window * keep * 4 * u * (1 - u);
-      for (let axis = 0; axis < 3; axis++) {
-        const at = (row * columns + column) * 3 + axis;
-        position[at] = chord(row, column, axis) + matched[at] + keep * (offset[at] - matched[at])
-          + bump * direction[row * 3 + axis] / length;
-      }
-    }
-  }
-  geometry.getAttribute('position').needsUpdate = true;
-}
-
 function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   const {surface, openingAt, rowMap, rowEase, edgeOffset, startRow, mirrorRow} = evaluator;
   const point = (angle, side, height) => surface(
@@ -1791,7 +1728,6 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   sourceToStudio(geometry);
   const seamContinuity = matchBridgeSeamCurvature(
     geometry, legGeometries, BRIDGE_TRANSVERSE_SEGMENTS, collapsedRowSet);
-  fairBridge(geometry, BRIDGE_TRANSVERSE_SEGMENTS, collapsedRowSet);
   const postCorrectionWeld = weldNearDuplicateBridgeRowVertices(
     geometry, BRIDGE_TRANSVERSE_SEGMENTS, 1e-9, minimumTriangleArea);
   geometry.computeVertexNormals();
