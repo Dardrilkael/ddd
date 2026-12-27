@@ -1944,7 +1944,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     centralRegion: 'perineal pelvic-floor transition with shallow midline groove',
     vulvarContour: 'broad paired outer labial folds, narrower inner labial ridges and softened interlabial sulci blended into the anterior bridge surface',
     centralBlendAmplitudeMeters: 0.002,
-    localizedFeatureAmplitudeMeters: 0.009,
+    localizedFeatureAmplitudeMeters: 0.003,
     cleftAmplitudeMeters: 0.003,
     outerLabiaAmplitudeMeters: 0.0028,
     innerLabiaAmplitudeMeters: 0.0014,
