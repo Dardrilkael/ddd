@@ -1855,6 +1855,44 @@ function createWaistCapGeometry(Three, torso, config) {
   return geometry;
 }
 
+/**
+ * Neutral front relief above the leg fork: a low central mound and one shallow
+ * crease each side, following the reference scan's cross-sections. It is a
+ * function of position applied to every mesh, so shared seams stay closed.
+ * Studio units; 1 cm is about 0.0482 (assumes 1 STL unit = 1 cm).
+ */
+function applyFrontRelief(meshes, forkZ) {
+  const CM = 0.04824121;
+  const depth = (x, y, z) => {
+    const h = (z - forkZ) / CM, side = Math.abs(x) / CM;
+    const height = smooth(0.5, 3, h) * (1 - smooth(5, 8, h));
+    const front = smooth(0.12, 0.28, y); // never the back of the body
+    if (height === 0 || front === 0) return 0;
+    const crease = 2 + 0.8 * clamp(h - 3.5, -1, 2); // creases open upward
+    return CM * height * front * (0.2 * gaussian(side, 0, 1.3) - 0.35 * gaussian(side, crease, 0.8));
+  };
+  for (const {geometry} of meshes) {
+    const position = geometry.getAttribute('position'), normal = geometry.getAttribute('normal');
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+      const d = depth(x, y, z), e = 1e-4;
+      const dx = (depth(x + e, y, z) - depth(x - e, y, z)) / (2 * e);
+      const dz = (depth(x, y, z + e) - depth(x, y, z - e)) / (2 * e);
+      if (d === 0 && dx === 0 && dz === 0) continue;
+      position.setY(i, y + d);
+      // Tilt the existing normal so stitched seam normals stay shared.
+      const ny = normal.getY(i);
+      const n = [normal.getX(i) - dx * ny, ny, normal.getZ(i) - dz * ny];
+      const length = Math.hypot(...n) || 1;
+      normal.setXYZ(i, n[0] / length, n[1] / length, n[2] / length);
+    }
+    position.needsUpdate = true;
+    normal.needsUpdate = true;
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+  }
+}
+
 function createRig(Three, bodyGroup) {
   const pelvis = new Three.Group();
   pelvis.name = 'Body waist / skirt anchor';
@@ -1969,6 +2007,8 @@ export function createParametricBody({
   };
   const bridgeMesh = addSkin(createInnerBridgeGeometry(Three, evaluator, legMeshes.map(mesh => mesh.geometry)));
   addSkin(createWaistCapGeometry(Three, torsoGeometry, config));
+
+  applyFrontRelief(meshes, bridgeMesh.geometry.getAttribute('position').getZ(BRIDGE_TRANSVERSE_SEGMENTS / 2));
 
   const anchors = createRig(Three, bodyGroup);
   bodyGroup.updateMatrixWorld(true);
