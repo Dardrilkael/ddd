@@ -54,9 +54,13 @@ export function createSkeletonOverlay(THREE, joints) {
   group.visible = false;
   const names = Object.keys(joints);
   const top = {depthTest: false, depthWrite: false, transparent: true};
-  const dot = new THREE.SphereGeometry(0.045, 12, 8);
+  const dot = new THREE.SphereGeometry(1, 10, 8);
   const paint = new THREE.MeshBasicMaterial({color: 0xffc53d, ...top});
-  const dots = names.map(() => new THREE.Mesh(dot, paint));
+  const dots = names.map(name => {
+    const mesh = new THREE.Mesh(dot, paint);
+    mesh.scale.setScalar(joints[name].radius ?? 0.045);
+    return mesh;
+  });
   const linked = names.filter(name => joints[name].parent);
   const geometry = new THREE.BufferGeometry()
     .setAttribute('position', new THREE.Float32BufferAttribute(linked.length * 6, 3));
