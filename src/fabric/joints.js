@@ -9,7 +9,11 @@ import {createSkeleton, createSkeletonOverlay} from './skeleton.js';
 import {createMuscles, createHingeSwell, createMuscleOverlay} from './muscles.js';
 import {createFollowers} from './follow.js';
 
+// Functional ranges are based on published upper-limb ADL task requirements,
+ // not presented as universal clinical ROM limits.
 const PARTS = [['Shoulder', 'shoulder', 0, 90], ['ShoulderSwing', 'shoulder swing', -40, 90],
+  ['ShoulderReach', 'horizontal adduction', -65, 105],
+  ['ShoulderRotation', 'internal/external rotation', -55, 79],
   ['Elbow', 'elbow', 0, 130], ['Hip', 'hip', -25, 80],
   ['Knee', 'knee', 0, 120], ['Ankle', 'ankle', -30, 30]];
 export const JOINTS = ['left', 'right'].flatMap(side => PARTS.map(([Part, label, min, max]) =>
@@ -390,7 +394,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     if (!girdlePatches.length) return;
     const maximum = 0.022 * (info?.stature ?? 7.68);
     for (const patch of girdlePatches) {
-      const posed = shoulderGirdle.pose(patch.side, pose[patch.side + 'Shoulder']);
+      const posed = shoulderGirdle.pose(patch.side, pose[patch.side + 'Shoulder'],
+        pose[patch.side + 'ShoulderRotation']);
       const deltas = patch.anchors.map(name =>
         posed[name].clone().sub(patch.restLandmarks[name]));
       for (const {i, weights: localWeights, total, mask} of patch.entries) {
@@ -522,7 +527,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
 
   const pose = Object.fromEntries(JOINTS.map(j => [j.name, 0]));
   const bones = Array.from({length: 12}, () => ({q: new THREE.Quaternion(), t: V()}));
-  const X = V(1, 0, 0), Y = V(0, 1, 0);
+  const X = V(1, 0, 0), Y = V(0, 1, 0), Z = V(0, 0, 1);
   const about = (axis, angle) => new THREE.Quaternion().setFromAxisAngle(axis, angle);
   const setBone = (bone, parent, centre, local) => {
     // Rotate about the rest-space joint, then apply the parent transform.
@@ -542,17 +547,30 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
         // Keep authored shoulder-shape elevation separate from the sagittal swing.
         const lift = -l.side * a('Shoulder');
         const swing = a('ShoulderSwing');
+        // Positive reach crosses the arm towards the midline; mirroring the
+        // sign keeps left/right controls anatomically symmetric.
+        const reach = l.side * a('ShoulderReach');
+        // Positive humeral rotation is internal rotation on either side.
+        const internalRotation = l.side * a('ShoulderRotation');
         const bend = a('Elbow');
-        // In shape mode, abduction is already in the generated mesh; swing still
-        // rotates the arm around the shoulder. In fallback mode, both are bones.
-        const upperRotation = about(X, swing);
+        const reachRotation = about(Z, reach);
+        const swingRotation = about(X, swing);
+        const axialRotation = about(Z, internalRotation);
+        // Compose plane-of-elevation, sagittal swing, optional bone elevation,
+        // then axial rotation about the humeral long axis.
+        const upperRotation = reachRotation.clone().multiply(swingRotation);
         if (!useShapes) upperRotation.multiply(about(Y, lift));
+        upperRotation.multiply(axialRotation);
         setBone(upper, bones[0], l.shoulder, upperRotation);
         const elbowCentre = useShapes
           ? l.elbow.clone().sub(l.shoulder).applyAxisAngle(Y, lift).add(l.shoulder)
           : l.elbow;
-        // The raised mesh already includes the lift, so only its elbow hinge turns with it.
-        const hinge = useShapes ? X.clone().applyAxisAngle(Y, lift) : X;
+        // In shape mode the generated mesh already contains elevation. Conjugate
+        // that lift into the forearm hinge frame so axial rotation is not applied twice.
+        const hinge = useShapes
+          ? X.clone().applyQuaternion(axialRotation)
+            .applyAxisAngle(Y, lift).applyQuaternion(axialRotation.clone().invert())
+          : X;
         setBone(fore, upper, elbowCentre, about(hinge, bend));
       }
       setBone(thigh, pelvis, l.hip, about(X, a('Hip')));
@@ -751,7 +769,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     for (const name of ['spine', 'chest', 'neck', 'head', 'leftShoulder', 'rightShoulder']) carry(name, bones[0]);
     if (shoulderGirdle) {
       for (const side of ['left', 'right']) {
-        const markers = shoulderGirdle.pose(side, pose[side + 'Shoulder']);
+        const markers = shoulderGirdle.pose(side, pose[side + 'Shoulder'],
+          pose[side + 'ShoulderRotation']);
         for (const [part, position] of Object.entries(markers)) {
           out[side + part]?.copy(position).applyQuaternion(bones[0].q).add(bones[0].t);
         }
