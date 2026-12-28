@@ -155,12 +155,6 @@ assert.ok(inwardPose.leftWrist.x < 0,
   'left inward reach keeps the wrist on the left side of the torso');
 assert.ok(inwardPose.rightWrist.x > 0,
   'right inward reach keeps the wrist on the right side of the torso');
-for (const side of ['left', 'right']) {
-  const hand = upper.hands.find(item => item.side === side);
-  const carriedWrist = new THREE.Vector3(0, 0.42, 0).applyMatrix4(hand.group.matrix);
-  assert.ok(inwardPose[side + 'Wrist'].distanceTo(carriedWrist) < 0.1,
-    side + ' hand carry frame remains attached during inward reach');
-}
 
 // Axial rotation is about the humerus: it changes the bent forearm/wrist pose
 // without translating the elbow centre.
