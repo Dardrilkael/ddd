@@ -569,7 +569,10 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
         const axialRotation = about(l.axis, internalRotation);
         // In shape mode the generated mesh already includes elevation. Conjugating
         // the complete arm rotation by that lift preserves the same final pose.
-        const upperRotation = reachRotation.clone().multiply(swingRotation);
+        // Choose the humeral plane before swinging the arm forward/back.
+        // Applying reach after swing rotates the already-forward arm through
+        // the torso and can make the wrist jump to the opposite side.
+        const upperRotation = swingRotation.clone().multiply(reachRotation);
         if (useShapes) {
           upperRotation.multiply(liftRotation).multiply(axialRotation)
             .multiply(liftRotation.clone().invert());
