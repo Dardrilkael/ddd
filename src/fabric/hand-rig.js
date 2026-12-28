@@ -64,9 +64,17 @@ export function createHandRig({geometry, hands = []}) {
     return geometry;
   }
 
+  function jointPositions() {
+    return Object.fromEntries(sdfRigs.map(({side, rig}) => {
+      const points = rig.jointPositions();
+      return [side, Object.fromEntries(DIGITS.map((name, index) => [name, points[index]]))];
+    }));
+  }
+
   return {
     pose,
     reset,
+    jointPositions,
     get digits() {
       return sdfRigs.flatMap(({side}) => DIGITS.map(name => ({side, name})));
     }
