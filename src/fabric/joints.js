@@ -41,7 +41,7 @@ const MUSCLES = [
   {bone: 'shin', joint: 'Ankle', at: 0.28, half: 0.28, face: -1, gain: 0.045}   // calf
 ];
 // Arm angles (from vertical) at which the generator authors a shoulder shape.
-const KEYS = [12, 42, 72, 102], ITERATIONS = 6, STEP = 1 / 120, STIFFNESS = 320, DAMPING = 14, MAX_JIGGLE = 0.07;
+const KEYS = [12, 42, 72, 102], ITERATIONS = 4, STEP = 1 / 120, STIFFNESS = 320, DAMPING = 14, MAX_JIGGLE = 0.07;
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const bump = (v, c, h) => Math.max(0, 1 - ((v - c) / h) ** 2) ** 2;
 
@@ -87,6 +87,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
     return {source, mesh, geometry, weld, original, index};
   });
   const n = rest.length;
+  const armWeld = new Set([...arm.keys()].filter(i => arm[i]));
   const near = Array.from({length: n}, () => new Set());
   for (const {weld, index} of parts) {
     for (let i = 0; i < index.length; i += 3) {
@@ -323,8 +324,18 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
     // A wide blend of leg points (both sides) keeps the connector smooth.
     if (sides.every(ids => ids.length)) {
       for (const i of bridge) {
-        const links = sides.flatMap(ids => ids.map(j => [j, rest[i].distanceToSquared(rest[j])])
-          .sort((a, b) => a[1] - b[1]).slice(0, 24));
+        const links = sides.flatMap(ids => {
+          const best = [];
+          for (const j of ids) {
+            const d2 = rest[i].distanceToSquared(rest[j]);
+            if (best.length === 12 && d2 >= best[11][1]) continue;
+            let at = best.length;
+            while (at && best[at - 1][1] > d2) at--;
+            best.splice(at, 0, [j, d2]);
+            if (best.length > 12) best.pop();
+          }
+          return best;
+        });
         const weights = links.map(([, d2]) => 1 / (d2 + 2e-4) ** 2);
         const total = weights.reduce((a, b) => a + b, 0);
         tied.push([i, links.map(([j]) => j * 3), weights.map(w => w / total)]);
@@ -334,11 +345,15 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
   const isTied = new Set(tied.map(([i]) => i));
   const follow = buffer => {
     for (const [i, links, weights] of tied) {
-      for (let k = 0; k < 3; k++) {
-        let value = restFlat[i * 3 + k];
-        for (let j = 0; j < links.length; j++) value += weights[j] * (buffer[links[j] + k] - restFlat[links[j] + k]);
-        buffer[i * 3 + k] = value;
+      let x = 0, y = 0, z = 0;
+      for (let j = 0; j < links.length; j++) {
+        const l = links[j], w = weights[j];
+        x += w * (buffer[l] - restFlat[l]);
+        y += w * (buffer[l + 1] - restFlat[l + 1]);
+        z += w * (buffer[l + 2] - restFlat[l + 2]);
       }
+      const o = i * 3;
+      buffer[o] = restFlat[o] + x; buffer[o + 1] = restFlat[o + 1] + y; buffer[o + 2] = restFlat[o + 2] + z;
     }
   };
 
@@ -431,7 +446,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
         ez += s * 0.5 * (m.x * b.y - m.y * b.x + m.z * b.w);
         ew -= s * 0.5 * (m.x * b.x + m.y * b.y + m.z * b.z);
       }
-      const len = Math.hypot(x, y, z, w);
+      const len = Math.sqrt(x * x + y * y + z * z + w * w);
       x /= len; y /= len; z /= len; w /= len; ex /= len; ey /= len; ez /= len; ew /= len;
       rotation[i * 4] = x; rotation[i * 4 + 1] = y; rotation[i * 4 + 2] = z; rotation[i * 4 + 3] = w;
       v.fromArray(restFlat, i * 3).add(d.fromArray(bulge, i * 3)).applyQuaternion(q.set(x, y, z, w));
@@ -451,6 +466,22 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
     }
   };
 
+  const springs = Uint32Array.from([...fat.keys()].filter(i => fat[i] > 0).flatMap(i => [i * 3, i * 3 + 1, i * 3 + 2]));
+  const busy = new Uint8Array(n);
+  for (let i = 0; i < n; i++) busy[i] = mask[i] > 0.01 || fat[i] > 0 ? 1 : 0;
+  for (const [i] of swell) busy[i] = 1;
+  for (const {skin: list} of muscles.list) for (const [i] of list) busy[i] = 1;
+  for (const [i] of chest) busy[i] = 1;
+  for (const [i] of tied) busy[i] = 1;
+  for (const i of upperWeld ?? []) if (armWeld.has(i)) busy[i] = 1;
+  const faces = parts.map(({weld, index}) => {
+    const list = [];
+    for (let i = 0; i < index.length; i += 3) {
+      const a = weld[index[i]], b = weld[index[i + 1]], c = weld[index[i + 2]];
+      if (busy[a] || busy[b] || busy[c]) list.push(a, b, c);
+    }
+    return Uint32Array.from(list);
+  });
   let active = false, last = null, accumulator = 0;
   const show = on => {
     if (on === active) return;
@@ -471,7 +502,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
     deform();
     accumulator += dt;
     for (; accumulator >= STEP; accumulator -= STEP) {
-      for (let i = 0; i < n * 3; i++) {
+      for (const i of springs) {
         speed[i] += (STIFFNESS * (target[i] - lag[i]) - DAMPING * speed[i]) * STEP;
         lag[i] += speed[i] * STEP;
       }
@@ -486,9 +517,9 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
     follow(target);
     normals.fill(0);
     const e = V(), f = V();
-    for (const {weld, index} of parts) {
-      for (let i = 0; i < index.length; i += 3) {
-        const a = weld[index[i]], b = weld[index[i + 1]], c = weld[index[i + 2]];
+    for (const list of faces) {
+      for (let i = 0; i < list.length; i += 3) {
+        const a = list[i], b = list[i + 1], c = list[i + 2];
         e.fromArray(target, b * 3).sub(v.fromArray(target, a * 3));
         f.fromArray(target, c * 3).sub(v).cross(e).negate();
         normals[a * 3] += f.x; normals[a * 3 + 1] += f.y; normals[a * 3 + 2] += f.z;
@@ -498,21 +529,28 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
     }
     for (const {source, geometry, weld} of parts) {
       const p = geometry.getAttribute('position'), normal = geometry.getAttribute('normal');
+      const authored = source.geometry.getAttribute('normal').array, at = p.array, out = normal.array;
       for (let i = 0; i < weld.length; i++) {
-        const o = weld[i] * 3;
-        p.setXYZ(i, target[o], target[o + 1], target[o + 2]);
-        // Authored normal, turned with the bone, plus only the change caused by bending.
-        const computed = d.fromArray(normals, o).normalize();
-        q.fromArray(rotation, weld[i] * 4);
-        v.fromBufferAttribute(source.geometry.getAttribute('normal'), i).sub(restNormal[weld[i]])
-          .applyQuaternion(q).add(computed);
-        // The connector keeps its authored shading; its triangles are too thin to trust.
-        if (isTied.has(weld[i])) v.fromBufferAttribute(source.geometry.getAttribute('normal'), i).applyQuaternion(q);
-        v.normalize();
-        normal.setXYZ(i, v.x, v.y, v.z);
+        const w = weld[i], o = w * 3, j = i * 3;
+        at[j] = target[o]; at[j + 1] = target[o + 1]; at[j + 2] = target[o + 2];
+        let nx = authored[j], ny = authored[j + 1], nz = authored[j + 2];
+        // Bent skin also takes the change between its posed and resting normals.
+        const bent = busy[w] && !isTied.has(w);
+        if (bent) { nx -= restNormal[w].x; ny -= restNormal[w].y; nz -= restNormal[w].z; }
+        const r = w * 4, qx = rotation[r], qy = rotation[r + 1], qz = rotation[r + 2], qw = rotation[r + 3];
+        const tx = 2 * (qy * nz - qz * ny), ty = 2 * (qz * nx - qx * nz), tz = 2 * (qx * ny - qy * nx);
+        nx += qw * tx + qy * tz - qz * ty;
+        ny += qw * ty + qz * tx - qx * tz;
+        nz += qw * tz + qx * ty - qy * tx;
+        if (bent) {
+          const scale = 1 / (Math.sqrt(normals[o] ** 2 + normals[o + 1] ** 2 + normals[o + 2] ** 2) || 1);
+          nx += normals[o] * scale; ny += normals[o + 1] * scale; nz += normals[o + 2] * scale;
+        }
+        const unit = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+        out[j] = nx * unit; out[j + 1] = ny * unit; out[j + 2] = nz * unit;
       }
       p.needsUpdate = normal.needsUpdate = true;
-      geometry.computeBoundingSphere();
+      geometry.boundingSphere = null;
       geometry.boundingBox = null;
     }
     // Once back at the fitting pose and settled, hand over to the source meshes.
