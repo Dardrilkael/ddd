@@ -9,7 +9,7 @@ import {ARM, DIGIT, FINGERS, LANDMARKS as L, THUMB, TRUNK} from './profiles.js';
 import {createCurve} from './spline.js';
 import {add, sub, scale, mix, length, normalize, cross, smooth, hermite,
   createBuilder, holeLoop} from './mesh.js';
-import {createSdfHandGeometry, fingers as sdfFingerLandmarks, nails as createSdfNails} from './sdf-hand.js';
+import {createSdfHandGeometry, fingers as sdfFingerLandmarks, nails as createSdfNails, rx as sdfWristRadiusX, rz as sdfWristRadiusZ} from './sdf-hand.js';
 
 const TAU = Math.PI * 2;
 export const COLUMNS = 168;              // matches the existing torso
@@ -310,7 +310,9 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction}) {
   mesh.faces.splice(legacyHandFaceStart);
   mesh.points.splice(legacyHandPointStart);
   mesh.close(wristLoop, at(palmStart, 0, 0));
-  return {origin, axis, digits, wrist: at(palmStart, 0, 0)};
+  const wrist = at(palmStart, 0, 0);
+  const wristBoundary = wristLoop.map(v => mesh.points[v].slice());
+  return {origin, axis, out, front, digits, wrist, wristBoundary};
 }
 
 /**
@@ -474,6 +476,8 @@ export function createUpperBodyGeometry({
     neckRing: rows.at(-1).map(v => remap[v]),
     landmarks: {
       shoulderOrigin: right.origin, armAxis: right.axis, wrist: right.wrist,
+      wristFrame: {axis: right.axis, out: right.out, front: right.front},
+      wristBoundary: right.wristBoundary,
       armTermination: 'capped-at-wrist',
       handGeometry: 'separate-sdf',
       digits: right.digits.map(({name, baseCenter, tip, joints, hingeAxis}) => ({name, baseCenter, tip, joints, hingeAxis}))
@@ -520,31 +524,54 @@ export function createNeckCapGeometry(upper, Three = THREE) {
 
 const SDF_DIGIT_NAMES = ['index', 'middle', 'ring', 'little', 'thumb'];
 
-function solveHandNormalEquation(normal, rhs) {
-  const a = normal.map((row, i) => [...row, rhs[i]]);
-  for (let column = 0; column < 4; column++) {
-    let pivot = column;
-    for (let row = column + 1; row < 4; row++) {
-      if (Math.abs(a[row][column]) > Math.abs(a[pivot][column])) pivot = row;
-    }
-    if (Math.abs(a[pivot][column]) < 1e-10) throw new Error('SDF hand landmark fit is singular.');
-    [a[column], a[pivot]] = [a[pivot], a[column]];
-    const divisor = a[column][column];
-    for (let j = column; j <= 4; j++) a[column][j] /= divisor;
-    for (let row = 0; row < 4; row++) {
-      if (row === column) continue;
-      const factor = a[row][column];
-      for (let j = column; j <= 4; j++) a[row][j] -= factor * a[column][j];
-    }
-  }
-  return a.map(row => row[4]);
+function handDot(a, b) {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
+function handUnit(v) {
+  const size = Math.hypot(...v);
+  if (!Number.isFinite(size) || size < 1e-10) throw new Error('SDF hand wrist frame is degenerate.');
+  return v.map(value => value / size);
+}
+
+/**
+ * Register the SDF hand from its actual wrist opening, not a free affine fit.
+ * The wrist boundary fixes transverse scale and orientation. Finger landmarks
+ * only refine the longitudinal scale, so the fit cannot shear or tilt the hand.
+ */
 function fitSdfHandTransform(Three, landmarks, side) {
   if (!Array.isArray(landmarks?.digits) || landmarks.digits.length !== 5
-      || !Array.isArray(landmarks.wrist)) throw new Error('Upper-body geometry is missing hand registration landmarks.');
-  const source = [[0, 0, 0]];
-  const target = [landmarks.wrist.map((value, axis) => side === 'left' && axis === 0 ? -value : value)];
+      || !Array.isArray(landmarks.wrist) || !Array.isArray(landmarks.wristBoundary)
+      || landmarks.wristBoundary.length < 8 || !landmarks.wristFrame) {
+    throw new Error('Upper-body geometry is missing hand registration landmarks.');
+  }
+
+  const reflect = point => side === 'left' ? [-point[0], point[1], point[2]] : point.slice();
+  const wrist = reflect(landmarks.wrist);
+  const axis = handUnit(reflect(landmarks.wristFrame.axis));
+  const out = handUnit(reflect(landmarks.wristFrame.out));
+  const front = handUnit(reflect(landmarks.wristFrame.front));
+  const boundary = landmarks.wristBoundary.map(reflect);
+
+  // The SDF source uses X across the fingers, Y along the arm, and Z through
+  // the hand. DDD's transverse frame uses front for finger spread and out for
+  // hand thickness. The signed axes preserve the source hand's handedness.
+  const acrossAxis = front.map(value => -value);
+  const depthAxis = out;
+  let frontRadius = 0, outRadius = 0;
+  for (const point of boundary) {
+    const delta = point.map((value, i) => value - wrist[i]);
+    frontRadius = Math.max(frontRadius, Math.abs(handDot(delta, front)));
+    outRadius = Math.max(outRadius, Math.abs(handDot(delta, out)));
+  }
+  const scaleX = frontRadius / sdfWristRadiusX(0.42);
+  const scaleZ = outRadius / sdfWristRadiusZ(0.42);
+  if (![scaleX, scaleZ].every(value => Number.isFinite(value) && value > 1e-8)) {
+    throw new Error('SDF hand wrist boundary has invalid transverse dimensions.');
+  }
+
+  const source = [], target = [];
+  let longitudinalNumerator = 0, longitudinalDenominator = 0;
   for (let i = 0; i < SDF_DIGIT_NAMES.length; i++) {
     const digit = landmarks.digits.find(item => item.name === SDF_DIGIT_NAMES[i]);
     const points = sdfFingerLandmarks[i];
@@ -552,37 +579,60 @@ function fitSdfHandTransform(Three, landmarks, side) {
       throw new Error('Missing DDD joint landmarks for ' + SDF_DIGIT_NAMES[i] + '.');
     }
     for (let j = 0; j < 4; j++) {
-      source.push(points[j + 1].slice(0, 3));
-      target.push(digit.joints[j].map((value, axis) => side === 'left' && axis === 0 ? -value : value));
+      const src = points[j + 1].slice(0, 3);
+      const dst = reflect(digit.joints[j]);
+      source.push(src);
+      target.push(dst);
+      const sourceDistance = 0.42 - src[1];
+      const delta = dst.map((value, k) => value - wrist[k]);
+      const targetDistance = handDot(delta, axis);
+      longitudinalNumerator += sourceDistance * targetDistance;
+      longitudinalDenominator += sourceDistance * sourceDistance;
     }
   }
-  const normal = Array.from({length: 4}, () => Array(4).fill(0));
-  const rhs = Array.from({length: 3}, () => Array(4).fill(0));
-  for (let i = 0; i < source.length; i++) {
-    const row = [...source[i], 1];
-    for (let r = 0; r < 4; r++) {
-      for (let c = 0; c < 4; c++) normal[r][c] += row[r] * row[c];
-      for (let axis = 0; axis < 3; axis++) rhs[axis][r] += row[r] * target[i][axis];
-    }
+  const scaleY = longitudinalNumerator / longitudinalDenominator;
+  if (!Number.isFinite(scaleY) || scaleY <= 1e-8) {
+    throw new Error('SDF hand digit landmarks produced an invalid wrist-to-finger scale.');
   }
-  const x = solveHandNormalEquation(normal, rhs[0]);
-  const y = solveHandNormalEquation(normal, rhs[1]);
-  const z = solveHandNormalEquation(normal, rhs[2]);
+
+  const xAxis = acrossAxis.map(value => value * scaleX);
+  const yAxis = axis.map(value => -value * scaleY);
+  const zAxis = depthAxis.map(value => value * scaleZ);
+  // Local y = 0.42 is the SDF wrist cut; pin that entire cut plane to DDD's
+  // forearm boundary center rather than fitting translation from the fingers.
+  const translation = wrist.map((value, i) => value - yAxis[i] * 0.42);
   const matrix = new Three.Matrix4().set(
-    x[0], x[1], x[2], x[3], y[0], y[1], y[2], y[3],
-    z[0], z[1], z[2], z[3], 0, 0, 0, 1
+    xAxis[0], yAxis[0], zAxis[0], translation[0],
+    xAxis[1], yAxis[1], zAxis[1], translation[1],
+    xAxis[2], yAxis[2], zAxis[2], translation[2],
+    0, 0, 0, 1
   );
-  const determinant = matrix.determinant();
-  if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-8) {
-    throw new Error('SDF hand registration produced a degenerate transform.');
-  }
-  let error = 0;
+
+  let digitError = 0;
   const point = new Three.Vector3();
   for (let i = 0; i < source.length; i++) {
     point.fromArray(source[i]).applyMatrix4(matrix);
-    error += point.distanceToSquared(new Three.Vector3(...target[i]));
+    digitError += point.distanceToSquared(new Three.Vector3(...target[i]));
   }
-  return {matrix, rms: Math.sqrt(error / source.length)};
+  const digitRms = Math.sqrt(digitError / source.length);
+
+  // Radial residual of the real forearm loop against the SDF's elliptical
+  // wrist opening. A small residual means the cuff and cap have compatible
+  // proportions even though their source tessellations differ.
+  let wristError = 0;
+  for (const point of boundary) {
+    const delta = point.map((value, i) => value - wrist[i]);
+    const across = handDot(delta, acrossAxis) / frontRadius;
+    const depth = handDot(delta, depthAxis) / outRadius;
+    const residual = Math.hypot(across, depth) - 1;
+    wristError += residual * residual;
+  }
+  const wristRms = Math.sqrt(wristError / boundary.length);
+  return {
+    matrix, rms: digitRms, digitRms, wristRms,
+    scale: {x: scaleX, y: scaleY, z: scaleZ},
+    wristRadii: {front: frontRadius, out: outRadius}
+  };
 }
 
 function attachSdfHands(Three, bodyGroup, bodyGeometry, material) {
@@ -601,7 +651,10 @@ function attachSdfHands(Three, bodyGroup, bodyGeometry, material) {
       const fit = fitSdfHandTransform(Three, landmarks, side);
       group.matrixAutoUpdate = false;
       group.matrix.copy(fit.matrix);
-      group.userData.landmarkFitRms = fit.rms;
+      group.userData.landmarkFitRms = fit.digitRms;
+      group.userData.digitFitRms = fit.digitRms;
+      group.userData.wristBoundaryFitRms = fit.wristRms;
+      group.userData.wristScale = fit.scale;
       group.userData.source = 'sleepy-zone/sleepy-character-lab/research/lace-study';
       const skin = new Three.Mesh(geometry, material);
       skin.name = side + ' SDF hand skin';
@@ -615,7 +668,8 @@ function attachSdfHands(Three, bodyGroup, bodyGeometry, material) {
         plate.receiveShadow = true;
       });
       bodyGroup.add(group);
-      hands.push({side, group, mesh: skin, geometry, plates, fitRms: fit.rms});
+      hands.push({side, group, mesh: skin, geometry, plates, fitRms: fit.digitRms,
+        digitFitRms: fit.digitRms, wristFitRms: fit.wristRms});
     }
   } catch (error) {
     for (const hand of hands) {
