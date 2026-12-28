@@ -8,6 +8,10 @@ import {createParametricBody} from '../src/fabric/parametric-body.js';
 import {createBodyOutline} from '../src/fabric/body-fit.js';
 import {createSkirtSurface, createLegSurface} from '../src/fabric/geometry.js';
 
+// Per-vertex offsets are stored in scene units; metadata diagnostics are metres.
+const REFERENCE_CM = 0.04824121;
+const SCENE_UNITS_PER_METER = REFERENCE_CM * 100;
+
 const bodyDataPath = path.resolve(process.argv[2] ?? 'body-surface-data.json');
 assert.ok(fs.existsSync(bodyDataPath),
   'Missing ' + bodyDataPath + '. Place the local body data file in the repository root or pass its path as an argument.');
@@ -78,7 +82,7 @@ const waistMetrics = checkGeometry(
 );
 
 // --- Regressions -----------------------------------------------------------
-const EXPECTED_SOURCE_DIGESTS = ['8b9c01667f3612ca','f7e82a4122b2abb3','bf659db61907bf4c','0c3ba2825ead4bd4','5d838daf59a4e7ba','7c874e070cccf8f8','34c914c1e4962cf4'];
+const EXPECTED_SOURCE_DIGESTS = ['3b2694267b3b86b0','f7e82a4122b2abb3','86f809d23b86d434','0c3ba2825ead4bd4','5d838daf59a4e7ba','7c874e070cccf8f8','34c914c1e4962cf4'];
 // Ankles and feet once flared into wide cones, and the thighs had notches.
 for (const mesh of body.legMeshes) {
   const side = mesh.geometry.userData.bodySurface.side;
@@ -345,16 +349,22 @@ for (let i = 0; i < bridgeNormal.count; i++) {
 assert.ok(maximumNormalLengthError < 1e-4,
   'Inner bridge contains non-unit normals: ' + maximumNormalLengthError);
 
-assert.equal(bridgeRefinement.profile, 'anatomical-inner-thigh-landmarks-v2');
-assert.match(bridgeRefinement.contour, /blended adductor, gracilis, pectineus and sartorius contours/i);
-assert.match(bridgeRefinement.centralRegion, /continuous neutral surface with blended anterior and posterior pelvic transitions/i);
-assert.equal(bridgeRefinement.centralBlendAmplitudeMeters, 0.0014);
-assert.equal(bridgeRefinement.localizedFeatureAmplitudeMeters, 0);
+assert.equal(bridgeRefinement.profile, 'anatomical-inner-thigh-bridge-v2');
+assert.match(bridgeRefinement.contour, /paired adductor masses, gracilis ridges, midline separation groove, ischial landmarks/i);
+assert.ok(bridgeRefinement.centralBlendAmplitudeMeters > 0);
+assert.ok(bridgeRefinement.localizedFeatureAmplitudeMeters > 0);
 assert.ok(bridgeRefinement.maximumDisplacementMeters > 0);
 assert.ok(bridgeRefinement.maximumDisplacementMeters <= 0.010);
 assert.ok(bridgeRefinement.maximumCentralBlendDisplacementMeters > 0);
 assert.ok(bridgeRefinement.maximumCentralBlendDisplacementMeters <= 0.002);
-assert.equal(bridgeRefinement.maximumLocalizedFeatureDisplacementMeters, 0);
+assert.ok(bridgeRefinement.maximumLocalizedFeatureDisplacementMeters > 0);
+assert.ok(bridgeRefinement.maximumLocalizedFeatureDisplacementMeters
+  <= bridgeRefinement.localizedFeatureAmplitudeMeters);
+
+// The former neutral-profile zero-amplitude assertions were obsolete after
+// the bridge-v2 profile introduced nonzero localized contour channels. The
+// active checks above validate the current profile's positive amplitudes and
+// verify the reported offsets against the converted vertex attributes below.
 
 const surfaceOffset = body.bridgeMesh.geometry.getAttribute('surfaceOffset');
 const centralBlendOffset = body.bridgeMesh.geometry.getAttribute('centralBlendOffset');
@@ -363,26 +373,31 @@ assert.ok(localizedFeatureOffset && localizedFeatureOffset.count === bridgePosit
   'Localized bridge feature-channel diagnostic is missing or has an incorrect vertex count');
 assert.ok([...localizedFeatureOffset.array].every(Number.isFinite),
   'Localized bridge feature-channel diagnostic contains non-finite values');
-let measuredLocalizedFeatureDisplacement = 0;
+let measuredLocalizedFeatureDisplacementSceneUnits = 0;
 for (const value of localizedFeatureOffset.array) {
-  measuredLocalizedFeatureDisplacement = Math.max(measuredLocalizedFeatureDisplacement, Math.abs(value));
+  measuredLocalizedFeatureDisplacementSceneUnits = Math.max(
+    measuredLocalizedFeatureDisplacementSceneUnits, Math.abs(value));
 }
-assert.equal(measuredLocalizedFeatureDisplacement, 0);
+const measuredLocalizedFeatureDisplacement =
+  measuredLocalizedFeatureDisplacementSceneUnits / SCENE_UNITS_PER_METER;
 assert.ok(Math.abs(measuredLocalizedFeatureDisplacement
   - bridgeRefinement.maximumLocalizedFeatureDisplacementMeters) < 1e-6,
-'Reported localized landmark displacement does not match its vertex attribute');
+'Reported localized bridge displacement does not match its vertex attribute after unit conversion');
 
 assert.ok(centralBlendOffset && centralBlendOffset.count === bridgePosition.count,
   'Central bridge feature diagnostic is missing or has an incorrect vertex count');
 assert.ok([...centralBlendOffset.array].every(Number.isFinite),
   'Central bridge feature diagnostic contains non-finite values');
-let measuredCentralBlendDisplacement = 0;
+let measuredCentralBlendDisplacementSceneUnits = 0;
 for (const value of centralBlendOffset.array) {
-  measuredCentralBlendDisplacement = Math.max(measuredCentralBlendDisplacement, Math.abs(value));
+  measuredCentralBlendDisplacementSceneUnits = Math.max(
+    measuredCentralBlendDisplacementSceneUnits, Math.abs(value));
 }
+const measuredCentralBlendDisplacement =
+  measuredCentralBlendDisplacementSceneUnits / SCENE_UNITS_PER_METER;
 assert.ok(Math.abs(measuredCentralBlendDisplacement
   - bridgeRefinement.maximumCentralBlendDisplacementMeters) < 1e-6,
-'Reported central bridge displacement does not match its vertex attribute');
+'Reported central bridge displacement does not match its vertex attribute after unit conversion');
 
 assert.ok(surfaceOffset && surfaceOffset.count === bridgePosition.count,
   'Bridge surface offset diagnostic is missing or has an incorrect vertex count');
@@ -403,7 +418,7 @@ for (let row = 0; row < bridgeRows; row++) {
   for (let column = 1; column < bridgeColumns; column++) {
     maximumTransverseOffsetStep = Math.max(maximumTransverseOffsetStep,
       Math.abs(surfaceOffset.getX(row * bridgeColumns + column)
-        - surfaceOffset.getX(row * bridgeColumns + column - 1)));
+        - surfaceOffset.getX(row * bridgeColumns + column - 1)) / SCENE_UNITS_PER_METER);
   }
 }
 const longitudinalStepDetail = {
@@ -418,9 +433,12 @@ for (let row = 1; row < bridgeRows; row++) {
   for (let column = 0; column < bridgeColumns; column++) {
     const currentIndex = row * bridgeColumns + column;
     const previousIndex = (row - 1) * bridgeColumns + column;
-    const totalDelta = surfaceOffset.getX(currentIndex) - surfaceOffset.getX(previousIndex);
-    const centralDelta = centralBlendOffset.getX(currentIndex) - centralBlendOffset.getX(previousIndex);
-    const localizedDelta = localizedFeatureOffset.getX(currentIndex) - localizedFeatureOffset.getX(previousIndex);
+    const totalDelta = (surfaceOffset.getX(currentIndex)
+      - surfaceOffset.getX(previousIndex)) / SCENE_UNITS_PER_METER;
+    const centralDelta = (centralBlendOffset.getX(currentIndex)
+      - centralBlendOffset.getX(previousIndex)) / SCENE_UNITS_PER_METER;
+    const localizedDelta = (localizedFeatureOffset.getX(currentIndex)
+      - localizedFeatureOffset.getX(previousIndex)) / SCENE_UNITS_PER_METER;
     const baseDelta = totalDelta - centralDelta;
     const centralbridgeDelta = centralDelta - localizedDelta;
     const components = {

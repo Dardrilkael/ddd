@@ -60,6 +60,38 @@ function trunkPoint(f, angle, H) {
   return [r * Math.sin(angle), r * Math.cos(angle) + trunk(f, 1) * H, 0];
 }
 
+// Bust correction, fitted to the front surface of a reference scan (left and
+// right averaged, relative to the sternum). The radius table samples every 15
+// degrees, too coarse to carry this shape. Lengths are fractions of stature.
+const BUST = Object.freeze({
+  depth: 0.01143, x: 0.05653, f: 0.7377,
+  lateral: 0.03141, medial: 0.02827, upper: 0.03769, lower: 0.02827, // half-widths at half depth
+  midline: 0.03141, fadeIn: [0.6941, 0.7192], fadeOut: [0.7726, 0.7977]
+});
+
+// Small forward landmark at each bust apex. Its width is close to the mesh spacing.
+const NIPPLE = Object.freeze({height: 0.0025, halfWidth: 0.0038, x: 0.05025, f: 0.7312});
+
+function nipple(x, f) {
+  const d2 = (Math.abs(x) - NIPPLE.x) ** 2 + (f - NIPPLE.f) ** 2;
+  return NIPPLE.height * Math.exp(-Math.LN2 * d2 / NIPPLE.halfWidth ** 2);
+}
+
+/** Forward offset (H) at lateral position x (H), height f and section angle. */
+function bust(x, f, angle) {
+  const height = smooth((f - BUST.fadeIn[0]) / (BUST.fadeIn[1] - BUST.fadeIn[0]))
+    * smooth((BUST.fadeOut[1] - f) / (BUST.fadeOut[1] - BUST.fadeOut[0]));
+  const facing = smooth((Math.cos(angle) - 0.2) / 0.5); // front of the trunk only
+  if (height === 0 || facing === 0) return 0;
+  const df = f - BUST.f;
+  const sum = [x, -x].reduce((total, side) => {
+    const dx = side - BUST.x;
+    return total + Math.exp(-Math.LN2 * ((dx / (dx > 0 ? BUST.lateral : BUST.medial)) ** 2
+      + (df / (df > 0 ? BUST.upper : BUST.lower)) ** 2));
+  }, 0);
+  return BUST.depth * sum * smooth(Math.abs(x) / BUST.midline) * height * facing;
+}
+
 function trunkHeights(f0) {
   const span = (a, b, n) => Array.from({length: n}, (_, i) => a + (b - a) * i / n);
   const lower = Math.ceil((L.armpit - f0) / 0.0035);
@@ -119,6 +151,8 @@ function buildTrunk(mesh, {H, floorZ, offsetY, seam, abduction}) {
           p[k] += delta * (2 * t3 - 3 * t2 + 1) + slope * span * (t3 - 2 * t2 + t);
         }
       }
+      p[1] += (bust(p[0] / H, f, a)
+        + (Math.cos(a) > 0 ? nipple(p[0] / H, f) : 0)) * H;
       return mesh.vertex(p);
     });
   });

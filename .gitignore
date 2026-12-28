@@ -7,3 +7,7 @@ Thumbs.db
 # Local parametric body data; keep this runtime payload out of source control.
 /body-surface-data.json
 /models/
+
+# Local anatomy reference scans used by the optional inner-bridge comparison.
+/reference/*.stl
+/reference/*.stl.gz

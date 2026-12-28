@@ -103,3 +103,7 @@ window.__FABRIC_APP__.handRig.reset();
 A number applies a decreasing curl to all three joints. An array supplies `[mcp, pip, dip]`; an object supplies named joint angles. Wrist roll and flex are optional. Omitted fingers return to their rest pose on each call. Nail plates follow the distal finger joints.
 
 The surface generator and deformation code in `src/fabric/upper-body/sdf-hand.js` and `sdf-hand-rig.js` are adapted from [sleepy-character-lab/research/lace-study](https://github.com/sleepy-zone/sleepy-character-lab/tree/main/research/lace-study). Those files are subject to the PolyForm Noncommercial 1.0.0 license; the required notice and license URL are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Commercial use of those derived files requires separate permission from the licensor.
+
+## Joints
+
+Use **Walk**, **Wave** or the sliders under **Joints** to pose the spine, shoulders, elbows, wrists, hips, knees and ankles (`src/fabric/joints.js`). The skirt and legwear are simulated on the fitting pose only, so they are hidden until **Reset pose**.

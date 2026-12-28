@@ -10,7 +10,15 @@ const required = [
   'src/fabric/body.js', 'src/fabric/parametric-body.js', 'src/fabric/geometry.js',
   'src/fabric/drape.js', 'src/fabric/hosiery.js', 'src/fabric/studio.js',
   'src/fabric/main.js', 'src/fabric/fold-profile.js', 'src/fabric/soft-skin.js',
-  'src/fabric/hand-rig.js', 'tools/test-hand-rig.mjs',
+  'src/fabric/hand-rig.js', 'src/fabric/upper-body/sdf-hand.js',
+  'src/fabric/upper-body/sdf-hand-rig.js', 'src/fabric/joints.js',
+  'src/fabric/skeleton.js', 'src/fabric/muscles.js', 'src/fabric/follow.js',
+  'tools/test-hand-rig.mjs', 'tools/test-sdf-hand.mjs', 'tools/test-joints.mjs',
+  'tools/test-upper-body.mjs',
+  'tools/test-inner-bridge.mjs', 'tools/export-inner-bridge-reference.mjs',
+  'tools/compare-inner-bridge-reference.py', 'tools/requirements-inner-bridge-reference.txt',
+  'docs/inner-bridge-reference-comparison.md', 'docs/upper-body.md',
+  'THIRD_PARTY_NOTICES.md',
   'tools/test-geometry.mjs', 'tools/test-soft-skin.mjs', 'tools/test-body-surface.mjs',
   'tools/test-browser.mjs'
 ];
@@ -31,16 +39,22 @@ const parametricBody = fs.readFileSync(path.join(root, 'src/fabric/parametric-bo
 assert.match(parametricBody, /createParametricBody/);
 assert.match(parametricBody, /userData\.bodySurface/);
 assert.match(parametricBody, /table-driven cubic-Hermite parametric surface/);
-assert.match(parametricBody, /profile: 'anatomical-inner-thigh-landmarks-v2'/);
-assert.match(parametricBody, /centralRegion: 'continuous neutral surface with blended anterior and posterior pelvic transitions'/);
-assert.match(parametricBody, /localizedFeatureAmplitudeMeters:\s*0/);
-assert.match(parametricBody, /maximumLocalizedFeatureDisplacementMeters:\s*0/);
-assert.doesNotMatch(parametricBody, /localizedFeatureContour|landmarkProfile/i);
+assert.match(parametricBody, /profile: 'anatomical-inner-thigh-bridge-v2'/);
+assert.match(parametricBody, /const REFERENCE_CM = 0\.04824121/);
+assert.match(parametricBody, /const SCENE_UNITS_PER_METER = REFERENCE_CM \* 100/);
+assert.match(parametricBody, /maximumDisplacementMeters:/);
+assert.match(parametricBody, /maximumCentralBlendDisplacementMeters:/);
 
 const main = fs.readFileSync(path.join(root, 'src/fabric/main.js'), 'utf8');
 assert.match(main, /loadBodySurfaceData/);
 assert.match(main, /createBody/);
 assert.match(main, /createHandRig/);
+const upperBody = fs.readFileSync(path.join(root, 'src/fabric/upper-body/upper-body.js'), 'utf8');
+assert.match(upperBody, /shoulderMuscle/);
+assert.match(upperBody, /armStart/);
+assert.match(upperBody, /wristFrame/);
+assert.match(upperBody, /wristBoundary/);
+assert.match(upperBody, /handGeometry: 'separate-sdf'/);
 assert.doesNotMatch(main, /runtime-capture|createProceduralLowerBody|createUpperBody|createHeadAndArms/i);
 
 const softSkin = fs.readFileSync(path.join(root, 'src/fabric/soft-skin.js'), 'utf8');
@@ -49,6 +63,8 @@ assert.match(html, /id="skinFirmness"/);
 
 const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
 assert.match(readme, /garment construction|apparel fitting/i);
+assert.match(readme, /## Articulated hands/);
+assert.match(readme, /## Joints/);
 
 const bodyDataPath = path.join(root, 'body-surface-data.json');
 if (fs.existsSync(bodyDataPath)) {

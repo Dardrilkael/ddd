@@ -18,8 +18,51 @@ const COMPRESSED_EXTRA = COMPRESSED_ROWS * (COMPRESSED_FACTOR - 1);
 const TOTAL_ROWS = REGULAR_ROWS + COMPRESSED_EXTRA;
 const LOWER_FOOT_ROWS = 27;
 const BRIDGE_TRANSVERSE_SEGMENTS = 256;
+const REFERENCE_CM = 0.04824121; // studio units per STL centimetre
+const SCENE_UNITS_PER_METER = REFERENCE_CM * 100;
 const clamp = THREE.MathUtils.clamp;
 const lerp = THREE.MathUtils.lerp;
+
+// Approximate digitization of the supplied medial-gap plot.
+// Columns: distance below the fork (cm), measured gap between thighs (cm).
+const MEDIAL_GAP_PROFILE_CM = Object.freeze([
+  [0, 0], [0.5, 0.6], [1, 0.8], [1.5, 1.05], [2, 1.33], [2.5, 1.54],
+  [3, 1.72], [3.5, 1.84], [4, 1.94], [4.5, 2.05], [5, 2.25],
+  [5.5, 2.5], [6, 2.85], [6.5, 3.25], [7, 3.68], [7.5, 4.08],
+  [8, 4.47], [8.5, 5.3]
+]);
+
+// Scan-derived anterior commissure carry for the inner-thigh bridge.
+// Columns: height above the model's crotch fork (cm), anterior carry (cm).
+// Digitized from the per-part profile residuals against the bilateral-average
+// reference scan: the inner-bridge cells at 0.125-1.125 cm lateral, heights
+// -21.25 to -18.75 cm, sit 2.7 to 0.6 cm behind the reference while the leg
+// shells stay near it. The ~0.55 cm medial-band deficit the leg shells share
+// is subtracted first, so the carried bridge meets the legs' own medial level
+// instead of stepping past their junction.
+const COMMISSURE_CARRY_PROFILE_CM = Object.freeze([
+  [0, 2.30], [0.10, 2.16], [0.60, 1.11], [1.10, 0.79],
+  [1.60, 0.49], [2.10, 0.20], [2.60, 0.02], [3.10, 0]
+]);
+
+// Anatomical perineal detail for the bridge's rear band. The per-part
+// reference profiles measure only the anterior surface, so unlike the
+// commissure carry these carry no scan-derived residual: they encode the
+// bilateral-average perineum the plain chord strip was missing — the
+// perineal body mound just behind the fork, its flanking perineal
+// hollows, the ischioanal recesses around the anal transition, and a
+// faint posterior raphe line. All positions are physical: `arc` is the
+// distance (cm) behind the fork pole along the strip's section centres,
+// `lateral` the signed distance (cm) from the midline; amplitudes stay at
+// soft-tissue scale.
+const PERINEAL_DETAIL_CM = Object.freeze({
+  dome: {amplitude: 0.30, arc: 1.4, arcWidth: 0.9, lateral: 0, lateralWidth: 0.90},
+  perinealHollows: {amplitude: 0.13, arc: 1.7, arcWidth: 1.1, lateral: 1.5, lateralWidth: 0.90},
+  ischioanalFossae: {amplitude: 0.16, arc: 4.8, arcWidth: 1.1, lateral: 1.6, lateralWidth: 1.00},
+  analDip: {amplitude: 0.14, arc: 4.7, arcWidth: 1.0, lateral: 0, lateralWidth: 0.75},
+  raphe: {amplitude: 0.045, arcFrom: 1.8, arcTo: 5.2, lateral: 0, lateralWidth: 0.22}
+});
+
 
 function smooth(a, b, value) {
   const t = clamp((value - a) / (b - a), 0, 1);
@@ -28,6 +71,17 @@ function smooth(a, b, value) {
 
 function gaussian(value, center, width) {
   return Math.exp(-Math.pow((value - center) / width, 2));
+}
+
+function sampleReferenceProfile(table, coordinate, component = 1) {
+  if (coordinate <= table[0][0]) return table[0][component];
+  const last = table.at(-1);
+  if (coordinate >= last[0]) return last[component];
+  let index = 0;
+  while (index < table.length - 2 && coordinate > table[index + 1][0]) index++;
+  const a = table[index], b = table[index + 1];
+  return lerp(a[component], b[component],
+    (coordinate - a[0]) / (b[0] - a[0]));
 }
 
 function sampleHermite(table, slopes, coordinate, component) {
@@ -540,7 +594,36 @@ function createEvaluator(config) {
     return {rail, flank};
   })();
 
-  function seatAndPelvisCorrections(point, u, height, side) {
+  const medialGapBaselineCache = new Map();
+
+  // The scan-derived outer ridge and its medial recess sit beyond the bridge's
+  // narrow attachment span. Evaluate them on each mirrored front-medial leg
+  // surface so their measured lateral positions are represented in the mesh.
+  function foldOffsetsAt(point, u, sourceHeight, side) {
+    const theta = (u - 0.5) * TAU;
+    const medialFacing = -Math.sin(theta) * side;
+    const anteriorFacing = Math.cos(theta);
+    const frontMedialMask = smooth(0.30, 0.56, medialFacing)
+      * smooth(0.38, 0.62, anteriorFacing);
+    const heightMask = smooth(3.04, 3.15, sourceHeight)
+      * (1 - smooth(3.42, 3.54, sourceHeight))
+      * gaussian(sourceHeight, 3.30, 0.15);
+    const lateralDistance = Math.abs(point.x);
+    const outerCenter = lerp(0.082, 0.086, smooth(3.20, 3.40, sourceHeight));
+    const sulcusCenter = lerp(0.042, 0.046, smooth(3.20, 3.40, sourceHeight));
+    const outerMedialShoulder = smooth(0.052, 0.072, lateralDistance);
+    const sulcusSupport = smooth(0.018, 0.035, lateralDistance);
+    return {
+      outerLabiaOffset: (0.0028 * SCENE_UNITS_PER_METER)
+        * heightMask * frontMedialMask * outerMedialShoulder
+        * gaussian(lateralDistance, outerCenter, 0.0492),
+      interlabialSulcusOffset: -(0.00085 * SCENE_UNITS_PER_METER)
+        * heightMask * frontMedialMask * sulcusSupport
+        * gaussian(lateralDistance, sulcusCenter, 0.014)
+    };
+  }
+
+  function seatAndPelvisCorrections(point, u, height, side, skipGapCorrection = false) {
     const sourceHeight = height * HEIGHT;
     const lateral = Math.abs(point.x);
     const frontness = Math.cos((u - 0.5) * TAU);
@@ -615,6 +698,40 @@ function createEvaluator(config) {
         point.z += weight * sampleProfile(frontTurn, turnSlopes, angle, 3);
       }
     }
+
+    // Match the measured opening below the crotch fork. Compute the existing
+    // medial-front boundary once per height, then move the paired leg surfaces
+    // symmetrically so the bridge receives the same evaluator positions.
+    if (!skipGapCorrection && sourceHeight <= lowerFoldHeight) {
+      const belowForkCm = (lowerFoldHeight - sourceHeight) / REFERENCE_CM;
+      if (belowForkCm <= 11.5) {
+        const sampleDepth = Math.min(8.5, belowForkCm);
+        const targetHalfGap = 0.5
+          * sampleReferenceProfile(MEDIAL_GAP_PROFILE_CM, sampleDepth) * REFERENCE_CM;
+        const cacheKey = side + ':' + Math.round(sourceHeight * 1e6);
+        let currentHalfGap = medialGapBaselineCache.get(cacheKey);
+        if (currentHalfGap === undefined) {
+          // The front/medial silhouette is approximately 45 degrees from the
+          // anterior axis on each leg (u=0.375 on the right, 0.625 on the left).
+          const medialU = 0.5 - side / 8;
+          const medialPoint = seatAndPelvisCorrections(
+            mainBody(medialU, height, side), medialU, height, side, true);
+          currentHalfGap = side * medialPoint.x;
+          medialGapBaselineCache.set(cacheKey, currentHalfGap);
+        }
+        const theta = (u - 0.5) * TAU;
+        const medialDepth = -Math.sin(theta) * side;
+        const frontFacing = Math.max(0, Math.cos(theta));
+        const angularWeight = gaussian(medialDepth, Math.SQRT1_2, 0.34)
+          * gaussian(frontFacing, Math.SQRT1_2, 0.34);
+        const fadeBelowMeasuredRange = 1 - smooth(8.5, 11.5, belowForkCm);
+        point.x += side * (targetHalfGap - currentHalfGap)
+          * angularWeight * fadeBelowMeasuredRange;
+      }
+    }
+
+    const foldOffsets = foldOffsetsAt(point, u, sourceHeight, side);
+    point.z += foldOffsets.outerLabiaOffset + foldOffsets.interlabialSulcusOffset;
     return point;
   }
 
@@ -674,6 +791,7 @@ function createEvaluator(config) {
     sampleTorso: torsoAt,
     samplePelvis: basePelvis,
     sampleFoot: footSurface,
+    foldOffsetsAt,
     rowMap,
     rowIndex,
     startRow,
@@ -687,12 +805,22 @@ function createEvaluator(config) {
 
 function createLegGeometry(Three, evaluator, side) {
   const {rowMap, angleMap, edgeOffset, rowEase, surface, startRow, mirrorRow} = evaluator;
+  const columns = ANGULAR_SEGMENTS + 1;
+  const outerLabiaOffsets = new Float32Array(columns * (ROWS + 1));
+  const interlabialSulcusOffsets = new Float32Array(columns * (ROWS + 1));
   const geometry = buildGrid(ANGULAR_SEGMENTS, ROWS, (u, v, row, target) => {
     const mappedRow = rowMap(row);
     const adjusted = rowEase(mappedRow * HEIGHT, edgeOffset(angleMap(u, side), side));
     target.copy(surface(u, adjusted / HEIGHT, side, 0));
+    const foldOffsets = evaluator.foldOffsetsAt(target, u, adjusted, side);
+    const diagnosticIndex = row * columns + Math.round(u * ANGULAR_SEGMENTS);
+    outerLabiaOffsets[diagnosticIndex] = foldOffsets.outerLabiaOffset;
+    interlabialSulcusOffsets[diagnosticIndex] = foldOffsets.interlabialSulcusOffset;
     return target;
   }, side, startRow, mirrorRow, row => rowMap(row));
+  geometry.setAttribute('outerLabiaOffset', new Three.BufferAttribute(outerLabiaOffsets, 1));
+  geometry.setAttribute('interlabialSulcusOffset',
+    new Three.BufferAttribute(interlabialSulcusOffsets, 1));
   geometry.name = side < 0 ? 'Body parametric left skin' : 'Body parametric right skin';
   const drawStart = LOWER_FOOT_ROWS * ANGULAR_SEGMENTS * 6;
   geometry.setDrawRange(drawStart, geometry.index.count - drawStart);
@@ -705,7 +833,13 @@ function createLegGeometry(Three, evaluator, side) {
     compressedFactor: COMPRESSED_FACTOR,
     regularRows: REGULAR_ROWS,
     sourceDrawStartRow: LOWER_FOOT_ROWS,
-    sourceSideWedgeStartRow: startRow
+    sourceSideWedgeStartRow: startRow,
+    outerLabiaSurface: 'paired front-medial leg skin',
+    outerLabiaAmplitudeMeters: 0.0028,
+    outerLabiaCenterMetersFromMidline: [0.017, 0.0178],
+    outerLabiaSigmaMeters: 0.0102,
+    interlabialSulcusDepthMeters: 0.00085,
+    interlabialSulcusCenterMetersFromMidline: [0.0087, 0.0095]
   };
   return geometry;
 }
@@ -1354,13 +1488,22 @@ function matchBridgeSeamCurvature(bridgeGeometry, legGeometries, transverseSegme
         normal[0] * tangentAlong[1] - normal[1] * tangentAlong[0]);
       if (!tangentAcross) { curvatureFitFallbackRows++; continue; }
 
+      const probeColumn = Math.min(8, reach);
+      const probePoint = pointAt(base + inwardStep * probeColumn);
+      const probeSpan = Math.hypot(
+        probePoint[0] - origin[0],
+        probePoint[1] - origin[1],
+        probePoint[2] - origin[2]
+      );
+      const correctionReach = probeSpan < 2e-5 ? Math.min(reach, 8) : reach;
+
       const fitted = fitBridgeLegCurvature(
         hit.geometry, adjacency[hit.legIndex], hit.index, origin, normal, tangentAlong, tangentAcross);
       if (!fitted) curvatureFitFallbackRows++;
       const curvature = fitted ? [fitted.kAlong, fitted.kCross, fitted.kAcross] : [0, 0, 0];
       const fitRms = fitted ? fitted.rmsMeters : null;
 
-      for (let column = 1; column <= reach; column++) {
+      for (let column = 1; column <= correctionReach; column++) {
         const index = base + inwardStep * column;
         const dx = position.getX(index) - origin[0];
         const dy = position.getY(index) - origin[1];
@@ -1370,7 +1513,7 @@ function matchBridgeSeamCurvature(bridgeGeometry, legGeometries, transverseSegme
         const height = dx * normal[0] + dy * normal[1] + dz * normal[2];
         const targetHeight = 0.5 * (
           curvature[0] * x * x + 2 * curvature[1] * x * y + curvature[2] * y * y);
-        const t = column / reach, ease = t * t * t * (t * (t * 6 - 15) + 10);
+        const t = column / correctionReach, ease = t * t * t * (t * (t * 6 - 15) + 10);
         const correctedHeight = targetHeight + ease * (height - targetHeight);
         const correction = correctedHeight - height;
         if (correction !== 0) {
@@ -1389,7 +1532,7 @@ function matchBridgeSeamCurvature(bridgeGeometry, legGeometries, transverseSegme
         firstDelta[0] * normal[0] + firstDelta[1] * normal[1] + firstDelta[2] * normal[2]) / firstLength))
         * 180 / Math.PI;
       const bridgeAcrossFit = fitBridgeAcrossCurvature(
-        position, base, inwardStep, reach, normal, tangentAcross);
+        position, base, inwardStep, correctionReach, normal, tangentAcross);
       const curvatureDeviation = bridgeAcrossFit
         ? Math.abs(bridgeAcrossFit.curvaturePerMeter - curvature[2])
         : NaN;
@@ -1526,6 +1669,21 @@ function weldNearDuplicateBridgeRowVertices(
     );
 
     if (area <= minimumTriangleArea) {
+      console.error('[bridge-weld-debug]', JSON.stringify({
+        triangle: i / 3,
+        source: [source[i], source[i + 1], source[i + 2]],
+        remapped: [a, b, c],
+        grid: [a, b, c].map(vertex => ({
+          row: Math.floor(vertex / columns),
+          column: vertex % columns
+        })),
+        positions: [a, b, c].map(vertex => [
+          position.getX(vertex),
+          position.getY(vertex),
+          position.getZ(vertex)
+        ]),
+        area
+      }));
       throw new Error(
         'Seam correction created a non-weldable degenerate bridge triangle '
         + (i / 3) + ': ' + area + ' m².'
@@ -1580,8 +1738,10 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     const up = surface(u, (height + e) / HEIGHT, 1).sub(surface(u, (height - e) / HEIGHT, 1));
     const normal = along.cross(up).normalize();
     const slope = normal.x / Math.max(0.2, normal.y * ny + normal.z * nz);
-    const limit = lerp(0.62, 0.24, smooth(-0.58, 0.48, nz)) + 0.56 * gaussian(nz, 0, 0.43);
-    const bow = 0.12 * width * limit * Math.tanh(slope / limit) * (1 - 0.16 * inside);
+    // Allow slightly more normal excursion so adductor/groove contours read
+    // clearly without the bridge ballooning outward.
+    const limit = lerp(0.68, 0.28, smooth(-0.58, 0.48, nz)) + 0.60 * gaussian(nz, 0, 0.43);
+    const bow = 0.12 * width * limit * Math.tanh(slope / limit) * (1 - 0.14 * inside);
     const relief = 0 * (1 - inside) * smooth(0.022, 0.087, width)
       * smooth(-0.17, -0.03, a.z) * (1 - smooth(3.29, 3.51, a.y));
     return {a, b, ny, nz, width, bow, relief, inside, height, angle};
@@ -1597,126 +1757,291 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   }
   for (let row = startRow + 1; row <= mirrorRow; row++) sections.push(edge(-ANGULAR_LIMIT, row));
 
+  // The crotch fork is the lowest bridge section. The commissure carry profile
+  // is anchored to it, so the table stays in physical centimetres above the
+  // fork even if the leg-opening tables are later refitted.
+  const forkHeight = sections.reduce(
+    (minimum, section) => Math.min(minimum, section.height), Infinity);
+  // Signed arc position around the fork pole for every section: negative along
+  // the anterior strip (front wedge rows and front under-arc), zero at the
+  // pole, positive through the perineal rear.
+  const sectionFrontArc = sections.map(section =>
+    Math.atan2(Math.sin(section.angle - Math.PI), Math.cos(section.angle - Math.PI)));
+  // Per-section carry magnitude: the measured height profile gated to the
+  // anterior strip. Both factors are row-quantised, so adjacent sections could
+  // otherwise step by more than a millimetre of carry and crease the strip.
+  // A [1 4 6 4 1]/16 average across neighbouring sections keeps the field
+  // smooth between rows; the per-vertex edge fade below still vanishes on
+  // collapsed pole rows, so the blur cannot un-collapse them.
+  const sectionCarryCm = sections.map((section, row) =>
+    sampleReferenceProfile(COMMISSURE_CARRY_PROFILE_CM,
+      (section.height - forkHeight) / REFERENCE_CM)
+    * (1 - smooth(0.04 * Math.PI, 0.16 * Math.PI, sectionFrontArc[row])));
+  const smoothedSectionCarryCm = sectionCarryCm.map((value, row) => {
+    if (value <= 0) return 0; // keep the blur inside the table's active band
+    const at = offset => sectionCarryCm[clamp(row + offset, 0, sectionCarryCm.length - 1)];
+    return (at(-2) + 4 * at(-1) + 6 * value + 4 * at(1) + at(2)) / 16;
+  });
+
+  // Perineal detail anchor: physical rearward arc distance from the fork
+  // pole along the strip's section centres (negative on the anterior
+  // side). Like the carry's height table this keeps the perineal windows
+  // in centimetres from the anatomical fork even if the leg-opening tables
+  // are later refitted.
+  const forkRow = sections.reduce(
+    (minimum, section, row) => (section.height < sections[minimum].height ? row : minimum), 0);
+  const sectionCentre = row => sections[row].a.clone().lerp(sections[row].b, 0.5);
+  const sectionRearArcCm = new Array(sections.length);
+  sectionRearArcCm[forkRow] = 0;
+  for (let row = forkRow + 1; row < sections.length; row++) {
+    sectionRearArcCm[row] = sectionRearArcCm[row - 1]
+      + sectionCentre(row).distanceTo(sectionCentre(row - 1)) / REFERENCE_CM;
+  }
+  for (let row = forkRow - 1; row >= 0; row--) {
+    sectionRearArcCm[row] = sectionRearArcCm[row + 1]
+      - sectionCentre(row).distanceTo(sectionCentre(row + 1)) / REFERENCE_CM;
+  }
+
+  // Per-section perineal relief windows. Each window is [1 4 6 4 1]/16
+  // blurred across sections (the chain is row-quantised, same treatment as
+  // the carry), then masked rear-only — exactly zero through the pole and
+  // the whole anterior strip — and trimmed past the anal transition so the
+  // detail is confined to the perineum, not merely asymptotic there.
+  const perinealWindows = sections.map((section, row) => {
+    const arc = sectionRearArcCm[row];
+    return {
+      dome: PERINEAL_DETAIL_CM.dome.amplitude
+        * gaussian(arc, PERINEAL_DETAIL_CM.dome.arc, PERINEAL_DETAIL_CM.dome.arcWidth),
+      hollows: -PERINEAL_DETAIL_CM.perinealHollows.amplitude
+        * gaussian(arc, PERINEAL_DETAIL_CM.perinealHollows.arc, PERINEAL_DETAIL_CM.perinealHollows.arcWidth),
+      fossae: -PERINEAL_DETAIL_CM.ischioanalFossae.amplitude
+        * gaussian(arc, PERINEAL_DETAIL_CM.ischioanalFossae.arc, PERINEAL_DETAIL_CM.ischioanalFossae.arcWidth),
+      analDip: -PERINEAL_DETAIL_CM.analDip.amplitude
+        * gaussian(arc, PERINEAL_DETAIL_CM.analDip.arc, PERINEAL_DETAIL_CM.analDip.arcWidth),
+      raphe: PERINEAL_DETAIL_CM.raphe.amplitude
+        * smooth(PERINEAL_DETAIL_CM.raphe.arcFrom, PERINEAL_DETAIL_CM.raphe.arcFrom + 1.0, arc)
+        * (1 - smooth(PERINEAL_DETAIL_CM.raphe.arcTo - 1.2, PERINEAL_DETAIL_CM.raphe.arcTo, arc))
+    };
+  });
+  const blurPerinealWindow = key => perinealWindows.map((window, row) => {
+    const at = offset => perinealWindows[clamp(row + offset, 0, perinealWindows.length - 1)][key];
+    return (at(-2) + 4 * at(-1) + 6 * window[key] + 4 * at(1) + at(2)) / 16
+      * smooth(0.005 * Math.PI, 0.05 * Math.PI, sectionFrontArc[row])
+      * (1 - smooth(5.0, 5.8, sectionRearArcCm[row]));
+  });
+  const sectionDomeCm = blurPerinealWindow('dome');
+  const sectionPerinealHollowCm = blurPerinealWindow('hollows');
+  const sectionIschioanalFossaCm = blurPerinealWindow('fossae');
+  const sectionAnalDipCm = blurPerinealWindow('analDip');
+  const sectionRapheCm = blurPerinealWindow('raphe');
+
+  // The raw bulge direction flips hard where the strip turns from the
+  // under-arc onto the rear wall: the boundary-tangent perpendicular
+  // rotates through the tangent degeneracy at that corner, so relief
+  // riding it would kink the surface across two sections. Displace the
+  // perineal relief along the five-section average of the bulge
+  // directions instead — it equals the raw direction along the slow arcs
+  // and rotates smoothly through the turn, pointing along the corner's
+  // outer bisector, which is the anatomically outward direction there.
+  const sectionOutward = sections.map((section, row) => {
+    let y = 0;
+    let z = 0;
+    for (let offset = -2; offset <= 2; offset++) {
+      const at = sections[clamp(row + offset, 0, sections.length - 1)];
+      y += at.ny;
+      z += at.nz;
+    }
+    const length = Math.hypot(y, z) || 1;
+    return [y / length, z / length];
+  });
+
   let maximumAddedContourDisplacement = 0;
   let maximumCentralBlendDisplacement = 0;
   let maximumLocalizedFeatureDisplacement = 0;
+  let maximumCleftDisplacement = 0;
+  let maximumVulvarFoldDisplacement = 0;
+  let maximumOuterLabiaDisplacement = 0;
+  let maximumInnerLabiaDisplacement = 0;
+  let maximumInterlabialSulcusDepth = 0;
+  let maximumCommissureCarryDisplacement = 0;
+  let maximumPerinealReliefDisplacement = 0;
   const bridgeColumns = BRIDGE_TRANSVERSE_SEGMENTS + 1;
   const contourOffsets = new Float32Array(bridgeColumns * sections.length);
   const centralBlendOffsets = new Float32Array(bridgeColumns * sections.length);
   const localizedFeatureOffsets = new Float32Array(bridgeColumns * sections.length);
+  const cleftOffsets = new Float32Array(bridgeColumns * sections.length);
+  const vulvarFoldOffsets = new Float32Array(bridgeColumns * sections.length);
+  const outerLabiaOffsets = new Float32Array(bridgeColumns * sections.length);
+  const innerLabiaOffsets = new Float32Array(bridgeColumns * sections.length);
+  const interlabialSulcusOffsets = new Float32Array(bridgeColumns * sections.length);
+  const commissureCarryOffsets = new Float32Array(bridgeColumns * sections.length);
+  const perinealOffsets = new Float32Array(bridgeColumns * sections.length);
   const geometry = buildGrid(BRIDGE_TRANSVERSE_SEGMENTS, sections.length - 1, (u, v, row, target) => {
     const s = sections[row];
     const arc = 4 * u * (1 - u);
     const edgeEnvelope = arc * arc;
 
-    // The adductor mass is broad rather than a pair of isolated muscle knots.
-    // Its medial position and width change gradually as the bridge approaches
-    // the central body transition.
-    // --- Anatomical landmarks ---
-    // Longitudinal orientation along the inner arc: sin(angle) > 0 is
-    // anterior (front of thigh); sin(angle) < 0 is posterior (back of thigh).
-    const anterior = smooth(-0.35, 0.35, Math.sin(s.angle));
-    const posterior = 1 - anterior;
-    const midGap = gaussian(u, 0.5, 0.22);
-    const proximal = smooth(3.18, 3.42, s.height);
-
-    // Broad adductor mass, moving proximally and toward the middle of the thigh.
-    const adductorCenter = lerp(0.235, 0.31, proximal);
-    const adductorWidth = lerp(0.155, 0.185, proximal);
-    const adductorBelly = gaussian(u, adductorCenter, adductorWidth)
+    // Paired adductor masses define the main inner-thigh contours.
+    const proximalConvergence = smooth(3.16, 3.46, s.height);
+    const adductorCenter = lerp(0.255, 0.315, proximalConvergence);
+    const adductorWidth = lerp(0.165, 0.195, proximalConvergence);
+    const pairedThighContours = gaussian(u, adductorCenter, adductorWidth)
       + gaussian(u, 1 - adductorCenter, adductorWidth);
-    const adductorWindow = smooth(3.06, 3.18, s.height)
-      * (1 - smooth(3.44, 3.58, s.height));
+    const adductorWindow = smooth(3.02, 3.12, s.height)
+      * (1 - smooth(3.46, 3.60, s.height));
 
-    // Adductor longus: narrower anterior belly.
-    const longusCenter = lerp(0.30, 0.34, proximal);
-    const longus = gaussian(u, longusCenter, 0.10)
-      + gaussian(u, 1 - longusCenter, 0.10);
-    const longusWindow = smooth(3.14, 3.24, s.height)
-      * (1 - smooth(3.40, 3.52, s.height)) * anterior;
+    // Shallow central separation, strongest through the proximal transition.
+    const midlineGroove = gaussian(u, 0.5, lerp(0.055, 0.09, proximalConvergence));
+    const midlineWindow = smooth(3.04, 3.16, s.height)
+      * (1 - smooth(3.30, 3.44, s.height));
 
-    // Adductor magnus: deeper posteromedial mass.
-    const magnusCenter = lerp(0.19, 0.24, proximal);
-    const magnus = gaussian(u, magnusCenter, 0.13)
-      + gaussian(u, 1 - magnusCenter, 0.13);
-    const magnusWindow = smooth(3.08, 3.20, s.height)
-      * (1 - smooth(3.40, 3.56, s.height))
-      * (0.55 + 0.45 * posterior);
+    // Paired gracilis sweeps track the medial edges of the thigh contours.
+    const gracilisCenter = lerp(0.105, 0.135, proximalConvergence);
+    const gracilisSweep = gaussian(u, gracilisCenter, 0.065)
+      + gaussian(u, 1 - gracilisCenter, 0.065);
+    const gracilisWindow = smooth(3.0, 3.14, s.height)
+      * (1 - smooth(3.36, 3.52, s.height));
 
-    // Gracilis: thin, medial strap.
-    const gracilisCenter = lerp(0.115, 0.14, proximal);
-    const gracilis = gaussian(u, gracilisCenter, 0.07)
-      + gaussian(u, 1 - gracilisCenter, 0.07);
-    const gracilisWindow = smooth(3.02, 3.14, s.height)
-      * (1 - smooth(3.42, 3.60, s.height));
-
-    // Pectineus: superior-anterior contour.
-    const pectineusCenter = lerp(0.34, 0.38, proximal);
-    const pectineus = gaussian(u, pectineusCenter, 0.09)
-      + gaussian(u, 1 - pectineusCenter, 0.09);
-    const pectineusWindow = smooth(3.36, 3.44, s.height)
-      * (1 - smooth(3.52, 3.62, s.height)) * anterior;
-
-    // Sartorius: narrow anterior sweep.
-    const sartoriusCenter = lerp(0.42, 0.30, proximal);
-    const sartorius = gaussian(u, sartoriusCenter, 0.06)
-      + gaussian(u, 1 - sartoriusCenter, 0.06);
-    const sartoriusWindow = smooth(3.28, 3.40, s.height)
-      * (1 - smooth(3.52, 3.66, s.height)) * anterior;
-
-    // Blended anterior and posterior folds at the thigh/pelvis transition.
-    const inguinal = gaussian(s.height, 3.42, 0.055) * midGap
-      * smooth(0.15, 0.55, anterior);
-    const gluteal = gaussian(s.height, 3.36, 0.075) * midGap
-      * smooth(0.15, 0.55, posterior);
-
-    // Subtle posteromedial ischial support contour.
-    const ischial = gaussian(s.height, 3.28, 0.06)
-      * (gaussian(u, 0.20, 0.09) + gaussian(u, 0.80, 0.09))
-      * smooth(0.25, 0.75, posterior);
-
-    // Low-amplitude central soft-tissue transition, not a discrete feature.
-    const perineum = gaussian(s.height, 3.20, 0.075) * midGap;
+    // A restrained ridge marks the upper tendon transition.
+    const tendonBoundary = smooth(3.44, 3.56, s.height)
+      * (1 - smooth(3.68, 3.80, s.height));
+    const tendonRidge = gaussian(u, 0.25, 0.12) + gaussian(u, 0.75, 0.12);
 
     const widthSupport = clamp(s.width / 0.18, 0.45, 1);
     const surfaceContour = s.inside * widthSupport * (
-      0.0032 * adductorWindow * adductorBelly
-      + 0.0016 * longusWindow * longus
-      + 0.0018 * magnusWindow * magnus
-      + 0.0006 * gracilisWindow * gracilis
-      + 0.0012 * pectineusWindow * pectineus
-      + 0.0008 * sartoriusWindow * sartorius
-      - 0.0022 * inguinal
-      - 0.0028 * gluteal
-      + 0.0015 * ischial
-      + 0.0012 * perineum
+      0.008 * adductorWindow * pairedThighContours
+      + 0.0015 * gracilisWindow * gracilisSweep
+      - 0.003 * midlineWindow * midlineGroove
+      + 0.0015 * tendonBoundary * tendonRidge
     );
+    const pelvicBlend = gaussian(s.height, 3.30, 0.26)
+      * gaussian(u, 0.5, 0.34);
+    const centralBlendOffset = edgeEnvelope * (0.002 * SCENE_UNITS_PER_METER) * pelvicBlend;
 
-    const pelvicBlend = gaussian(s.height, 3.34, 0.22)
-      * gaussian(u, 0.5, 0.30);
-    const centralBlendOffset = edgeEnvelope * 0.0014 * pelvicBlend;
-    const localizedFeatureOffset = 0;
-    const addedContourDisplacement = edgeEnvelope * surfaceContour + centralBlendOffset;
+    // A narrow, shallow midline cleft. It is strongest just above the fork,
+    // fades smoothly in height, and vanishes at both bridge attachment edges.
+    const cleftWindow = smooth(3.04, 3.15, s.height)
+      * (1 - smooth(3.39, 3.53, s.height));
+    const cleftGroove = gaussian(u, 0.5, 0.038);
+    const cleftOffset = -(0.003 * SCENE_UNITS_PER_METER) * edgeEnvelope * cleftWindow * cleftGroove;
+
+    // The narrow medial inner ridge remains on the bridge. The measured
+    // outer ridge and its neighbouring recess are evaluated on the paired
+    // front-medial leg skins, where the target lateral offsets are available.
+    const anteriorFace = (1 - s.inside) * smooth(-0.17, -0.03, s.a.z);
+    const lateralDistance = Math.abs((u - 0.5) * s.width);
+    const innerLabiaWindow = anteriorFace
+      * smooth(3.12, 3.20, s.height)
+      * (1 - smooth(3.40, 3.50, s.height))
+      * gaussian(s.height, 3.31, 0.13);
+    const innerLabiaCenter = lerp(0.0065, 0.0085, smooth(3.20, 3.38, s.height));
+    const foldEnvelope = edgeEnvelope;
+    const innerLabiaFold = gaussian(lateralDistance, innerLabiaCenter, 0.0048);
+    const innerLabiaOffset = foldEnvelope * (0.0014 * SCENE_UNITS_PER_METER)
+      * innerLabiaWindow * innerLabiaFold;
+    // Keep these bridge attributes present for the common CSV schema. Their
+    // non-zero values are now recorded on the paired leg geometries.
+    const outerLabiaOffset = 0;
+    const interlabialSulcusOffset = 0;
+    const vulvarFoldOffset = innerLabiaOffset;
+    const ischialWindow = gaussian(s.height, 3.62, 0.13);
+    const ischialBumps = gaussian(u, 0.14, 0.09) + gaussian(u, 0.86, 0.09);
+    const ischialFeature = edgeEnvelope * (0.003 * SCENE_UNITS_PER_METER) * ischialWindow * ischialBumps;
+
+    // Fade every added contour out where the strip narrows to a point;
+    // full-height offsets on a near-zero width fold the end rows over.
+    const taper = smooth(0, 0.14, s.width);
+    const localizedFeatureOffset = taper * ischialFeature;
+    const taperedCleftOffset = taper * cleftOffset;
+    const taperedVulvarFoldOffset = taper * vulvarFoldOffset;
+    const addedContourDisplacement = taper * (edgeEnvelope * surfaceContour
+      + centralBlendOffset + cleftOffset + vulvarFoldOffset) + localizedFeatureOffset;
     const column = Math.round(u * BRIDGE_TRANSVERSE_SEGMENTS);
     const offsetIndex = row * bridgeColumns + column;
     contourOffsets[offsetIndex] = addedContourDisplacement;
-    centralBlendOffsets[offsetIndex] = centralBlendOffset;
+    centralBlendOffsets[offsetIndex] = taper * centralBlendOffset;
     localizedFeatureOffsets[offsetIndex] = localizedFeatureOffset;
+    cleftOffsets[offsetIndex] = taperedCleftOffset;
     maximumAddedContourDisplacement = Math.max(
       maximumAddedContourDisplacement, Math.abs(addedContourDisplacement));
     maximumCentralBlendDisplacement = Math.max(
-      maximumCentralBlendDisplacement, Math.abs(centralBlendOffset));
+      maximumCentralBlendDisplacement, Math.abs(taper * centralBlendOffset));
     maximumLocalizedFeatureDisplacement = Math.max(
       maximumLocalizedFeatureDisplacement, Math.abs(localizedFeatureOffset));
+    maximumCleftDisplacement = Math.max(
+      maximumCleftDisplacement, Math.abs(taperedCleftOffset));
+    vulvarFoldOffsets[offsetIndex] = taperedVulvarFoldOffset;
+    outerLabiaOffsets[offsetIndex] = outerLabiaOffset * taper;
+    innerLabiaOffsets[offsetIndex] = innerLabiaOffset * taper;
+    interlabialSulcusOffsets[offsetIndex] = interlabialSulcusOffset * taper;
+    maximumVulvarFoldDisplacement = Math.max(
+      maximumVulvarFoldDisplacement, Math.abs(taperedVulvarFoldOffset));
+    maximumOuterLabiaDisplacement = Math.max(
+      maximumOuterLabiaDisplacement, outerLabiaOffset * taper);
+    maximumInnerLabiaDisplacement = Math.max(
+      maximumInnerLabiaDisplacement, innerLabiaOffset * taper);
+    maximumInterlabialSulcusDepth = Math.max(
+      maximumInterlabialSulcusDepth, Math.abs(interlabialSulcusOffset * taper));
+
+    // Scan-derived anterior commissure carry. The averaged reference keeps a
+    // nearly flat anterior surface across the fork, while the plain
+    // chord-plus-bulge strip hangs 1-2.8 cm behind it between the attachment
+    // edges. Carry the anterior rows forward by the measured profile instead
+    // of scaling the bulge: the offset vanishes at both attachment edges (the
+    // seam vertices must stay on the legs) and fades through the fork pole
+    // into the perineal rear, so the commissure folds instead of spiking.
+    const commissureCarryOffset = smoothedSectionCarryCm[row] * REFERENCE_CM
+      * smooth(0.0004, 0.008, Math.min(u, 1 - u) * s.width);
+    commissureCarryOffsets[offsetIndex] = commissureCarryOffset;
+    maximumCommissureCarryDisplacement = Math.max(
+      maximumCommissureCarryDisplacement, Math.abs(commissureCarryOffset));
+
+    // Anatomical perineal detail on the rear band: perineal body mound,
+    // flanking perineal hollows, ischioanal recesses and a faint posterior
+    // raphe line over the anal-transition dip, displacing along the
+    // section's own outward direction (which matches the rendered mesh
+    // normal) exactly like the bow so the strip stays smooth. Signed
+    // lateral keeps every term bilaterally symmetric, and the edge
+    // envelope plus taper keep the seams and the collapsing apex rows
+    // untouched.
+    const signedLateralCm = (u - 0.5) * s.width / REFERENCE_CM;
+    const pairedLateral = (lateral, width) =>
+      gaussian(signedLateralCm, lateral, width) + gaussian(signedLateralCm, -lateral, width);
+    const perinealRelief = edgeEnvelope * taper * REFERENCE_CM * (
+      sectionDomeCm[row] * gaussian(signedLateralCm, 0, PERINEAL_DETAIL_CM.dome.lateralWidth)
+      + sectionPerinealHollowCm[row]
+        * pairedLateral(PERINEAL_DETAIL_CM.perinealHollows.lateral, PERINEAL_DETAIL_CM.perinealHollows.lateralWidth)
+      + sectionIschioanalFossaCm[row]
+        * pairedLateral(PERINEAL_DETAIL_CM.ischioanalFossae.lateral, PERINEAL_DETAIL_CM.ischioanalFossae.lateralWidth)
+      + sectionAnalDipCm[row] * gaussian(signedLateralCm, 0, PERINEAL_DETAIL_CM.analDip.lateralWidth)
+      + sectionRapheCm[row] * gaussian(signedLateralCm, 0, PERINEAL_DETAIL_CM.raphe.lateralWidth)
+    );
+    perinealOffsets[offsetIndex] = perinealRelief;
+    maximumPerinealReliefDisplacement = Math.max(
+      maximumPerinealReliefDisplacement, Math.abs(perinealRelief));
+
     const bulge = arc * (s.bow - s.relief * arc * gaussian((u - 0.5) * s.width, 0, 0.029))
       + addedContourDisplacement;
     target.copy(s.a).lerp(s.b, u);
     target.y += s.ny * bulge;
     target.z += s.nz * bulge;
+    target.z += commissureCarryOffset;
+    target.y += sectionOutward[row][0] * perinealRelief;
+    target.z += sectionOutward[row][1] * perinealRelief;
   });
   geometry.setAttribute('surfaceOffset', new Three.BufferAttribute(contourOffsets, 1));
   geometry.setAttribute('centralBlendOffset', new Three.BufferAttribute(centralBlendOffsets, 1));
   geometry.setAttribute('localizedFeatureOffset', new Three.BufferAttribute(localizedFeatureOffsets, 1));
+  geometry.setAttribute('cleftOffset', new Three.BufferAttribute(cleftOffsets, 1));
+  geometry.setAttribute('vulvarFoldOffset', new Three.BufferAttribute(vulvarFoldOffsets, 1));
+  geometry.setAttribute('outerLabiaOffset', new Three.BufferAttribute(outerLabiaOffsets, 1));
+  geometry.setAttribute('innerLabiaOffset', new Three.BufferAttribute(innerLabiaOffsets, 1));
+  geometry.setAttribute('interlabialSulcusOffset',
+    new Three.BufferAttribute(interlabialSulcusOffsets, 1));
+  geometry.setAttribute('commissureCarryOffset',
+    new Three.BufferAttribute(commissureCarryOffsets, 1));
+  geometry.setAttribute('perinealOffset',
+    new Three.BufferAttribute(perinealOffsets, 1));
   const columns = BRIDGE_TRANSVERSE_SEGMENTS + 1;
   const rowCount = geometry.getAttribute('position').count / columns;
   const positionArray = geometry.getAttribute('position').array;
@@ -1823,14 +2148,35 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     transverseSegments: BRIDGE_TRANSVERSE_SEGMENTS,
     longitudinalSections: sections.length,
     sectionHeightsMeters: sections.map(section => section.height),
-    profile: 'anatomical-inner-thigh-landmarks-v2',
-    contour: 'blended adductor, gracilis, pectineus and sartorius contours',
-    centralRegion: 'continuous neutral surface with blended anterior and posterior pelvic transitions',
-    centralBlendAmplitudeMeters: 0.0014,
-    localizedFeatureAmplitudeMeters: 0,
-    maximumDisplacementMeters: maximumAddedContourDisplacement,
-    maximumCentralBlendDisplacementMeters: maximumCentralBlendDisplacement,
-    maximumLocalizedFeatureDisplacementMeters: 0,
+    profile: 'anatomical-inner-thigh-bridge-v2',
+    contour: 'paired adductor masses, gracilis ridges, midline separation groove, ischial landmarks',
+    centralRegion: 'perineal pelvic-floor transition: perineal body mound, flanking perineal hollows, ischioanal recesses, anal-transition dip and posterior raphe line',
+    vulvarContour: 'narrow medial inner-labial ridge blended into the bridge; outer ridge and recessed sulcus carried by paired front-medial leg surfaces',
+    outerLabiaSurface: 'paired front-medial leg skins',
+    interlabialSulcusSurface: 'paired front-medial leg skins',
+    commissureCarry: 'scan-derived anterior carry of the front wedge rows and front under-arc toward the reference plateau',
+    commissureCarryProfileCm: COMMISSURE_CARRY_PROFILE_CM,
+    maximumCommissureCarryMeters: maximumCommissureCarryDisplacement / SCENE_UNITS_PER_METER,
+    commissureCarryEdgeFadeSceneUnits: [0.0004, 0.008],
+    sectionFrontArc,
+    perinealDetail: 'perineal body mound with flanking perineal hollows, ischioanal recesses, an anal-transition dip and a faint posterior raphe line, arc-anchored to the fork pole (anatomy-derived: the reference per-part profiles measure the anterior surface only)',
+    perinealDetailProfileCm: PERINEAL_DETAIL_CM,
+    maximumPerinealReliefMeters: maximumPerinealReliefDisplacement / SCENE_UNITS_PER_METER,
+    sectionRearArcCm,
+    centralBlendAmplitudeMeters: 0.002,
+    localizedFeatureAmplitudeMeters: 0.003,
+    cleftAmplitudeMeters: 0.003,
+    outerLabiaAmplitudeMeters: 0.0028,
+    innerLabiaAmplitudeMeters: 0.0014,
+    interlabialSulcusDepthMeters: 0.00085,
+    maximumOuterLabiaDisplacementMeters: maximumOuterLabiaDisplacement / SCENE_UNITS_PER_METER,
+    maximumInnerLabiaDisplacementMeters: maximumInnerLabiaDisplacement / SCENE_UNITS_PER_METER,
+    maximumInterlabialSulcusDepthMeters: maximumInterlabialSulcusDepth / SCENE_UNITS_PER_METER,
+    maximumVulvarFoldDisplacementMeters: maximumVulvarFoldDisplacement / SCENE_UNITS_PER_METER,
+    maximumDisplacementMeters: maximumAddedContourDisplacement / SCENE_UNITS_PER_METER,
+    maximumCentralBlendDisplacementMeters: maximumCentralBlendDisplacement / SCENE_UNITS_PER_METER,
+    maximumLocalizedFeatureDisplacementMeters: maximumLocalizedFeatureDisplacement / SCENE_UNITS_PER_METER,
+    maximumCleftDisplacementMeters: maximumCleftDisplacement / SCENE_UNITS_PER_METER,
     removedDegenerateTriangles:
       removedDegenerateTriangles + postCorrectionWeld.removedDegenerateTriangles,
     postCorrectionWeldedVertices: postCorrectionWeld.weldedVertices,
@@ -1984,6 +2330,7 @@ export function createParametricBody({
   };
   const bridgeMesh = addSkin(createInnerBridgeGeometry(Three, evaluator, legMeshes.map(mesh => mesh.geometry)));
   addSkin(createWaistCapGeometry(Three, torsoGeometry, config));
+
 
   const anchors = createRig(Three, bodyGroup);
   bodyGroup.updateMatrixWorld(true);
