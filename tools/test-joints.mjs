@@ -97,8 +97,7 @@ assert.ok(leftBackTravel < rightBackTravel * 0.25,
   'raising the right arm leaves the left posterior skin independent');
 assert.ok(leftFrontTravel < rightFrontTravel * 0.25,
   'raising the right arm leaves the left anterior skin independent');
-joints.setPose();
-joints.setPose();
+poseFrames({});
 const length = (p, a, b) => p[a].distanceTo(p[b]);
 const rest = joints.posedSkeleton();
 joints.setPose({rightShoulder: 80, rightElbow: 60, rightHip: 30, rightKnee: 70});
