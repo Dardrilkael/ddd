@@ -1,7 +1,7 @@
 name: Project validation
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 jobs:
@@ -23,6 +23,7 @@ jobs:
       - run: npm run test:hand-rig
       - run: npm run test:sdf-hand
       - run: npm run test:joints
+      - run: npm run test:hand-reach
       - run: npm run test:shoulder-girdle
       - run: npm run test:hand-motion
       - run: npm run test:deformation-audit
