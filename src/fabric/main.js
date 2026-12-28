@@ -84,7 +84,8 @@ function frameFabric(view = 'front') {
 frameFabric();
 
 let skirtVisible = true;
-const joints = createJoints({THREE, bodyGroup, meshes: [...body.meshes, ...upper.meshes]});
+const joints = createJoints({THREE, bodyGroup, meshes: [...body.meshes, ...upper.meshes],
+  garments: fabric.hosiery.legs.map(leg => leg.cloth)});
 let skeletonShown = false;
 $('skeletonToggle').addEventListener('click', () => joints.showSkeleton(skeletonShown = !skeletonShown));
 let motion = null, motionStart = 0, posed = false;
@@ -120,10 +121,10 @@ function syncGarments() {
   posed = next;
   releasePointer();
   fabric.setSkirtVisible(!posed && skirtVisible);
-  fabric.setLegwearVisible(!posed && legwearVisible);
+  fabric.setLegwearVisible(legwearVisible);
   for (const leg of fabric.hosiery.legs) leg.skin.visible = false;
-  for (const id of ['skirtToggle', 'legwearToggle', 'skirtCut']) $(id).disabled = posed;
-  if (posed) setStatus('Posing · garments return when the pose is reset');
+  for (const id of ['skirtToggle', 'skirtCut']) $(id).disabled = posed;
+  if (posed) setStatus('Posing · the skirt returns when the pose is reset');
 }
 let legwearVisible = false;
 fabric.setSkirtVisible(skirtVisible);

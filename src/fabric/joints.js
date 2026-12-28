@@ -6,6 +6,7 @@
 import {createUpperBodyGeometry} from './upper-body/upper-body.js';
 import {createSkeleton, createSkeletonOverlay} from './skeleton.js';
 import {createMuscles, createMuscleOverlay} from './muscles.js';
+import {createFollowers} from './follow.js';
 
 const PARTS = [['Shoulder', 'shoulder', 0, 90], ['ShoulderSwing', 'shoulder swing', -40, 90],
   ['Elbow', 'elbow', 0, 130], ['Hip', 'hip', -25, 80],
@@ -45,7 +46,7 @@ const KEYS = [12, 42, 72, 102], ITERATIONS = 4, STEP = 1 / 120, STIFFNESS = 320,
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const bump = (v, c, h) => Math.max(0, 1 - ((v - c) / h) ** 2) ** 2;
 
-export function createJoints({THREE, bodyGroup, meshes: sources}) {
+export function createJoints({THREE, bodyGroup, meshes: sources, garments = []}) {
   const V = (...a) => new THREE.Vector3(...a);
   bodyGroup.updateWorldMatrix(true, true);
   const upperMesh = sources.find(m => m.geometry.userData.bodySurface?.kind === 'upper-body');
@@ -482,6 +483,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
     }
     return Uint32Array.from(list);
   });
+  const followers = createFollowers({THREE, bodyGroup, garments, rest, allowed: i => !armWeld.has(i)});
   let active = false, last = null, accumulator = 0;
   const show = on => {
     if (on === active) return;
@@ -490,6 +492,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
       if (on) { part.wasVisible = part.source.visible; part.source.visible = false; part.mesh.visible = part.wasVisible; }
       else { part.source.visible = part.wasVisible; part.mesh.visible = false; }
     }
+    followers.show(on);
     if (on) { if (info) KEYS.forEach(shape); updateBones(); lag.set(restFlat); speed.fill(0); last = null; }
   };
 
@@ -553,6 +556,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources}) {
       geometry.boundingSphere = null;
       geometry.boundingBox = null;
     }
+    followers.update(target, rotation);
     // Once back at the fitting pose and settled, hand over to the source meshes.
     if (Object.values(pose).every(a => a === 0) && moving < 0.002) show(false);
   }

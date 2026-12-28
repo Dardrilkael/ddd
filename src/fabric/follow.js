@@ -1,0 +1,89 @@
+/** Close-fitting garments ride on the posed skin: each point keeps its place beside the nearest skin points. */
+const CELL = 0.12, LINKS = 4;
+
+export function createFollowers({THREE, bodyGroup, garments, rest, allowed}) {
+  if (!garments.length) return {show() {}, update() {}};
+  const grid = new Map();
+  const key = (x, y, z) => ((x + 512) * 1024 + y + 512) * 1024 + z + 512;
+  const cell = v => Math.floor(v / CELL);
+  rest.forEach((p, i) => {
+    if (!allowed(i)) return;
+    const k = key(cell(p.x), cell(p.y), cell(p.z));
+    if (!grid.has(k)) grid.set(k, []);
+    grid.get(k).push(i);
+  });
+  const nearest = p => {
+    const found = [];
+    for (let ring = 1; ring <= 8 && found.length < LINKS; ring++) {
+      found.length = 0;
+      for (let x = -ring; x <= ring; x++) for (let y = -ring; y <= ring; y++) for (let z = -ring; z <= ring; z++) {
+        for (const i of grid.get(key(cell(p.x) + x, cell(p.y) + y, cell(p.z) + z)) ?? []) {
+          const d = p.distanceToSquared(rest[i]);
+          let at = found.length;
+          if (at === LINKS && d >= found[at - 1][1]) continue;
+          while (at && found[at - 1][1] > d) at--;
+          found.splice(at, 0, [i, d]);
+          if (found.length > LINKS) found.pop();
+        }
+      }
+    }
+    return found;
+  };
+
+  const items = garments.map(source => {
+    const position = source.geometry.getAttribute('position');
+    const ids = new Uint32Array(position.count * LINKS), weights = new Float32Array(position.count * LINKS);
+    const p = new THREE.Vector3();
+    for (let v = 0; v < position.count; v++) {
+      const links = nearest(p.fromBufferAttribute(position, v));
+      const raw = links.map(([, d]) => 1 / (d + 1e-5));
+      const total = raw.reduce((a, b) => a + b, 0);
+      links.forEach(([i], k) => { ids[v * LINKS + k] = i; weights[v * LINKS + k] = raw[k] / total; });
+    }
+    const geometry = source.geometry.clone();
+    const mesh = new THREE.Mesh(geometry, source.material);
+    mesh.name = source.name + ' (posed)';
+    mesh.renderOrder = source.renderOrder;
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    bodyGroup.add(mesh);
+    return {source, mesh, geometry, ids, weights};
+  });
+
+  const q = new THREE.Quaternion(), v = new THREE.Vector3(), n = new THREE.Vector3();
+  return {
+    meshes: items.map(item => item.mesh),
+    // The source keeps its own visibility switch; while posed it moves to a layer the camera skips.
+    show(on) {
+      for (const {source, mesh} of items) {
+        source.layers.set(on ? 1 : 0);
+        mesh.visible = on && source.visible;
+      }
+    },
+    update(skin, rotation) {
+      for (const {source, mesh, geometry, ids, weights} of items) {
+        mesh.visible = source.visible;
+        if (!mesh.visible) continue;
+        const from = source.geometry.getAttribute('position').array;
+        const normals = source.geometry.getAttribute('normal').array;
+        const out = geometry.getAttribute('position'), normal = geometry.getAttribute('normal');
+        for (let i = 0; i < out.count; i++) {
+          let x = 0, y = 0, z = 0;
+          for (let k = i * LINKS; k < i * LINKS + LINKS; k++) {
+            const w = weights[k];
+            if (!w) continue;
+            const s = ids[k], r = rest[s];
+            v.set(from[i * 3] - r.x, from[i * 3 + 1] - r.y, from[i * 3 + 2] - r.z)
+              .applyQuaternion(q.fromArray(rotation, s * 4));
+            x += w * (skin[s * 3] + v.x); y += w * (skin[s * 3 + 1] + v.y); z += w * (skin[s * 3 + 2] + v.z);
+          }
+          out.array[i * 3] = x; out.array[i * 3 + 1] = y; out.array[i * 3 + 2] = z;
+          n.fromArray(normals, i * 3).applyQuaternion(q.fromArray(rotation, ids[i * LINKS] * 4));
+          normal.array[i * 3] = n.x; normal.array[i * 3 + 1] = n.y; normal.array[i * 3 + 2] = n.z;
+        }
+        out.needsUpdate = normal.needsUpdate = true;
+        geometry.boundingSphere = null;
+      }
+    }
+  };
+}
