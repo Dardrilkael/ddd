@@ -201,6 +201,9 @@ assert.throws(() => createUpperBodyGeometry({seam: readTorsoSeam(syntheticTorso(
       && Math.abs(axes[0].dot(axes[2])) < 1e-7
       && Math.abs(axes[1].dot(axes[2])) < 1e-7,
     hand.side + ': wrist registration must not introduce shear');
+    console.log('  ' + hand.side + ' SDF fit: wrist RMS=' + hand.wristFitRms.toFixed(4)
+      + ', digit RMS=' + hand.digitFitRms.toFixed(4)
+      + ', scale=' + Object.values(hand.group.userData.wristScale).map(value => value.toFixed(4)).join('/'));
   }
   assert.equal(body.meshes.length, 1, 'arms must not enter the garment-fit mesh list');
   assert.equal(cap.visible, false);
