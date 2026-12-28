@@ -92,8 +92,8 @@ function fingertips(skeleton, side) {
 function minimumDistance(points, mesh, ids) {
   const position = mesh.geometry.getAttribute('position');
   const normals = mesh.geometry.getAttribute('normal');
-  let bestSquared = Infinity, bestTip = null, bestTarget = null, bestNormal = null;
-  const point = new THREE.Vector3(), normal = new THREE.Vector3();
+  let bestSquared = Infinity, bestTip = null, bestTarget = null;
+  const point = new THREE.Vector3(), bestNormal = new THREE.Vector3();
   for (let tipIndex = 0; tipIndex < points.length; tipIndex++) {
     const tip = points[tipIndex];
     for (const i of ids) {
