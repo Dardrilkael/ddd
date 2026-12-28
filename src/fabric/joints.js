@@ -12,7 +12,7 @@ import {createFollowers} from './follow.js';
 // Functional ranges are based on published upper-limb ADL task requirements,
  // not presented as universal clinical ROM limits.
 const PARTS = [['Shoulder', 'shoulder', 0, 90], ['ShoulderSwing', 'shoulder swing', -40, 90],
-  ['ShoulderReach', 'horizontal abduction/adduction', -65, 105],
+  ['ShoulderReach', 'inward reach / plane angle', -65, 105],
   ['ShoulderRotation', 'external/internal rotation', -55, 79],
   ['Elbow', 'elbow', 0, 130], ['Hip', 'hip', -25, 80],
   ['Knee', 'knee', 0, 120], ['Ankle', 'ankle', -30, 30]];
