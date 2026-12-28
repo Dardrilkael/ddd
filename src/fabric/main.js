@@ -176,8 +176,13 @@ syncHandControls();
 function startMotion(name) {
   motion = MOTIONS[name];
   motionStart = performance.now();
-  if (name === 'wave') handMotion.setGesture('right', 'wave');
-  else handMotion.setGesture('both', 'relaxed');
+  if (name === 'wave') {
+    handMotion.setGesture('right', 'wave');
+    handGestureInput.value = 'wave';
+  } else {
+    handMotion.setGesture('both', 'relaxed');
+    handGestureInput.value = 'relaxed';
+  }
   syncHandControls();
 }
 $('motionWalk').addEventListener('click', () => startMotion('walk'));
