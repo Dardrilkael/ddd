@@ -52,7 +52,7 @@ const upper = attachUpperBody({
   bodyGroup,
   material: limbMat
 });
-const handRig = createHandRig({THREE, geometry: upper.mesh.geometry});
+const handRig = createHandRig({THREE, geometry: upper.mesh.geometry, hands: upper.hands});
 const bodySource = 'parametric-surface';
 const rig = body.rig;
 const pelvis = body.pelvis;

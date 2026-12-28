@@ -174,7 +174,11 @@ assert.throws(() => createUpperBodyGeometry({seam: readTorsoSeam(syntheticTorso(
   cap.geometry.name = 'Parametric waist cap';
   const body = {geometry: syntheticTorso(0.643), meshes: [cap]};
   const upper = attachUpperBody({body, bodyGroup: group, material: new THREE.MeshBasicMaterial()});
-  assert.equal(group.children.length, 2);
+  assert.equal(group.children.length, 4, 'upper body also attaches two SDF hand groups');
+  assert.equal(upper.hands.length, 2);
+  assert.deepEqual(upper.hands.map(hand => hand.side), ['right', 'left']);
+  assert.ok(upper.hands.every(hand => hand.plates.length === 5 && Number.isFinite(hand.fitRms) && hand.fitRms < 0.25),
+    'both SDF hands register to the DDD finger landmarks');
   assert.equal(body.meshes.length, 1, 'arms must not enter the garment-fit mesh list');
   assert.equal(cap.visible, false);
   upper.dispose();

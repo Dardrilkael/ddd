@@ -9,6 +9,7 @@ import {ARM, DIGIT, FINGERS, LANDMARKS as L, THUMB, TRUNK} from './profiles.js';
 import {createCurve} from './spline.js';
 import {add, sub, scale, mix, length, normalize, cross, smooth, hermite,
   createBuilder, holeLoop} from './mesh.js';
+import {createSdfHandGeometry, fingers as sdfFingerLandmarks, nails as createSdfNails} from './sdf-hand.js';
 
 const TAU = Math.PI * 2;
 export const COLUMNS = 168;              // matches the existing torso
@@ -483,8 +484,8 @@ export function createUpperBodyGeometry({
     kind: 'upper-body', columns: COLUMNS, stature, floorZ, seamHeightH: f0,
     neckRing: rows.at(-1).map(v => remap[v]),
     landmarks: {
-      shoulderOrigin: right.origin, armAxis: right.axis,
-      digits: right.digits.map(({name, baseCenter, tip}) => ({name, baseCenter, tip})),
+      shoulderOrigin: right.origin, armAxis: right.axis, wrist: right.wrist,
+      digits: right.digits.map(({name, baseCenter, tip, joints, hingeAxis}) => ({name, baseCenter, tip, joints, hingeAxis})),
       hands
     }
   };
@@ -526,6 +527,120 @@ export function createNeckCapGeometry(upper, Three = THREE) {
   return geometry;
 }
 
+
+const SDF_DIGIT_NAMES = ['index', 'middle', 'ring', 'little', 'thumb'];
+
+function solveHandNormalEquation(normal, rhs) {
+  const a = normal.map((row, i) => [...row, rhs[i]]);
+  for (let column = 0; column < 4; column++) {
+    let pivot = column;
+    for (let row = column + 1; row < 4; row++) {
+      if (Math.abs(a[row][column]) > Math.abs(a[pivot][column])) pivot = row;
+    }
+    if (Math.abs(a[pivot][column]) < 1e-10) throw new Error('SDF hand landmark fit is singular.');
+    [a[column], a[pivot]] = [a[pivot], a[column]];
+    const divisor = a[column][column];
+    for (let j = column; j <= 4; j++) a[column][j] /= divisor;
+    for (let row = 0; row < 4; row++) {
+      if (row === column) continue;
+      const factor = a[row][column];
+      for (let j = column; j <= 4; j++) a[row][j] -= factor * a[column][j];
+    }
+  }
+  return a.map(row => row[4]);
+}
+
+function fitSdfHandTransform(Three, landmarks, side) {
+  if (!Array.isArray(landmarks?.digits) || landmarks.digits.length !== 5
+      || !Array.isArray(landmarks.wrist)) throw new Error('Upper-body geometry is missing hand registration landmarks.');
+  const source = [[0, 0, 0]];
+  const target = [landmarks.wrist.map((value, axis) => side === 'left' && axis === 0 ? -value : value)];
+  for (let i = 0; i < SDF_DIGIT_NAMES.length; i++) {
+    const digit = landmarks.digits.find(item => item.name === SDF_DIGIT_NAMES[i]);
+    const points = sdfFingerLandmarks[i];
+    if (!digit || !Array.isArray(digit.joints) || digit.joints.length !== 4) {
+      throw new Error('Missing DDD joint landmarks for ' + SDF_DIGIT_NAMES[i] + '.');
+    }
+    for (let j = 0; j < 4; j++) {
+      source.push(points[j + 1].slice(0, 3));
+      target.push(digit.joints[j].map((value, axis) => side === 'left' && axis === 0 ? -value : value));
+    }
+  }
+  const normal = Array.from({length: 4}, () => Array(4).fill(0));
+  const rhs = Array.from({length: 3}, () => Array(4).fill(0));
+  for (let i = 0; i < source.length; i++) {
+    const row = [...source[i], 1];
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 4; c++) normal[r][c] += row[r] * row[c];
+      for (let axis = 0; axis < 3; axis++) rhs[axis][r] += row[r] * target[i][axis];
+    }
+  }
+  const x = solveHandNormalEquation(normal, rhs[0]);
+  const y = solveHandNormalEquation(normal, rhs[1]);
+  const z = solveHandNormalEquation(normal, rhs[2]);
+  const matrix = new Three.Matrix4().set(
+    x[0], x[1], x[2], x[3], y[0], y[1], y[2], y[3],
+    z[0], z[1], z[2], z[3], 0, 0, 0, 1
+  );
+  const determinant = matrix.determinant();
+  if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-8) {
+    throw new Error('SDF hand registration produced a degenerate transform.');
+  }
+  let error = 0;
+  const point = new Three.Vector3();
+  for (let i = 0; i < source.length; i++) {
+    point.fromArray(source[i]).applyMatrix4(matrix);
+    error += point.distanceToSquared(new Three.Vector3(...target[i]));
+  }
+  return {matrix, rms: Math.sqrt(error / source.length)};
+}
+
+function attachSdfHands(Three, bodyGroup, bodyGeometry, material) {
+  const landmarks = bodyGeometry.userData.bodySurface.landmarks;
+  const template = createSdfHandGeometry();
+  const nailMaterial = new Three.MeshPhysicalMaterial({
+    color: 0xc9aaa3, roughness: 0.43, metalness: 0,
+    clearcoat: 0.14, clearcoatRoughness: 0.34, side: Three.DoubleSide
+  });
+  const hands = [];
+  try {
+    for (const side of ['right', 'left']) {
+      const geometry = template.clone();
+      const group = new Three.Group();
+      group.name = 'SDF anatomical ' + side + ' hand';
+      const fit = fitSdfHandTransform(Three, landmarks, side);
+      group.matrixAutoUpdate = false;
+      group.matrix.copy(fit.matrix);
+      group.userData.landmarkFitRms = fit.rms;
+      group.userData.source = 'sleepy-zone/sleepy-character-lab/research/lace-study';
+      const skin = new Three.Mesh(geometry, material);
+      skin.name = side + ' SDF hand skin';
+      skin.castShadow = true;
+      skin.receiveShadow = true;
+      group.add(skin);
+      const plates = createSdfNails(group, nailMaterial);
+      plates.forEach((plate, index) => {
+        plate.name = side + ' nail · ' + SDF_DIGIT_NAMES[index];
+        plate.castShadow = true;
+        plate.receiveShadow = true;
+      });
+      bodyGroup.add(group);
+      hands.push({side, group, mesh: skin, geometry, plates, fitRms: fit.rms});
+    }
+  } catch (error) {
+    for (const hand of hands) {
+      hand.group.removeFromParent();
+      hand.geometry.dispose();
+      hand.plates.forEach(plate => plate.geometry.dispose());
+    }
+    nailMaterial.dispose();
+    throw error;
+  } finally {
+    template.dispose();
+  }
+  return {hands, nailMaterial};
+}
+
 /**
  * Opt-in: join the upper body to a body from createParametricBody. The existing
  * meshes are not modified; only the waist cap is hidden until dispose().
@@ -544,10 +659,17 @@ export function attachUpperBody({THREE: Three = THREE, body, bodyGroup, material
   const cap = body.meshes.find(mesh => mesh.geometry.name === 'Parametric waist cap');
   const wasVisible = cap?.visible;
   if (cap) cap.visible = false;
+  const {hands, nailMaterial} = attachSdfHands(Three, bodyGroup, geometry, material);
   return {
-    mesh: meshes[0], meshes,
+    mesh: meshes[0], meshes, hands,
     dispose() {
       for (const mesh of meshes) { mesh.removeFromParent(); mesh.geometry.dispose(); }
+      for (const hand of hands) {
+        hand.group.removeFromParent();
+        hand.geometry.dispose();
+        hand.plates.forEach(plate => plate.geometry.dispose());
+      }
+      nailMaterial.dispose();
       if (cap) cap.visible = wasVisible;
     }
   };
