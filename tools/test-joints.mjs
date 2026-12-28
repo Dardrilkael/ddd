@@ -141,6 +141,27 @@ const leftAcross = joints.posedSkeleton().leftWrist.clone();
 assert.ok(leftAcross.x > leftForward.x + 0.1,
   'left horizontal adduction moves the wrist medially');
 
+// Plane selection must happen before forward swing. Otherwise the forward
+// component is rotated across the torso and the two hands exchange sides.
+joints.setPose({
+  leftShoulder: 30, leftShoulderSwing: 25, leftShoulderReach: 75,
+  leftShoulderRotation: 65, leftElbow: 60,
+  rightShoulder: 30, rightShoulderSwing: 25, rightShoulderReach: 75,
+  rightShoulderRotation: 65, rightElbow: 60
+});
+joints.update(time += 1 / 60);
+const inwardPose = joints.posedSkeleton();
+assert.ok(inwardPose.leftWrist.x < 0,
+  'left inward reach keeps the wrist on the left side of the torso');
+assert.ok(inwardPose.rightWrist.x > 0,
+  'right inward reach keeps the wrist on the right side of the torso');
+for (const side of ['left', 'right']) {
+  const hand = upper.hands.find(item => item.side === side);
+  const carriedWrist = new THREE.Vector3(0, 0.42, 0).applyMatrix4(hand.group.matrix);
+  assert.ok(inwardPose[side + 'Wrist'].distanceTo(carriedWrist) < 0.1,
+    side + ' hand carry frame remains attached during inward reach');
+}
+
 // Axial rotation is about the humerus: it changes the bent forearm/wrist pose
 // without translating the elbow centre.
 joints.setPose({rightShoulderSwing: 35, rightElbow: 90});
