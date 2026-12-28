@@ -218,7 +218,8 @@ export function createHandMotionController(handRig) {
       if (!SIDES.includes(side)) throw new RangeError('Hand side must be left, right or both.');
       return snapshot(side);
     },
-    get digits() { return DIGITS.slice(); }
+    get digits() { return DIGITS.slice(); },
+    get gestures() { return Object.keys(GESTURES); }
   };
 
   function snapshot(side) {
@@ -227,6 +228,8 @@ export function createHandMotionController(handRig) {
       gesture: hand.gesture,
       digits: Object.fromEntries(DIGITS.map((name, index) => [name, hand.current[index].slice()])),
       wrist: {...hand.wristCurrent},
+      targetWrist: {...hand.wristBase},
+      targets: Object.fromEntries(DIGITS.map((name, index) => [name, hand.base[index].slice()])),
       contact: {...hand.contact}
     };
   }
