@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 const clamp = THREE.MathUtils.clamp;
-const smoothstep = THREE.MathUtils.smoothstep;
+const smoothstep = (value, edge0, edge1) => THREE.MathUtils.smoothstep(value, edge0, edge1);
 
 function readAngles(value) {
   if (typeof value === 'number') return [value, value * 0.72, value * 0.48];
@@ -70,9 +70,9 @@ export function createHandRig({THREE: Three = THREE, geometry}) {
 
       for (const row of digit.rows) {
         const t = row.t;
-        const proximal = smoothstep(0.015, 0.22, t);
-        const middleBlend = smoothstep(0.26, 0.36, t);
-        const distalBlend = smoothstep(0.60, 0.70, t);
+        const proximal = smoothstep(t, 0.015, 0.22);
+        const middleBlend = smoothstep(t, 0.26, 0.36);
+        const distalBlend = smoothstep(t, 0.60, 0.70);
         for (const vertex of row.vertices) {
           const offset = vertex * 3;
           restPoint.fromArray(rest, offset);
