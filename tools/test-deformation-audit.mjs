@@ -107,3 +107,16 @@ test('the bust apex belongs to a chest zone and arms belong to none', () => {
   assert.equal(skin.zoneAt(b.mesh, b.apex), 'chestR');
   for (let i = b.info.armStart; i < b.position.count; i++) assert.equal(skin.zoneAt(b.mesh, i), null);
 });
+
+test('the pose spring does not filter soft-skin displacement again', () => {
+  const b = body();
+  const joints = createJoints({THREE, bodyGroup: new THREE.Group().add(b.mesh), meshes: [b.mesh]});
+  const posed = joints.meshes[0].geometry.getAttribute('position');
+  let time = 0;
+  joints.setPose({bob: 1});
+  for (let i = 0; i < 120; i++) joints.update(time += 1 / 60);
+  const before = V().fromBufferAttribute(posed, b.apex);
+  b.position.array[b.apex * 3 + 1] -= 0.02;
+  joints.update(time += 1 / 60);
+  assert.ok(Math.abs(before.y - posed.getY(b.apex) - 0.02) < 1e-3, 'first frame ' + (before.y - posed.getY(b.apex)));
+});

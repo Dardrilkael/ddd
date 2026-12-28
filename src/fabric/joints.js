@@ -574,6 +574,9 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   const target = new Float32Array(n * 3), rotation = new Float32Array(n * 4);
   const lag = new Float32Array(n * 3), speed = new Float32Array(n * 3), normals = new Float32Array(n * 3);
   const soft = new Float32Array(n * 3), q = new THREE.Quaternion(), v = V(), d = V(), t = V();
+  // Posed soft-skin displacement, and the pose without it. Soft-skin has its own
+  // springs, so the fat spring must follow only the pose.
+  const touch = new Float32Array(n * 3), bare = new Float32Array(n * 3);
   const deform = () => {
     soft.fill(0);
     for (const {source, weld, original} of parts) {
@@ -622,6 +625,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       target[j] += m * (mushed[j] + v.x - target[j]) + d.x;
       target[j + 1] += m * (mushed[j + 1] + v.y - target[j + 1]) + d.y;
       target[j + 2] += m * (mushed[j + 2] + v.z - target[j + 2]) + d.z;
+      touch[j] = d.x; touch[j + 1] = d.y; touch[j + 2] = d.z;
     }
   };
 
@@ -666,16 +670,18 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     last = time;
     updateBones();
     deform();
+    for (const i of springs) bare[i] = target[i] - touch[i];
     accumulator += dt;
     for (; accumulator >= STEP; accumulator -= STEP) {
       for (const i of springs) {
-        speed[i] += (STIFFNESS * (target[i] - lag[i]) - DAMPING * speed[i]) * STEP;
+        speed[i] += (STIFFNESS * (bare[i] - lag[i]) - DAMPING * speed[i]) * STEP;
         lag[i] += speed[i] * STEP;
       }
     }
     let moving = 0;
     for (let i = 0; i < n; i++) {
-      t.fromArray(lag, i * 3).sub(v.fromArray(target, i * 3));
+      if (fat[i] > 0) t.fromArray(lag, i * 3).sub(v.fromArray(bare, i * 3));
+      else t.set(0, 0, 0);
       moving = Math.max(moving, t.length() * fat[i], Math.abs(speed[i * 3 + 2]) * fat[i]);
       t.multiplyScalar(fat[i]).clampLength(0, MAX_JIGGLE);
       target[i * 3] += t.x; target[i * 3 + 1] += t.y; target[i * 3 + 2] += t.z;
