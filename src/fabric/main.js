@@ -5,6 +5,7 @@ import {createBody, loadBodySurfaceData} from './body.js';
 import {createFabricStudio} from './studio.js';
 import {attachUpperBody} from './upper-body/upper-body.js';
 import {createJoints, JOINTS, MOTIONS} from './joints.js';
+import {createHandContact} from './hand-contact.js';
 import {createHandRig} from './hand-rig.js';
 import {createHandMotionController} from './hand-motion.js';
 const $ = id => document.getElementById(id);
@@ -91,6 +92,16 @@ let skirtVisible = true;
 const joints = createJoints({THREE, bodyGroup, meshes: [...body.meshes, ...upper.meshes],
   garments: fabric.hosiery.legs.map(leg => leg.cloth), hands: upper.hands, handRig});
 let skeletonShown = false;
+// Off by default: the 3D hands only press the skin once this is switched on.
+const handContact = createHandContact({softSkin: fabric.softSkin, handRig, hands: upper.hands,
+  surfaces: () => joints.active ? joints.meshes : fabric.softSkin.meshes});
+let handContactOn = false;
+$('handContact').addEventListener('click', () => {
+  handContactOn = !handContactOn;
+  if (!handContactOn) handContact.release();
+  $('handContact').textContent = handContactOn ? 'Hand contact: on' : 'Hand contact: off';
+  $('handContact').setAttribute('aria-pressed', String(handContactOn));
+});
 $('skeletonToggle').addEventListener('click', () => joints.showSkeleton(skeletonShown = !skeletonShown));
 let motion = null, motionStart = 0, posed = false;
 const poseInputs = new Map();
@@ -399,6 +410,7 @@ window.__FABRIC_APP__ = {
   get hosieryMeshes() { return fabric.hosieryMeshes(); },
   get softSkin() { return fabric.softSkin; },
   joints,
+  handContact,
   exportScene: () => scene.toJSON()
 };
 
@@ -424,6 +436,7 @@ renderer.setAnimationLoop(time => {
   syncGarments();
   handMotion.step(dt);
   joints.update();
+  if (handContactOn) handContact.update();
   fabric.setPose(joints.posedBody);
   fabric.step(dt);
   renderer.render(scene, camera);

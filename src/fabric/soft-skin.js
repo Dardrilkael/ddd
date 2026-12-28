@@ -929,9 +929,10 @@ export function createSoftSkin({
     return press.id;
   }
 
-  function movePress(id, localPoint, localNormal = null) {
+  function movePress(id, localPoint, localNormal = null, strength) {
     const press = presses.find(item => item.id === id);
     if (!press || !localPoint) return false;
+    if (Number.isFinite(strength)) press.strength = clamp(strength, 0.05, 1);
     if (localNormal) {
       press.direction.copy(localNormal).multiplyScalar(-1).normalize();
       press.builtCenter.set(1e9, 1e9, 1e9);

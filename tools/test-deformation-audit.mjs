@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import {createUpperBodyGeometry} from '../src/fabric/upper-body/upper-body.js';
 import {createSoftSkin} from '../src/fabric/soft-skin.js';
 import {createJoints} from '../src/fabric/joints.js';
+import {createHandContact} from '../src/fabric/hand-contact.js';
 
 const V = () => new THREE.Vector3();
 
@@ -119,4 +120,24 @@ test('the pose spring does not filter soft-skin displacement again', () => {
   b.position.array[b.apex * 3 + 1] -= 0.02;
   joints.update(time += 1 / 60);
   assert.ok(Math.abs(before.y - posed.getY(b.apex) - 0.02) < 1e-3, 'first frame ' + (before.y - posed.getY(b.apex)));
+});
+
+test('a 3D fingertip presses the skin and releases it', () => {
+  const b = body(), rest = b.position.array.slice();
+  const skin = createSoftSkin({THREE, meshes: [b.mesh]});
+  const tip = b.at.clone().addScaledVector(b.n, 0.3);
+  const contact = createHandContact({softSkin: skin, surfaces: () => skin.meshes,
+    hands: [{side: 'right', group: new THREE.Group()}],
+    handRig: {jointPositions: () => ({right: {index: {tip}}})}});
+  const frame = count => { for (let i = 0; i < count; i++) { contact.update(); skin.step(1 / 60); } };
+  frame(5);
+  assert.equal(contact.count, 0);
+  tip.copy(b.at).addScaledVector(b.n, 0.01);
+  frame(60);
+  assert.equal(skin.metrics.pressCount, 1, 'one steady press, no chatter');
+  assert.ok(skin.depthAt(b.mesh, b.apex) > 0.005);
+  tip.copy(b.at).addScaledVector(b.n, 0.3);
+  frame(600);
+  assert.equal(skin.metrics.pressCount, 0);
+  assert.deepEqual(b.position.array, rest);
 });
