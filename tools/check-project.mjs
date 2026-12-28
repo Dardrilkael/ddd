@@ -10,10 +10,10 @@ const required = [
   'src/fabric/body.js', 'src/fabric/parametric-body.js', 'src/fabric/geometry.js',
   'src/fabric/drape.js', 'src/fabric/hosiery.js', 'src/fabric/studio.js',
   'src/fabric/main.js', 'src/fabric/fold-profile.js', 'src/fabric/soft-skin.js',
-  'src/fabric/hand-rig.js', 'src/fabric/upper-body/sdf-hand.js',
+  'src/fabric/hand-rig.js', 'src/fabric/hand-motion.js', 'src/fabric/upper-body/sdf-hand.js',
   'src/fabric/upper-body/sdf-hand-rig.js', 'src/fabric/joints.js',
   'src/fabric/skeleton.js', 'src/fabric/muscles.js', 'src/fabric/follow.js',
-  'tools/test-hand-rig.mjs', 'tools/test-sdf-hand.mjs', 'tools/test-joints.mjs',
+  'tools/test-hand-rig.mjs', 'tools/test-hand-motion.mjs', 'tools/test-sdf-hand.mjs', 'tools/test-joints.mjs',
   'tools/test-upper-body.mjs',
   'tools/test-inner-bridge.mjs', 'tools/export-inner-bridge-reference.mjs',
   'tools/compare-inner-bridge-reference.py', 'tools/requirements-inner-bridge-reference.txt',
@@ -49,6 +49,9 @@ const main = fs.readFileSync(path.join(root, 'src/fabric/main.js'), 'utf8');
 assert.match(main, /loadBodySurfaceData/);
 assert.match(main, /createBody/);
 assert.match(main, /createHandRig/);
+assert.match(main, /createHandMotionController/);
+assert.match(main, /handMotion\.step\(dt\)/);
+assert.match(main, /handMotion\.setGesture/);
 const upperBody = fs.readFileSync(path.join(root, 'src/fabric/upper-body/upper-body.js'), 'utf8');
 assert.match(upperBody, /shoulderMuscle/);
 assert.match(upperBody, /armStart/);
@@ -60,6 +63,9 @@ assert.doesNotMatch(main, /runtime-capture|createProceduralLowerBody|createUpper
 const softSkin = fs.readFileSync(path.join(root, 'src/fabric/soft-skin.js'), 'utf8');
 assert.match(softSkin, /export function createSoftSkin/);
 assert.match(html, /id="skinFirmness"/);
+assert.match(html, /id="handGesture"/);
+assert.match(html, /id="handFingerSliders"/);
+assert.match(html, /id="handWristRoll"/);
 
 const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
 assert.match(readme, /garment construction|apparel fitting/i);
