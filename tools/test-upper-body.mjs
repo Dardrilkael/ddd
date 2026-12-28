@@ -184,8 +184,24 @@ assert.throws(() => createUpperBodyGeometry({seam: readTorsoSeam(syntheticTorso(
   assert.equal(group.children.length, 4, 'upper body also attaches two SDF hand groups');
   assert.equal(upper.hands.length, 2);
   assert.deepEqual(upper.hands.map(hand => hand.side), ['right', 'left']);
-  assert.ok(upper.hands.every(hand => hand.plates.length === 5 && Number.isFinite(hand.fitRms) && hand.fitRms < 0.25),
+  assert.ok(upper.hands.every(hand => hand.plates.length === 5
+      && Number.isFinite(hand.digitFitRms) && hand.digitFitRms < 0.25),
     'both SDF hands register to the DDD finger landmarks');
+  assert.ok(upper.hands.every(hand => Number.isFinite(hand.wristFitRms) && hand.wristFitRms < 0.04),
+    'SDF wrist opening matches the capped forearm boundary');
+  for (const hand of upper.hands) {
+    const e = hand.group.matrix.elements;
+    const axes = [
+      new THREE.Vector3(e[0], e[1], e[2]),
+      new THREE.Vector3(e[4], e[5], e[6]),
+      new THREE.Vector3(e[8], e[9], e[10])
+    ];
+    assert.ok(axes.every(axis => axis.length() > 1e-5), hand.side + ': nonzero wrist-frame scale');
+    assert.ok(Math.abs(axes[0].dot(axes[1])) < 1e-7
+      && Math.abs(axes[0].dot(axes[2])) < 1e-7
+      && Math.abs(axes[1].dot(axes[2])) < 1e-7,
+    hand.side + ': wrist registration must not introduce shear');
+  }
   assert.equal(body.meshes.length, 1, 'arms must not enter the garment-fit mesh list');
   assert.equal(cap.visible, false);
   upper.dispose();
