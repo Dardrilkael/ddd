@@ -3,6 +3,10 @@ const CELL = 0.12, LINKS = 4;
 
 export function createFollowers({THREE, bodyGroup, garments, rest, allowed}) {
   if (!garments.length) return {show() {}, update() {}};
+  // Legwear toes and seat are child meshes; they need their own posed copies.
+  const sources = garments.flatMap(garment => [garment, ...garment.children.filter(child => child.isMesh)]);
+  // A hidden parent hides its source children, but not their copies.
+  const shown = source => source.visible && (!garments.includes(source.parent) || source.parent.visible);
   const grid = new Map();
   const key = (x, y, z) => ((x + 512) * 1024 + y + 512) * 1024 + z + 512;
   const cell = v => Math.floor(v / CELL);
@@ -30,7 +34,7 @@ export function createFollowers({THREE, bodyGroup, garments, rest, allowed}) {
     return found;
   };
 
-  const items = garments.map(source => {
+  const items = sources.map(source => {
     const position = source.geometry.getAttribute('position');
     const ids = new Uint32Array(position.count * LINKS), weights = new Float32Array(position.count * LINKS);
     const p = new THREE.Vector3();
@@ -57,12 +61,12 @@ export function createFollowers({THREE, bodyGroup, garments, rest, allowed}) {
     show(on) {
       for (const {source, mesh} of items) {
         source.layers.set(on ? 1 : 0);
-        mesh.visible = on && source.visible;
+        mesh.visible = on && shown(source);
       }
     },
     update(skin, rotation) {
       for (const {source, mesh, geometry, ids, weights} of items) {
-        mesh.visible = source.visible;
+        mesh.visible = shown(source);
         if (!mesh.visible) continue;
         const from = source.geometry.getAttribute('position').array;
         const normals = source.geometry.getAttribute('normal').array;

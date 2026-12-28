@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {createUpperBodyGeometry} from '../src/fabric/upper-body/upper-body.js';
 import {createJoints, MOTIONS} from '../src/fabric/joints.js';
+import {createFollowers} from '../src/fabric/follow.js';
 
 const bodyGroup = new THREE.Group();
 const leg = side => new THREE.CylinderGeometry(0.3, 0.15, 2.4, 40, 80, true)
@@ -123,4 +124,16 @@ const seamed = new THREE.Mesh(createUpperBodyGeometry({THREE,
 assert.notEqual(seamed.geometry.getAttribute('position').count, plain.count);
 const fitted = createJoints({THREE, bodyGroup: new THREE.Group().add(seamed), meshes: [seamed]});
 assert.equal(fitted.report().mode, 'shapes', JSON.stringify(fitted.report()));
+// A garment's child meshes follow the skin too, and hide with their parent.
+const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1));
+const toes = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1));
+const followers = createFollowers({THREE, bodyGroup: new THREE.Group().add(cloth.add(toes)),
+  garments: [cloth], rest: [new THREE.Vector3()], allowed: () => true});
+followers.show(true);
+followers.update(new Float32Array([1, 0, 0]), new Float32Array([0, 0, 0, 1]));
+assert.equal(followers.meshes.length, 2);
+assert.ok(followers.meshes[1].geometry.getAttribute('position').getX(0) > 0.9);
+cloth.visible = false;
+followers.update(new Float32Array([1, 0, 0]), new Float32Array([0, 0, 0, 1]));
+assert.ok(followers.meshes.every(mesh => !mesh.visible), 'children hide with the garment');
 console.log('joints: ok', plain.count, seamed.geometry.getAttribute('position').count, fitted.report());
