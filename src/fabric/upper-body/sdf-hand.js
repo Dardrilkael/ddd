@@ -9,7 +9,7 @@ import * as T from 'three'
 const {sin,cos,exp,sqrt,abs,min,max}=Math
 const bell=x=>exp(-x*x)
 export function rx(y){
-  return .814+.536*(1-exp(-1*max(y-.15,0)**1.45*.102))+.048*bell((y-.18)/.32)
+  return .814+.536*(1-exp(-1*max(y-.15,0)**1.45*.102))
 }
 export function rz(y){
   return .583+.532*(1-exp(-1*max(y,0)**1.47*.106))
