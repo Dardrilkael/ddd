@@ -112,7 +112,17 @@ assert.equal(joints.report().mode, 'shapes');
 const other = new THREE.Mesh(createUpperBodyGeometry({THREE, abductionDegrees: 20}));
 other.geometry.userData.bodySurface.landmarks = meshes[0].geometry.userData.bodySurface.landmarks;
 const group = new THREE.Group().add(other);
-const fallback = createJoints({THREE, bodyGroup: group, meshes: [other]});
+const fallbackWarnings = [];
+const originalWarn = console.warn;
+let fallback;
+try {
+  console.warn = (...args) => fallbackWarnings.push(args);
+  fallback = createJoints({THREE, bodyGroup: group, meshes: [other]});
+} finally {
+  console.warn = originalWarn;
+}
+assert.equal(fallbackWarnings.length, 1, 'fallback reports its expected shoulder-shape mismatch once');
+assert.match(fallbackWarnings[0][0], /Raised shoulder shapes do not fit this mesh/);
 assert.equal(fallback.report().mode, 'bones');
 fallback.setPose({rightShoulder: 85});
 fallback.update(0);
