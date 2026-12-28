@@ -10,7 +10,7 @@ The current upper-body profile source is the rigged `female-base-mesh-base_femal
 
 - Legs and feet in `src/fabric/parametric-body.js` are built from measured section/profile tables, interpolated with Hermite curves and evaluated on a continuous parametric surface.
 - Arms in `tools/measure-reference.mjs` are measured by slicing the reference mesh perpendicular to the upper-arm/forearm axes. Each section is reduced to a superellipse profile; `ARM` then drives the generated rings.
-- The shoulder was the exception. `buildArm()` joined the torso opening to an arm ring using a broad Hermite dome. A separate Gaussian deltoid offset added further volume. The cap's end station was fixed at `0.078 H`, which is about 53% of the measured shoulder-to-elbow length (`LANDMARKS.elbow = 0.1463 H)). The proximal arm profile itself began at 20% of the upper-arm length, leaving the shoulder-root taper undersampled.
+- The shoulder was the exception. `buildArm()` joined the torso opening to an arm ring using a broad Hermite dome. A separate Gaussian deltoid offset added further volume. The cap's end station was fixed at `0.078 H`, which is about 53% of the measured shoulder-to-elbow length (`LANDMARKS.elbow = 0.1463 H`). The proximal arm profile itself began at 20% of the upper-arm length, leaving the shoulder-root taper undersampled.
 
 ## Reference check
 
@@ -33,7 +33,7 @@ The average vertex position of MakeHuman's `upperarm01.L____head` joint group is
 
 ## Remaining validation
 
-The measurement script must be rerun against the local `female-base-mesh-base_female.glb` file before the new proximal samples are present in `profiles.js`. Inspect its printed `Proximal shoulder/upper-arm samples` report. If no extra proximal sections are found, do not invent radii; inspect the reference skin weights/section loops and correct the sampler first.
+The uploaded reference has now been sampled and the 8%, 12% and 16% stations have been added to `profiles.js`. The raw binary itself is documented but still needs to be added to the Git branch from the local checkout using `tools/add-shoulder-reference.ps1`; the GitHub integration used here cannot stream the 4.5 MB binary as a file upload. After the raw file is committed, rerun the measurement command in `reference-materials/README.md` and compare the printed samples with the committed table.
 
 Then run `npm run test:upper-body`, `npm run test:joints` and `npm test`, followed by front, side and rear visual checks in a neutral A-pose and at 45/90 degrees. Do not narrow `shoulderJointX` or alter the clavicle/scapula motion until those checks show that the remaining excess is actually skeletal breadth rather than the surface cap.
 
