@@ -7,6 +7,8 @@ import {bindHand as bindSdfHand, HandMotion} from '../src/fabric/upper-body/sdf-
 const geometry = createSdfHandGeometry();
 const position = geometry.getAttribute('position');
 assert.equal(geometry.userData.bodySurface.kind, 'reference-sdf-hand');
+assert.equal(Object.hasOwn(geometry.userData.bodySurface, 'wristFlange'), false,
+  'the hand-to-arm junction has no added flange');
 assert.ok(position.count > 5000, 'SDF hand has a dense extracted surface');
 assert.ok(geometry.index.count > 30000 && geometry.index.count % 3 === 0, 'SDF hand has indexed triangles');
 assert.ok([...position.array].every(Number.isFinite), 'SDF positions are finite');
