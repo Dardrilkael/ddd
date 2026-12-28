@@ -18,9 +18,19 @@ const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
  * humeral-abduction control. Scapular motion begins immediately; there is no
  * hard-coded 30-degree "setting phase".
  */
-export function shoulderGirdleAngles(elevationDegrees) {
+export function shoulderGirdleAngles(elevationDegrees, internalRotationDegrees = 0) {
   const elevation = clamp(Number.isFinite(elevationDegrees) ? elevationDegrees : 0, 0, 90);
+  const internalRotation = clamp(Number.isFinite(internalRotationDegrees) ? internalRotationDegrees : 0, -55, 79);
   const t = elevation / 90;
+  const smoothStep = (a, b, value) => {
+    const x = clamp((value - a) / (b - a), 0, 1);
+    return x * x * (3 - 2 * x);
+  };
+  // MRI-based shoulder kinematics found a marked increase in scapular
+  // anterior tilt once internal rotation exceeded about 60 degrees at 90°
+  // abduction. Couple a conservative 7° bias only when the arm is elevated.
+  const internalRotationTilt = 7 * smoothStep(50, 75, internalRotation)
+    * smoothStep(35, 90, elevation);
   // Nonlinear response curves avoid baking a constant scapulohumeral ratio
   // into the rig. Their end values are conservative animation targets.
   const response = (maximum, linearShare, power) =>
@@ -28,7 +38,9 @@ export function shoulderGirdleAngles(elevationDegrees) {
   return {
     elevation,
     scapularUpwardRotation: response(34, 0.82, 2),
-    scapularPosteriorTilt: response(10, 0.72, 1.5),
+    scapularPosteriorTilt: response(10, 0.72, 1.5) - internalRotationTilt,
+    humeralInternalRotation: internalRotation,
+    scapularAnteriorTiltFromInternalRotation: internalRotationTilt,
     scapularExternalRotation: response(8, 0.58, 1.4),
     clavicleElevation: response(11, 0.8, 1.7),
     clavicleRetraction: response(12, 0.4, 1.5)
