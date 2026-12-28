@@ -59,7 +59,8 @@ const sdfHandRig = fs.readFileSync(path.join(root, 'src/fabric/upper-body/sdf-ha
 assert.match(sdfHandRig, /currentMatrices/);
 assert.match(sdfHandRig, /jointPositions/);
 const jointsSource = fs.readFileSync(path.join(root, 'src/fabric/joints.js'), 'utf8');
-assert.match(jointsSource, /rightIndexMCP/);
+assert.match(jointsSource, /HAND_DIGITS/);
+assert.match(jointsSource, /side \+ cap \+ suffix/);
 assert.match(jointsSource, /handRig\?\.jointPositions/);
 const upperBody = fs.readFileSync(path.join(root, 'src/fabric/upper-body/upper-body.js'), 'utf8');
 assert.match(upperBody, /shoulderMuscle/);
