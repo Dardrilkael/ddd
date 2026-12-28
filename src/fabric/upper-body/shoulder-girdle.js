@@ -6,9 +6,9 @@
  * clinical or patient-specific biomechanics model.
  *
  * Motion trends are based on measured shoulder-complex kinematics:
- * - https://pmc.ncbi.nlm.nih.gov/articles/PMC2657311/
- * - https://pmc.ncbi.nlm.nih.gov/articles/PMC2730194/
- * - https://pubmed.ncbi.nlm.nih.gov/40845626/
+ * - https://pmc.ncbi.nlm.nih.gov/articles/PMC10078813/
+ * - https://pmc.ncbi.nlm.nih.gov/articles/PMC2759875/
+ * - https://pmc.ncbi.nlm.nih.gov/articles/PMC12398250/
  */
 const DEG = Math.PI / 180;
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
@@ -20,13 +20,18 @@ const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
  */
 export function shoulderGirdleAngles(elevationDegrees) {
   const elevation = clamp(Number.isFinite(elevationDegrees) ? elevationDegrees : 0, 0, 90);
+  const t = elevation / 90;
+  // Nonlinear response curves avoid baking a constant scapulohumeral ratio
+  // into the rig. Their end values are conservative animation targets.
+  const response = (maximum, linearShare, power) =>
+    maximum * (linearShare * t + (1 - linearShare) * t ** power);
   return {
     elevation,
-    scapularUpwardRotation: Math.min(36, elevation * 0.34),
-    scapularPosteriorTilt: Math.min(12, elevation * 0.11),
-    scapularExternalRotation: Math.min(9, elevation * 0.08),
-    clavicleElevation: Math.min(12, elevation * 0.11),
-    clavicleRetraction: Math.min(9, elevation * 0.08)
+    scapularUpwardRotation: response(34, 0.82, 2),
+    scapularPosteriorTilt: response(10, 0.72, 1.5),
+    scapularExternalRotation: response(8, 0.58, 1.4),
+    clavicleElevation: response(11, 0.8, 1.7),
+    clavicleRetraction: response(12, 0.4, 1.5)
   };
 }
 
@@ -44,7 +49,7 @@ export function createShoulderGirdle({THREE, stature, floorZ, landmarks}) {
 
   const V = (...values) => new THREE.Vector3(...values);
   const H = stature;
-  const Y = V(0, 1, 0), X = V(1, 0, 0), Z = V(0, 0, 1);
+  const Y = V(0, 1, 0);
   const definitions = {};
 
   for (const sideName of ['left', 'right']) {
