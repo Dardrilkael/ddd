@@ -12,8 +12,7 @@ const REFERENCE_CM = 0.04824121; // project scene units per STL centimetre
 const DEFAULT_MIDLINE_Y_CM = 0.98;
 const DIAGNOSTIC_NAMES = [
   'surfaceOffset', 'centralBlendOffset', 'localizedFeatureOffset', 'cleftOffset',
-  'vulvarFoldOffset', 'outerLabiaOffset', 'innerLabiaOffset', 'interlabialSulcusOffset',
-  'commissureCarryOffset'
+  'vulvarFoldOffset', 'outerLabiaOffset', 'innerLabiaOffset', 'interlabialSulcusOffset'
 ];
 
 function argument(name, fallback) {

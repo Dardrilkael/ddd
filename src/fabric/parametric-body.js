@@ -32,19 +32,6 @@ const MEDIAL_GAP_PROFILE_CM = Object.freeze([
   [8, 4.47], [8.5, 5.3]
 ]);
 
-// Scan-derived anterior commissure carry for the inner-thigh bridge.
-// Columns: height above the model's crotch fork (cm), anterior carry (cm).
-// Digitized from the per-part profile residuals against the bilateral-average
-// reference scan: the inner-bridge cells at 0.125-1.125 cm lateral, heights
-// -21.25 to -18.75 cm, sit 2.7 to 0.6 cm behind the reference while the leg
-// shells stay near it. The ~0.55 cm medial-band deficit the leg shells share
-// is subtracted first, so the carried bridge meets the legs' own medial level
-// instead of stepping past their junction.
-const COMMISSURE_CARRY_PROFILE_CM = Object.freeze([
-  [0, 2.30], [0.10, 2.16], [0.60, 1.11], [1.10, 0.79],
-  [1.60, 0.49], [2.10, 0.20], [2.60, 0.02], [3.10, 0]
-]);
-
 
 
 function smooth(a, b, value) {
@@ -1740,32 +1727,6 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   }
   for (let row = startRow + 1; row <= mirrorRow; row++) sections.push(edge(-ANGULAR_LIMIT, row));
 
-  // The crotch fork is the lowest bridge section. The commissure carry profile
-  // is anchored to it, so the table stays in physical centimetres above the
-  // fork even if the leg-opening tables are later refitted.
-  const forkHeight = sections.reduce(
-    (minimum, section) => Math.min(minimum, section.height), Infinity);
-  // Signed arc position around the fork pole for every section: negative along
-  // the anterior strip (front wedge rows and front under-arc), zero at the
-  // pole, positive through the perineal rear.
-  const sectionFrontArc = sections.map(section =>
-    Math.atan2(Math.sin(section.angle - Math.PI), Math.cos(section.angle - Math.PI)));
-  // Per-section carry magnitude: the measured height profile gated to the
-  // anterior strip. Both factors are row-quantised, so adjacent sections could
-  // otherwise step by more than a millimetre of carry and crease the strip.
-  // A [1 4 6 4 1]/16 average across neighbouring sections keeps the field
-  // smooth between rows; the per-vertex edge fade below still vanishes on
-  // collapsed pole rows, so the blur cannot un-collapse them.
-  const sectionCarryCm = sections.map((section, row) =>
-    sampleReferenceProfile(COMMISSURE_CARRY_PROFILE_CM,
-      (section.height - forkHeight) / REFERENCE_CM)
-    * (1 - smooth(0.04 * Math.PI, 0.16 * Math.PI, sectionFrontArc[row])));
-  const smoothedSectionCarryCm = sectionCarryCm.map((value, row) => {
-    if (value <= 0) return 0; // keep the blur inside the table's active band
-    const at = offset => sectionCarryCm[clamp(row + offset, 0, sectionCarryCm.length - 1)];
-    return (at(-2) + 4 * at(-1) + 6 * value + 4 * at(1) + at(2)) / 16;
-  });
-
   let maximumAddedContourDisplacement = 0;
   let maximumCentralBlendDisplacement = 0;
   let maximumLocalizedFeatureDisplacement = 0;
@@ -1774,7 +1735,6 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   let maximumOuterLabiaDisplacement = 0;
   let maximumInnerLabiaDisplacement = 0;
   let maximumInterlabialSulcusDepth = 0;
-  let maximumCommissureCarryDisplacement = 0;
   const bridgeColumns = BRIDGE_TRANSVERSE_SEGMENTS + 1;
   const contourOffsets = new Float32Array(bridgeColumns * sections.length);
   const centralBlendOffsets = new Float32Array(bridgeColumns * sections.length);
@@ -1784,7 +1744,6 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   const outerLabiaOffsets = new Float32Array(bridgeColumns * sections.length);
   const innerLabiaOffsets = new Float32Array(bridgeColumns * sections.length);
   const interlabialSulcusOffsets = new Float32Array(bridgeColumns * sections.length);
-  const commissureCarryOffsets = new Float32Array(bridgeColumns * sections.length);
   const geometry = buildGrid(BRIDGE_TRANSVERSE_SEGMENTS, sections.length - 1, (u, v, row, target) => {
     const s = sections[row];
     const arc = 4 * u * (1 - u);
@@ -1891,26 +1850,11 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
       maximumInnerLabiaDisplacement, innerLabiaOffset * taper);
     maximumInterlabialSulcusDepth = Math.max(
       maximumInterlabialSulcusDepth, Math.abs(interlabialSulcusOffset * taper));
-
-    // Scan-derived anterior commissure carry. The averaged reference keeps a
-    // nearly flat anterior surface across the fork, while the plain
-    // chord-plus-bulge strip hangs 1-2.8 cm behind it between the attachment
-    // edges. Carry the anterior rows forward by the measured profile instead
-    // of scaling the bulge: the offset vanishes at both attachment edges (the
-    // seam vertices must stay on the legs) and fades through the fork pole
-    // into the perineal rear, so the commissure folds instead of spiking.
-    const commissureCarryOffset = smoothedSectionCarryCm[row] * REFERENCE_CM
-      * smooth(0.0004, 0.008, Math.min(u, 1 - u) * s.width);
-    commissureCarryOffsets[offsetIndex] = commissureCarryOffset;
-    maximumCommissureCarryDisplacement = Math.max(
-      maximumCommissureCarryDisplacement, Math.abs(commissureCarryOffset));
-
     const bulge = arc * (s.bow - s.relief * arc * gaussian((u - 0.5) * s.width, 0, 0.029))
       + addedContourDisplacement;
     target.copy(s.a).lerp(s.b, u);
     target.y += s.ny * bulge;
     target.z += s.nz * bulge;
-    target.z += commissureCarryOffset;
   });
   geometry.setAttribute('surfaceOffset', new Three.BufferAttribute(contourOffsets, 1));
   geometry.setAttribute('centralBlendOffset', new Three.BufferAttribute(centralBlendOffsets, 1));
@@ -1921,8 +1865,6 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   geometry.setAttribute('innerLabiaOffset', new Three.BufferAttribute(innerLabiaOffsets, 1));
   geometry.setAttribute('interlabialSulcusOffset',
     new Three.BufferAttribute(interlabialSulcusOffsets, 1));
-  geometry.setAttribute('commissureCarryOffset',
-    new Three.BufferAttribute(commissureCarryOffsets, 1));
   const columns = BRIDGE_TRANSVERSE_SEGMENTS + 1;
   const rowCount = geometry.getAttribute('position').count / columns;
   const positionArray = geometry.getAttribute('position').array;
@@ -2035,11 +1977,6 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     vulvarContour: 'narrow medial inner-labial ridge blended into the bridge; outer ridge and recessed sulcus carried by paired front-medial leg surfaces',
     outerLabiaSurface: 'paired front-medial leg skins',
     interlabialSulcusSurface: 'paired front-medial leg skins',
-    commissureCarry: 'scan-derived anterior carry of the front wedge rows and front under-arc toward the reference plateau',
-    commissureCarryProfileCm: COMMISSURE_CARRY_PROFILE_CM,
-    maximumCommissureCarryMeters: maximumCommissureCarryDisplacement / SCENE_UNITS_PER_METER,
-    commissureCarryEdgeFadeSceneUnits: [0.0004, 0.008],
-    sectionFrontArc,
     centralBlendAmplitudeMeters: 0.002,
     localizedFeatureAmplitudeMeters: 0.003,
     cleftAmplitudeMeters: 0.003,
