@@ -2,6 +2,8 @@
 
 ## Primary reference
 
+<escape>Binary asset status: the README, measurements and verification script are committed; the 4.5 MB GLB itself is not yet in the repository. Use the local upload script below to add the exact file.</escape>
+
 Place the uploaded source file at:
 
 `reference-materials/female-base-mesh-base_female.glb`
