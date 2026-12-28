@@ -11,6 +11,14 @@ import {findSelfIntersections} from './surface-checks.mjs';
 
 const vector = (attribute, i) => new THREE.Vector3().fromBufferAttribute(attribute, i);
 
+// The supplied female-base reference has measured proximal shoulder-root rings.
+// These stations must precede the traditional 20%-upper-arm sample, so the
+// shoulder crown no longer clamps to a single distal profile section.
+assert.ok(ARM[0][0] > 0.011 && ARM[0][0] < 0.012, 'first shoulder-root sample is near 8% upper-arm length');
+assert.ok(ARM[1][0] > ARM[0][0] && ARM[2][0] > ARM[1][0], 'proximal arm stations are ordered');
+assert.ok(ARM[0][2] > ARM[3][2], 'measured proximal shoulder breadth tapers into the upper arm');
+
+
 function checkTopology(geometry, label) {
   const p = geometry.getAttribute('position'), n = geometry.getAttribute('normal');
   const index = geometry.index.array;
