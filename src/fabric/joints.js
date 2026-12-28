@@ -481,7 +481,16 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   const carried = handRefs.map(({side, hand}) => {
     const matrix = hand.matrix.clone();
     const wrist = V(0, 0.42, 0).applyMatrix4(matrix); // the hand's wrist cut
-    const ids = [...armWeld].sort((a, b) => rest[a].distanceToSquared(wrist) - rest[b].distanceToSquared(wrist))
+    // Keep each hand's carry frame on its own anatomical arm. A global nearest
+    // search can pick vertices from the opposite arm when the pose crosses the
+    // midline, which makes the hand frame jump sides during inward reach.
+    const sideSign = side === 'left' ? -1 : 1;
+    const sideArm = [...armWeld].filter(i => rest[i].x * sideSign > 0.015 * (info?.stature ?? 7.68));
+    if (sideArm.length < 48) {
+      throw new Error('Not enough ' + side + ' arm vertices to anchor the hand carry frame: ' + sideArm.length);
+    }
+    const ids = sideArm
+      .sort((a, b) => rest[a].distanceToSquared(wrist) - rest[b].distanceToSquared(wrist))
       .slice(0, 48);
     const centre = ids.reduce((s, i) => s.add(rest[i]), V()).divideScalar(ids.length);
     const offsets = ids.map(i => rest[i].clone().sub(centre));
