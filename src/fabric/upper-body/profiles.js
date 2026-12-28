@@ -48,6 +48,10 @@ export const TRUNK = Object.freeze([
 
 // [s, halfThickness, frontHalf, backHalf, superellipseExponent]
 export const ARM = Object.freeze([
+  // Proximal shoulder-root sections measured from the supplied female base GLB.
+  [0.01170, 0.03048, 0.04339, 0.04339, 2.19624],
+  [0.01756, 0.03195, 0.04174, 0.04174, 2.34058],
+  [0.02341, 0.03116, 0.03456, 0.03456, 2.97730],
   [0.02926, 0.0279, 0.03057, 0.03057, 2.34425],
   [0.04974, 0.02531, 0.02673, 0.02673, 2.14196],
   [0.07607, 0.02298, 0.02507, 0.02507, 2.06191],
