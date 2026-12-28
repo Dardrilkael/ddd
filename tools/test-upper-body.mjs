@@ -124,6 +124,48 @@ for (const table of [TRUNK, ARM]) {
 const standalone = createUpperBodyGeometry();
 checkTopology(standalone, 'standalone');
 checkShape(standalone);
+assert.equal(standalone.userData.bodySurface.shoulderMuscle, 1,
+  'MakeHuman-inspired deltoid volume is enabled by default');
+
+// The shoulder morph changes only the surface shape, never the mesh topology.
+// A zero value is useful for A/B comparison and leaves the hand registration intact.
+const flatShoulders = createUpperBodyGeometry({shoulderMuscle: 0});
+assert.equal(flatShoulders.userData.bodySurface.shoulderMuscle, 0);
+assert.equal(flatShoulders.getAttribute('position').count, standalone.getAttribute('position').count);
+assert.deepEqual(Array.from(flatShoulders.index.array), Array.from(standalone.index.array),
+  'shoulder muscle control must preserve manifold topology');
+const shoulderPositions = standalone.getAttribute('position');
+const flatPositions = flatShoulders.getAttribute('position');
+const shoulderLandmarks = standalone.userData.bodySurface.landmarks;
+const shoulderOrigin = new THREE.Vector3(...shoulderLandmarks.shoulderOrigin);
+const shoulderAxis = new THREE.Vector3(...shoulderLandmarks.armAxis);
+let maximumShoulderDelta = 0, maximumDeltaStation = 0, changedShoulderVertices = 0;
+for (let i = 0; i < shoulderPositions.count; i++) {
+  const point = vector(shoulderPositions, i);
+  const delta = point.distanceTo(vector(flatPositions, i));
+  if (delta > 1e-8) changedShoulderVertices++;
+  if (delta > maximumShoulderDelta) {
+    maximumShoulderDelta = delta;
+    maximumDeltaStation = point.clone().sub(shoulderOrigin).dot(shoulderAxis) / DEFAULT_STATURE;
+  }
+}
+assert.ok(changedShoulderVertices > 10, 'deltoid morph affects a connected shoulder patch');
+assert.ok(maximumShoulderDelta > DEFAULT_STATURE * 0.0035
+  && maximumShoulderDelta < DEFAULT_STATURE * 0.011,
+'deltoid displacement stays within the MakeHuman shoulder-morph scale');
+assert.ok(maximumDeltaStation > -0.03 && maximumDeltaStation < 0.13,
+  'deltoid crown stays around the shoulder and proximal upper arm');
+const flatLandmarks = flatShoulders.userData.bodySurface.landmarks;
+assert.ok(new THREE.Vector3(...flatLandmarks.wrist).distanceTo(
+  new THREE.Vector3(...shoulderLandmarks.wrist)) < 1e-8,
+'wrist registration is independent of shoulder muscle mass');
+assert.ok(new THREE.Vector3(...flatLandmarks.digits[1].tip).distanceTo(
+  new THREE.Vector3(...shoulderLandmarks.digits[1].tip)) < 1e-8,
+'finger landmarks are independent of shoulder muscle mass');
+assert.throws(() => createUpperBodyGeometry({shoulderMuscle: -0.1}), RangeError,
+  'negative shoulder muscle factors are rejected');
+flatShoulders.dispose();
+
 const scaled = createUpperBodyGeometry({stature: DEFAULT_STATURE * 1.2, floorZ: -6});
 checkShape(scaled);
 assert.equal(scaled.index.count, standalone.index.count);
