@@ -5,20 +5,31 @@
  * supplied exclusively by the separately attached SDF hand surfaces.
  */
 import * as THREE from 'three';
-import {ARM, DIGIT, FINGERS, LANDMARKS as L, THUMB, TRUNK} from './profiles.js';
+import * as FEMALE from './profiles.js';
 import {createCurve} from './spline.js';
 import {add, sub, scale, mix, length, normalize, cross, smooth, hermite,
   createBuilder, holeLoop} from './mesh.js';
 import {createSdfHandGeometry, fingers as sdfFingerLandmarks, nails as createSdfNails, rx as sdfWristRadiusX, rz as sdfWristRadiusZ} from './sdf-hand.js';
 
 const TAU = Math.PI * 2;
+// Tables of the model being built. createUpperBodyGeometry rebinds them on every
+// call; the build is synchronous, so two models cannot interleave.
+let L, ARM, DIGIT, FINGERS, THUMB, TRUNK, DELTOID_STATION, SHOULDER_END, trunk, arm, digit;
+
+function useProfile(profile) {
+  ({LANDMARKS: L, ARM, DIGIT, FINGERS, THUMB, TRUNK} = profile);
+  DELTOID_STATION = 0.17 * L.elbow;  // H; cap crown near the proximal humerus
+  SHOULDER_END = 0.36 * L.elbow;     // H; end the shoulder loft well before mid-upper-arm
+  trunk = createCurve(TRUNK);
+  arm = createCurve(ARM);
+  digit = createCurve(DIGIT);
+}
+
 export const COLUMNS = 168;              // matches the existing torso
 const HOLE_COLUMNS = 26, HOLE_ROWS = 10; // loop = 72 = 8 * 8 + 2 * 4
 const FINGER_SEGMENTS = 8, WEB_SEGMENTS = 4;
 const FINGER_ROWS = 18;
 const FLANK_GAP = 0.002, FLANK_SOFTNESS = 0.006; // H
-const DELTOID_STATION = 0.17 * L.elbow;  // H; cap crown near the proximal humerus
-const SHOULDER_END = 0.36 * L.elbow;     // H; end the shoulder loft well before mid-upper-arm
 // MakeHuman's CC0 shoulder-muscle target moves existing surface vertices outwards.
 // These normalized values adapt its broad, shallow mass change without its topology.
 const SHOULDER_MUSCLE_PEAK = 0.006;      // H; restrained peak, normalized to stature
@@ -36,9 +47,6 @@ const DEPTH_OFFSET = -0.026;             // H; used when there is no seam
 export const DEFAULT_ABDUCTION = 12;     // degrees; the reference A-pose is ~43
 export const SEAM_RANGE = Object.freeze([0.60, 0.68]);
 
-const trunk = createCurve(TRUNK);
-const arm = createCurve(ARM);
-const digit = createCurve(DIGIT);
 
 /** Radius of an asymmetric superellipse along a direction (cos, sin). */
 function polarRadius(c, s, a, front, back, n) {
@@ -523,8 +531,10 @@ function mirrorArm(mesh, trunkMirror, firstPoint, firstFace) {
  */
 export function createUpperBodyGeometry({
   THREE: Three = THREE, seam = null, stature = DEFAULT_STATURE, floorZ = DEFAULT_FLOOR_Z,
-  abductionDegrees = DEFAULT_ABDUCTION, shoulderMuscle = 0.65, shoulderRelief = 1
+  abductionDegrees = DEFAULT_ABDUCTION, shoulderMuscle = 0.65, shoulderRelief = 1,
+  profile = FEMALE
 } = {}) {
+  useProfile(profile);
   if (!Number.isFinite(shoulderMuscle) || shoulderMuscle < 0 || shoulderMuscle > MAX_SHOULDER_MUSCLE) {
     throw new RangeError('shoulderMuscle must be between 0 and ' + MAX_SHOULDER_MUSCLE + '.');
   }

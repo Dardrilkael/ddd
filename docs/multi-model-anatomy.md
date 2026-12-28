@@ -2,7 +2,11 @@
 
 ## Status
 
-Architecture and migration plan for `feature/multi-model-anatomy`. This document describes the intended design; it does not claim that the features below are implemented.
+Architecture and migration plan for `feature/multi-model-anatomy`.
+
+Implemented (milestones 1-4, in part): a registry in `src/fabric/models.js` with `female-base`, table validation, per-model upper-body profiles, and `tools/test-models.mjs`. Lower body and feet already come from each model's body data file.
+
+Not implemented: reference adapters, measurement-level provenance, capability flags, a real second model, and migration of hands, joints and soft skin. Everything below is the intended design.
 
 ## Goals
 

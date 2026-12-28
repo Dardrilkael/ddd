@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {MODELS, selectedModel} from './models.js';
+import {MODELS, selectedModel, validateModel} from './models.js';
 import {createScene} from '../core/scene.js';
 import {createBody, loadBodySurfaceData} from './body.js';
 import {createFabricStudio} from './studio.js';
@@ -46,10 +46,12 @@ modelSelect.addEventListener('change', () => {
   url.searchParams.set('model', modelSelect.value);
   location.assign(url);
 });
+validateModel(model);
 const bodyData = await loadBodySurfaceData(new URL(model.data, import.meta.url));
 const body = createBody({THREE, bodyGroup, material: limbMat, bodyData});
 const upper = attachUpperBody({
   THREE,
+  profile: model.upper,
   body,
   bodyGroup,
   material: limbMat
