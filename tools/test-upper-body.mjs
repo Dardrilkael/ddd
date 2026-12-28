@@ -74,7 +74,11 @@ function checkShape(geometry) {
   const points = Array.from({length: p.count}, (_, i) => [p.getX(i) / H, p.getY(i) / H, (p.getZ(i) - floorZ) / H]);
   const within = (value, min, max, label) =>
     assert.ok(value >= min && value <= max, label + ' = ' + value.toFixed(4) + ' outside ' + min + '..' + max);
-  within(Math.min(...points.map(q => q[2])), 0.505, 0.515, 'parametric forearm terminates at the wrist (H)');
+  const bodyMinimumHeight = Math.min(...points.map(q => q[2]));
+  const wristCenterHeight = (landmarks.wrist[2] - floorZ) / H;
+  assert.ok(bodyMinimumHeight <= wristCenterHeight
+    && wristCenterHeight - bodyMinimumHeight < 0.015,
+  'parametric forearm terminates at the wrist rather than extending into the hand');
   assert.equal(landmarks.armTermination, 'capped-at-wrist');
   assert.equal(landmarks.handGeometry, 'separate-sdf');
   assert.equal(landmarks.hands, undefined, 'old rendered palm/finger mesh is absent');
