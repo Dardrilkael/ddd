@@ -1,8 +1,8 @@
 /**
- * Upper-body parametric surface: trunk, neck, shoulders, arms and hands as one
+ * Upper-body parametric surface: trunk, neck, shoulders and forearms as one
  * indexed manifold in studio coordinates (Z up, +Y front, -X body-left).
- * Two open boundaries: the lower ring joins the existing torso; the neck ring
- * is closed by createNeckCapGeometry until a head exists.
+ * The forearms terminate in buried wrist caps; visible palms and fingers are
+ * supplied exclusively by the separately attached SDF hand surfaces.
  */
 import * as THREE from 'three';
 import {ARM, DIGIT, FINGERS, LANDMARKS as L, THUMB, TRUNK} from './profiles.js';
@@ -238,12 +238,18 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction}) {
 
   fair(mesh, rows.slice(0, 1).flat(), rows.slice(1, -1).flat());
 
-  // Upper arm, elbow and forearm, ending just past the wrist.
+  // End the parametric forearm at the wrist. The reference SDF hand has a
+  // short proximal cuff that overlaps this cap from the hand side, hiding it.
   const palmStart = L.wrist + 0.008, palmEnd = L.knuckle - 0.014;
   const armRows = 50;
   rows = mesh.loft(rows.at(-1), armRows, (r, j) => ring(s1 + (palmStart - s1) * r / armRows, j));
+  const wristLoop = rows.at(-1).slice();
+  const legacyHandFaceStart = mesh.faces.length;
+  const legacyHandPointStart = mesh.points.length;
 
-  // Palm, with a rectangular opening on the radial side for the thumb.
+  // Temporarily build the former hand only to recover the DDD landmark
+  // positions used to register the reference SDF surface. Its faces/vertices
+  // are discarded below; it is never part of the rendered upper-body mesh.
   const thumbRows = 6, thumbFirst = K - 6;
   const palm = mesh.loft(rows.at(-1), thumbRows,
     (r, j) => ring(palmStart + (palmEnd - palmStart) * r / thumbRows, j),
@@ -297,7 +303,14 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction}) {
     center, direction, length: THUMB.length * H, radius: Math.min(THUMB.radius, 0.0075) * H,
     curl: scale(out, -0.05 * THUMB.length * H), lead: 0.3
   })});
-  return {origin, axis, digits, wrist: at(L.wrist, 0, 0)};
+
+  // Remove all legacy palm/finger faces and temporary vertices, then close
+  // the forearm boundary. This prevents two independently rendered hands from
+  // occupying the same space while keeping the parametric body manifold.
+  mesh.faces.splice(legacyHandFaceStart);
+  mesh.points.splice(legacyHandPointStart);
+  mesh.close(wristLoop, at(palmStart, 0, 0));
+  return {origin, axis, digits, wrist: at(palmStart, 0, 0)};
 }
 
 /**
@@ -436,21 +449,7 @@ export function createUpperBodyGeometry({
     const other = mirror.get(v);
     mesh.points[other] = add(mesh.points[other], [-delta[0], delta[1], delta[2]]);
   });
-  const mirrorMap = mirrorArm(mesh, mirror, firstPoint, firstFace);
-  const digitGroups = [
-    ...right.digits.map(digit => ({...digit, side: 'right'})),
-    ...right.digits.map(digit => ({
-      ...digit,
-      side: 'left',
-      joints: digit.joints.map(p => [-p[0], p[1], p[2]]),
-      // A hinge axis is an axial vector: reflection also reverses handedness.
-      hingeAxis: [digit.hingeAxis[0], -digit.hingeAxis[1], -digit.hingeAxis[2]],
-      vertexRows: digit.vertexRows.map(row => ({
-        t: row.t,
-        vertices: row.vertices.map(vertex => mirrorMap.get(vertex))
-      }))
-    }))
-  ];
+  mirrorArm(mesh, mirror, firstPoint, firstFace);
 
   // Compact away the unused hole interiors; the seam ring stays at indices 0..167.
   const remap = new Int32Array(mesh.points.length).fill(-1);
@@ -470,23 +469,14 @@ export function createUpperBodyGeometry({
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   geometry.name = 'Parametric upper body';
-  const hands = digitGroups.map(digit => ({
-    side: digit.side,
-    name: digit.name,
-    joints: digit.joints,
-    hingeAxis: digit.hingeAxis,
-    rows: digit.vertexRows.map(row => ({
-      t: row.t,
-      vertices: row.vertices.map(vertex => remap[vertex])
-    }))
-  }));
   geometry.userData.bodySurface = {
     kind: 'upper-body', columns: COLUMNS, stature, floorZ, seamHeightH: f0,
     neckRing: rows.at(-1).map(v => remap[v]),
     landmarks: {
       shoulderOrigin: right.origin, armAxis: right.axis, wrist: right.wrist,
-      digits: right.digits.map(({name, baseCenter, tip, joints, hingeAxis}) => ({name, baseCenter, tip, joints, hingeAxis})),
-      hands
+      armTermination: 'capped-at-wrist',
+      handGeometry: 'separate-sdf',
+      digits: right.digits.map(({name, baseCenter, tip, joints, hingeAxis}) => ({name, baseCenter, tip, joints, hingeAxis}))
     }
   };
   return geometry;

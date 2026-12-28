@@ -74,7 +74,10 @@ function checkShape(geometry) {
   const points = Array.from({length: p.count}, (_, i) => [p.getX(i) / H, p.getY(i) / H, (p.getZ(i) - floorZ) / H]);
   const within = (value, min, max, label) =>
     assert.ok(value >= min && value <= max, label + ' = ' + value.toFixed(4) + ' outside ' + min + '..' + max);
-  within(Math.min(...points.map(q => q[2])), 0.39, 0.43, 'fingertip height (H)');
+  within(Math.min(...points.map(q => q[2])), 0.505, 0.515, 'parametric forearm terminates at the wrist (H)');
+  assert.equal(landmarks.armTermination, 'capped-at-wrist');
+  assert.equal(landmarks.handGeometry, 'separate-sdf');
+  assert.equal(landmarks.hands, undefined, 'old rendered palm/finger mesh is absent');
   within(2 * Math.max(...points.filter(q => q[2] > 0.74).map(q => q[0])), 0.215, 0.27, 'shoulder breadth (H)');
   within(Math.max(...points.map(q => q[2])), L.neckTop - 1e-6, L.neckTop + 1e-6, 'neck height (H)');
   // Waist-to-shoulder midline must follow the measured front and back radii.
