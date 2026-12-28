@@ -17,8 +17,8 @@ const HOLE_COLUMNS = 26, HOLE_ROWS = 10; // loop = 72 = 8 * 8 + 2 * 4
 const FINGER_SEGMENTS = 8, WEB_SEGMENTS = 4;
 const FINGER_ROWS = 18;
 const FLANK_GAP = 0.002, FLANK_SOFTNESS = 0.006; // H
-const DELTOID_STATION = 0.028;           // H; broad deltoid crown, distal to the joint centre
-const SHOULDER_END = 0.078;              // arm station where the shoulder loft ends
+const DELTOID_STATION = 0.17 * L.elbow;  // H; cap crown near the proximal humerus
+const SHOULDER_END = 0.36 * L.elbow;     // H; end the shoulder loft well before mid-upper-arm
 // MakeHuman's CC0 shoulder-muscle target moves existing surface vertices outwards.
 // These normalized values adapt its broad, shallow mass change without its topology.
 const SHOULDER_MUSCLE_PEAK = 0.008;      // H; peak available to the style control
@@ -402,7 +402,8 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
   mesh.close(wristLoop, at(palmStart, 0, 0));
   const wrist = at(palmStart, 0, 0);
   const wristBoundary = wristLoop.map(v => mesh.points[v].slice());
-  return {origin, axis, out, front, digits, elbow: at(L.elbow, 0, 0), wrist, wristBoundary};
+  return {origin, axis, out, front, digits, elbow: at(L.elbow, 0, 0), wrist, wristBoundary,
+    shoulderEnd: s1, deltoidStation: DELTOID_STATION};
 }
 
 /**
@@ -571,6 +572,7 @@ export function createUpperBodyGeometry({
   geometry.name = 'Parametric upper body';
   geometry.userData.bodySurface = {
     kind: 'upper-body', columns: COLUMNS, stature, floorZ, seamHeightH: f0, shoulderMuscle, shoulderRelief,
+    shoulderLoftEndH: right.shoulderEnd, deltoidStationH: right.deltoidStation,
     // Kept so that other arm angles can be generated with the same layout.
     seam,
     // Every vertex from here on belongs to an arm or hand.
