@@ -169,8 +169,22 @@ assert.ok(Math.abs(createBodyOutline([], {points: ring(0.9)}).radiusAt(1, 0, -1)
   const upper = attachUpperBody({body: {geometry, meshes: []}, bodyGroup: group, material: new THREE.MeshBasicMaterial()});
   const hands = upper.hands.map(hand => hand.group);
   const fingers = createHandRig({geometry: upper.mesh.geometry, hands: upper.hands});
-  const posing = createJoints({THREE, bodyGroup: group, meshes: upper.meshes, hands});
+  const posing = createJoints({THREE, bodyGroup: group, meshes: upper.meshes, hands: upper.hands, handRig: fingers});
   assert.equal(posing.report().mode, 'shapes');
+  const anatomicalRest = posing.posedSkeleton();
+  for (const side of ['left', 'right']) for (const digit of ['Index', 'Middle', 'Ring', 'Little', 'Thumb']) {
+    for (const joint of ['MCP', 'PIP', 'DIP', 'Tip']) {
+      assert.ok(anatomicalRest[side + digit + joint], 'skeleton includes ' + side + ' ' + digit + ' ' + joint);
+    }
+  }
+  const restIndexPip = anatomicalRest.rightIndexPIP.clone();
+  const restMiddlePip = anatomicalRest.rightMiddlePIP.clone();
+  fingers.pose({right: {index: {mcp: 0.82, pip: 0.58, dip: 0.34}}});
+  const articulated = posing.posedSkeleton();
+  assert.ok(articulated.rightIndexPIP.distanceTo(restIndexPip) > 0.04,
+    'skeleton PIP follows the live articulated finger');
+  assert.ok(articulated.rightMiddlePIP.distanceTo(restMiddlePip) < 1e-8,
+    'the other finger skeleton remains independent');
   const wristOf = hand => new THREE.Vector3(0, 0.42, 0).applyMatrix4(hand.matrix);
   const home = hands.map(hand => hand.matrix.clone());
   const source = upper.mesh.geometry.getAttribute('position'), v = new THREE.Vector3();
