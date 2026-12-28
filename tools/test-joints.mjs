@@ -22,6 +22,23 @@ const bounds = i => new THREE.Box3().setFromBufferAttribute(joints.meshes[i].geo
 
 const s = joints.skeleton, height = name => (s[name].position.z + 4.54) / 7.68;
 assert.ok(Math.abs(height('rightKnee') - 0.285) < 1e-6 && Math.abs(height('rightAnkle') - 0.045) < 1e-6);
+// The shoulder-girdle overlay includes the clavicle, AC articulation and scapula on both sides.
+for (const side of ['left', 'right']) {
+  for (const part of ['Sternoclavicular', 'ClavicleMid', 'Acromioclavicular',
+    'Acromion', 'Shoulder', 'Coracoid', 'ScapularSpine', 'MedialBorder', 'InferiorAngle']) {
+    assert.ok(s[side + part], 'skeleton includes ' + side + part);
+  }
+}
+const girdleRest = joints.posedSkeleton();
+joints.setPose({rightShoulder: 80});
+const girdleRaised = joints.posedSkeleton();
+assert.ok(girdleRaised.rightInferiorAngle.distanceTo(girdleRest.rightInferiorAngle) > 0.1,
+  'right scapula follows humeral elevation');
+assert.ok(girdleRaised.rightAcromioclavicular.z > girdleRest.rightAcromioclavicular.z,
+  'right clavicle elevates with arm motion');
+assert.ok(girdleRaised.leftInferiorAngle.distanceTo(girdleRest.leftInferiorAngle) < 1e-10,
+  'left scapula remains still when only right arm is raised');
+joints.setPose();
 const length = (p, a, b) => p[a].distanceTo(p[b]);
 const rest = joints.posedSkeleton();
 joints.setPose({rightShoulder: 80, rightElbow: 60, rightHip: 30, rightKnee: 70});
