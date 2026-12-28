@@ -1,14 +1,15 @@
 /**
- * Upper-body parametric surface: trunk, neck, shoulders, arms and hands as one
+ * Upper-body parametric surface: trunk, neck, shoulders and forearms as one
  * indexed manifold in studio coordinates (Z up, +Y front, -X body-left).
- * Two open boundaries: the lower ring joins the existing torso; the neck ring
- * is closed by createNeckCapGeometry until a head exists.
+ * The forearms terminate in buried wrist caps; visible palms and fingers are
+ * supplied exclusively by the separately attached SDF hand surfaces.
  */
 import * as THREE from 'three';
 import {ARM, DIGIT, FINGERS, LANDMARKS as L, THUMB, TRUNK} from './profiles.js';
 import {createCurve} from './spline.js';
 import {add, sub, scale, mix, length, normalize, cross, smooth, hermite,
   createBuilder, holeLoop} from './mesh.js';
+import {createSdfHandGeometry, fingers as sdfFingerLandmarks, nails as createSdfNails, rx as sdfWristRadiusX, rz as sdfWristRadiusZ} from './sdf-hand.js';
 
 const TAU = Math.PI * 2;
 export const COLUMNS = 168;              // matches the existing torso
@@ -16,8 +17,14 @@ const HOLE_COLUMNS = 26, HOLE_ROWS = 10; // loop = 72 = 8 * 8 + 2 * 4
 const FINGER_SEGMENTS = 8, WEB_SEGMENTS = 4;
 const FINGER_ROWS = 18;
 const FLANK_GAP = 0.002, FLANK_SOFTNESS = 0.006; // H
-const DELTOID_STATION = 0.004;           // arm station of the shoulder cap
+const DELTOID_STATION = 0.028;           // H; broad deltoid crown, distal to the joint centre
 const SHOULDER_END = 0.078;              // arm station where the shoulder loft ends
+// MakeHuman's CC0 shoulder-muscle target moves existing surface vertices outwards.
+// These normalized values adapt its broad, shallow mass change without its topology.
+const SHOULDER_MUSCLE_CENTER = 0.032;    // H from the shoulder joint along the upper arm
+const SHOULDER_MUSCLE_WIDTH = 0.046;     // H; Gaussian falloff toward the arm and torso
+const SHOULDER_MUSCLE_PEAK = 0.008;      // H; conservative vs. MakeHuman's ~0.0102 H maximum
+const MAX_SHOULDER_MUSCLE = 1.5;
 const FAIR_RINGS = 9, FAIR_ITERATIONS = 300, FAIR_STEP = 0.35;
 
 // Scene floor is FOOT_BASELINE - 4. Stature and depth alignment were fitted by
@@ -145,7 +152,7 @@ function buildTrunk(mesh, {H, floorZ, offsetY, seam, abduction}) {
 }
 
 /** Right arm, hand and digits (+X); the left side is mirrored afterwards. */
-function buildArm(mesh, hole, {H, floorZ, offsetY, abduction}) {
+function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
   const alpha = abduction * Math.PI / 180;
   const axis = [Math.sin(alpha), 0, -Math.cos(alpha)];
   const out = [Math.cos(alpha), 0, Math.sin(alpha)];
@@ -193,7 +200,17 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction}) {
     let a = uniform[j] + (knuckle[j] - uniform[j]) * shape;
     a = fromHole[j] + (a - fromHole[j]) * smooth((s - 0.05) / 0.08);
     const c = Math.cos(a), n = Math.sin(a);
-    const r = polarRadius(c, n, arm(s, 1) * (1 - 0.12 * (1 - smooth((s - 0.05) / 0.06))), arm(s, 2), arm(s, 3), arm(s, 4)) * H;
+    const baseRadius = polarRadius(c, n,
+      arm(s, 1) * (1 - 0.12 * (1 - smooth((s - 0.05) / 0.06))),
+      arm(s, 2), arm(s, 3), arm(s, 4)) * H;
+    // A shallow, broad deltoid cap: strongest on the lateral (out) half,
+    // wrapping slightly farther over the anterior surface. The Gaussian
+    // fades before the mid-upper arm, so elbow and hand proportions stay fixed.
+    const axial = Math.exp(-(((s - SHOULDER_MUSCLE_CENTER) / SHOULDER_MUSCLE_WIDTH) ** 2));
+    const lateral = smooth((Math.cos(a) + 0.08) / 1.08);
+    const anteriorBias = 1 + 0.08 * Math.sin(a);
+    const deltoid = H * SHOULDER_MUSCLE_PEAK * shoulderMuscle * axial * lateral * anteriorBias;
+    const r = baseRadius + deltoid;
     return at(s, r * c, r * n);
   };
 
@@ -237,12 +254,18 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction}) {
 
   fair(mesh, rows.slice(0, 1).flat(), rows.slice(1, -1).flat());
 
-  // Upper arm, elbow and forearm, ending just past the wrist.
+  // End the parametric forearm at the wrist. The reference SDF hand has a
+  // short proximal cuff that overlaps this cap from the hand side, hiding it.
   const palmStart = L.wrist + 0.008, palmEnd = L.knuckle - 0.014;
   const armRows = 50;
   rows = mesh.loft(rows.at(-1), armRows, (r, j) => ring(s1 + (palmStart - s1) * r / armRows, j));
+  const wristLoop = rows.at(-1).slice();
+  const legacyHandFaceStart = mesh.faces.length;
+  const legacyHandPointStart = mesh.points.length;
 
-  // Palm, with a rectangular opening on the radial side for the thumb.
+  // Temporarily build the former hand only to recover the DDD landmark
+  // positions used to register the reference SDF surface. Its faces/vertices
+  // are discarded below; it is never part of the rendered upper-body mesh.
   const thumbRows = 6, thumbFirst = K - 6;
   const palm = mesh.loft(rows.at(-1), thumbRows,
     (r, j) => ring(palmStart + (palmEnd - palmStart) * r / thumbRows, j),
@@ -296,7 +319,16 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction}) {
     center, direction, length: THUMB.length * H, radius: Math.min(THUMB.radius, 0.0075) * H,
     curl: scale(out, -0.05 * THUMB.length * H), lead: 0.3
   })});
-  return {origin, axis, digits};
+
+  // Remove all legacy palm/finger faces and temporary vertices, then close
+  // the forearm boundary. This prevents two independently rendered hands from
+  // occupying the same space while keeping the parametric body manifold.
+  mesh.faces.splice(legacyHandFaceStart);
+  mesh.points.splice(legacyHandPointStart);
+  mesh.close(wristLoop, at(palmStart, 0, 0));
+  const wrist = at(palmStart, 0, 0);
+  const wristBoundary = wristLoop.map(v => mesh.points[v].slice());
+  return {origin, axis, out, front, digits, elbow: at(L.elbow, 0, 0), wrist, wristBoundary};
 }
 
 /**
@@ -354,7 +386,18 @@ function buildDigit(mesh, base, {center, direction, length: size, radius, curl, 
   const ring = (t, j) => {
     const a = phase - TAU * j / K;
     const cap = t > 0.86 ? Math.sqrt(Math.max(0.09, 1 - ((t - 0.86) / 0.155) ** 2)) : 1;
-    const r = radius * digit(t, 1) * cap;
+
+    // Give each phalanx a readable soft-tissue silhouette instead of one
+    // uniformly tapered tube: fuller PIP/DIP knuckles, shallow flexion
+    // grooves on either side, and a slightly flatter palmar pad.
+    const bump = (at, width) => Math.exp(-(((t - at) / width) ** 2));
+    const jointVolume = 1
+      + 0.105 * bump(0.36, 0.060)
+      + 0.082 * bump(0.70, 0.052)
+      - 0.030 * bump(0.275, 0.024)
+      - 0.026 * bump(0.625, 0.022);
+    const crossSection = 1 + 0.022 * Math.sin(a) - 0.012 * Math.cos(2 * a);
+    const r = radius * digit(t, 1) * jointVolume * crossSection * cap;
     return add(axisAt(t), add(scale(e1, r * Math.cos(a)), scale(e2, r * Math.sin(a))));
   };
   const parameter = r => lead + (1 - lead) * (r - 4) / (FINGER_ROWS - 4);
@@ -364,8 +407,20 @@ function buildDigit(mesh, base, {center, direction, length: size, radius, curl, 
     const reach = scale(direction, length(sub(p1, p0)));
     return hermite(p0, reach, p1, reach, r / 4);
   });
+  const tipVertex = mesh.points.length;
   mesh.close(rows.at(-1), axisAt(1.015));
-  return {baseCenter: center, tip: axisAt(1.015)};
+  const vertexRows = rows.slice(1).map((row, index) => {
+    const r = index + 1;
+    return {t: r < 4 ? lead * r / 4 : parameter(r), vertices: row.slice()};
+  });
+  vertexRows.push({t: 1.015, vertices: [tipVertex]});
+  return {
+    baseCenter: center,
+    tip: axisAt(1.015),
+    joints: [0, 0.36, 0.70, 1].map(axisAt),
+    hingeAxis: side,
+    vertexRows
+  };
 }
 
 /** Append the mirror image (-X) of everything built after the trunk. */
@@ -381,23 +436,28 @@ function mirrorArm(mesh, trunkMirror, firstPoint, firstFace) {
     const [a, b, c] = mesh.faces[i];
     mesh.faces.push([map.get(a), map.get(c), map.get(b)]);
   }
+  return map;
 }
 
 /**
  * @param options.seam  optional {points: [168 x [x,y,z]], slopes: [168 x [dx/dz, dy/dz]], z}
  * @param options.stature, options.floorZ  scene units
  * @param options.abductionDegrees  arm angle away from vertical
+ * @param options.shoulderMuscle  deltoid mass multiplier, 0..1.5 (default 1)
  */
 export function createUpperBodyGeometry({
   THREE: Three = THREE, seam = null, stature = DEFAULT_STATURE, floorZ = DEFAULT_FLOOR_Z,
-  abductionDegrees = DEFAULT_ABDUCTION
+  abductionDegrees = DEFAULT_ABDUCTION, shoulderMuscle = 1
 } = {}) {
+  if (!Number.isFinite(shoulderMuscle) || shoulderMuscle < 0 || shoulderMuscle > MAX_SHOULDER_MUSCLE) {
+    throw new RangeError('shoulderMuscle must be between 0 and ' + MAX_SHOULDER_MUSCLE + '.');
+  }
   // Align the reference depth axis with the seam midline when there is one.
   const offsetY = seam
     ? (Math.max(...seam.points.map(p => p[1])) + Math.min(...seam.points.map(p => p[1]))) / 2
       - trunk((seam.z - floorZ) / stature, 1) * stature
     : DEPTH_OFFSET * stature;
-  const frame = {H: stature, floorZ, offsetY, seam, abduction: abductionDegrees};
+  const frame = {H: stature, floorZ, offsetY, seam, abduction: abductionDegrees, shoulderMuscle};
   const mesh = createBuilder();
   const {rows, hole, mirror, f0} = buildTrunk(mesh, frame);
   const firstPoint = mesh.points.length, firstFace = mesh.faces.length;
@@ -432,15 +492,19 @@ export function createUpperBodyGeometry({
   geometry.computeBoundingSphere();
   geometry.name = 'Parametric upper body';
   geometry.userData.bodySurface = {
-    kind: 'upper-body', columns: COLUMNS, stature, floorZ, seamHeightH: f0,
+    kind: 'upper-body', columns: COLUMNS, stature, floorZ, seamHeightH: f0, shoulderMuscle,
     // Kept so that other arm angles can be generated with the same layout.
     seam,
     // Every vertex from here on belongs to an arm or hand.
     armStart: remap.slice(0, firstPoint).filter(v => v >= 0).length,
     neckRing: rows.at(-1).map(v => remap[v]),
     landmarks: {
-      shoulderOrigin: right.origin, armAxis: right.axis,
-      digits: right.digits
+      shoulderOrigin: right.origin, armAxis: right.axis, elbow: right.elbow, wrist: right.wrist,
+      wristFrame: {axis: right.axis, out: right.out, front: right.front},
+      wristBoundary: right.wristBoundary,
+      armTermination: 'capped-at-wrist',
+      handGeometry: 'separate-sdf',
+      digits: right.digits.map(({name, baseCenter, tip, joints, hingeAxis}) => ({name, baseCenter, tip, joints, hingeAxis}))
     }
   };
   return geometry;
@@ -481,6 +545,170 @@ export function createNeckCapGeometry(upper, Three = THREE) {
   return geometry;
 }
 
+
+const SDF_DIGIT_NAMES = ['index', 'middle', 'ring', 'little', 'thumb'];
+
+function handDot(a, b) {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+function handUnit(v) {
+  const size = Math.hypot(...v);
+  if (!Number.isFinite(size) || size < 1e-10) throw new Error('SDF hand wrist frame is degenerate.');
+  return v.map(value => value / size);
+}
+
+/**
+ * Register the SDF hand from its actual wrist opening, not a free affine fit.
+ * The wrist boundary fixes transverse scale and orientation. Finger landmarks
+ * only refine the longitudinal scale, so the fit cannot shear or tilt the hand.
+ */
+function fitSdfHandTransform(Three, landmarks, side) {
+  if (!Array.isArray(landmarks?.digits) || landmarks.digits.length !== 5
+      || !Array.isArray(landmarks.wrist) || !Array.isArray(landmarks.wristBoundary)
+      || landmarks.wristBoundary.length < 8 || !landmarks.wristFrame) {
+    throw new Error('Upper-body geometry is missing hand registration landmarks.');
+  }
+
+  const reflect = point => side === 'left' ? [-point[0], point[1], point[2]] : point.slice();
+  const wrist = reflect(landmarks.wrist);
+  const axis = handUnit(reflect(landmarks.wristFrame.axis));
+  const out = handUnit(reflect(landmarks.wristFrame.out));
+  const front = handUnit(reflect(landmarks.wristFrame.front));
+  const boundary = landmarks.wristBoundary.map(reflect);
+
+  // The SDF source uses X across the fingers, Y along the arm, and Z through
+  // the hand. DDD's transverse frame uses front for finger spread and out for
+  // hand thickness. The signed axes preserve the source hand's handedness.
+  const acrossAxis = front.map(value => -value);
+  const depthAxis = out;
+  let frontRadius = 0, outRadius = 0;
+  for (const point of boundary) {
+    const delta = point.map((value, i) => value - wrist[i]);
+    frontRadius = Math.max(frontRadius, Math.abs(handDot(delta, front)));
+    outRadius = Math.max(outRadius, Math.abs(handDot(delta, out)));
+  }
+  const scaleX = frontRadius / sdfWristRadiusX(0.42);
+  const scaleZ = outRadius / sdfWristRadiusZ(0.42);
+  if (![scaleX, scaleZ].every(value => Number.isFinite(value) && value > 1e-8)) {
+    throw new Error('SDF hand wrist boundary has invalid transverse dimensions.');
+  }
+
+  const source = [], target = [];
+  let longitudinalNumerator = 0, longitudinalDenominator = 0;
+  for (let i = 0; i < SDF_DIGIT_NAMES.length; i++) {
+    const digit = landmarks.digits.find(item => item.name === SDF_DIGIT_NAMES[i]);
+    const points = sdfFingerLandmarks[i];
+    if (!digit || !Array.isArray(digit.joints) || digit.joints.length !== 4) {
+      throw new Error('Missing DDD joint landmarks for ' + SDF_DIGIT_NAMES[i] + '.');
+    }
+    for (let j = 0; j < 4; j++) {
+      const src = points[j + 1].slice(0, 3);
+      const dst = reflect(digit.joints[j]);
+      source.push(src);
+      target.push(dst);
+      const sourceDistance = 0.42 - src[1];
+      const delta = dst.map((value, k) => value - wrist[k]);
+      const targetDistance = handDot(delta, axis);
+      longitudinalNumerator += sourceDistance * targetDistance;
+      longitudinalDenominator += sourceDistance * sourceDistance;
+    }
+  }
+  const scaleY = longitudinalNumerator / longitudinalDenominator;
+  if (!Number.isFinite(scaleY) || scaleY <= 1e-8) {
+    throw new Error('SDF hand digit landmarks produced an invalid wrist-to-finger scale.');
+  }
+
+  const xAxis = acrossAxis.map(value => value * scaleX);
+  const yAxis = axis.map(value => -value * scaleY);
+  const zAxis = depthAxis.map(value => value * scaleZ);
+  // Local y = 0.42 is the SDF wrist cut; pin that entire cut plane to DDD's
+  // forearm boundary center rather than fitting translation from the fingers.
+  const translation = wrist.map((value, i) => value - yAxis[i] * 0.42);
+  const matrix = new Three.Matrix4().set(
+    xAxis[0], yAxis[0], zAxis[0], translation[0],
+    xAxis[1], yAxis[1], zAxis[1], translation[1],
+    xAxis[2], yAxis[2], zAxis[2], translation[2],
+    0, 0, 0, 1
+  );
+
+  let digitError = 0;
+  const point = new Three.Vector3();
+  for (let i = 0; i < source.length; i++) {
+    point.fromArray(source[i]).applyMatrix4(matrix);
+    digitError += point.distanceToSquared(new Three.Vector3(...target[i]));
+  }
+  const digitRms = Math.sqrt(digitError / source.length);
+
+  // Radial residual of the real forearm loop against the SDF's elliptical
+  // wrist opening. A small residual means the cuff and cap have compatible
+  // proportions even though their source tessellations differ.
+  let wristError = 0;
+  for (const point of boundary) {
+    const delta = point.map((value, i) => value - wrist[i]);
+    const across = handDot(delta, acrossAxis) / frontRadius;
+    const depth = handDot(delta, depthAxis) / outRadius;
+    const residual = Math.hypot(across, depth) - 1;
+    wristError += residual * residual;
+  }
+  const wristRms = Math.sqrt(wristError / boundary.length);
+  return {
+    matrix, rms: digitRms, digitRms, wristRms,
+    scale: {x: scaleX, y: scaleY, z: scaleZ},
+    wristRadii: {front: frontRadius, out: outRadius}
+  };
+}
+
+function attachSdfHands(Three, bodyGroup, bodyGeometry, material) {
+  const landmarks = bodyGeometry.userData.bodySurface.landmarks;
+  const template = createSdfHandGeometry();
+  const nailMaterial = new Three.MeshPhysicalMaterial({
+    color: 0xc9aaa3, roughness: 0.43, metalness: 0,
+    clearcoat: 0.14, clearcoatRoughness: 0.34, side: Three.DoubleSide
+  });
+  const hands = [];
+  try {
+    for (const side of ['right', 'left']) {
+      const geometry = template.clone();
+      const group = new Three.Group();
+      group.name = 'SDF anatomical ' + side + ' hand';
+      const fit = fitSdfHandTransform(Three, landmarks, side);
+      group.matrixAutoUpdate = false;
+      group.matrix.copy(fit.matrix);
+      group.userData.landmarkFitRms = fit.digitRms;
+      group.userData.digitFitRms = fit.digitRms;
+      group.userData.wristBoundaryFitRms = fit.wristRms;
+      group.userData.wristScale = fit.scale;
+      group.userData.source = 'sleepy-zone/sleepy-character-lab/research/lace-study';
+      const skin = new Three.Mesh(geometry, material);
+      skin.name = side + ' SDF hand skin';
+      skin.castShadow = true;
+      skin.receiveShadow = true;
+      group.add(skin);
+      const plates = createSdfNails(group, nailMaterial);
+      plates.forEach((plate, index) => {
+        plate.name = side + ' nail · ' + SDF_DIGIT_NAMES[index];
+        plate.castShadow = true;
+        plate.receiveShadow = true;
+      });
+      bodyGroup.add(group);
+      hands.push({side, group, mesh: skin, geometry, plates, fitRms: fit.digitRms,
+        digitFitRms: fit.digitRms, wristFitRms: fit.wristRms});
+    }
+  } catch (error) {
+    for (const hand of hands) {
+      hand.group.removeFromParent();
+      hand.geometry.dispose();
+      hand.plates.forEach(plate => plate.geometry.dispose());
+    }
+    nailMaterial.dispose();
+    throw error;
+  } finally {
+    template.dispose();
+  }
+  return {hands, nailMaterial};
+}
+
 /**
  * Opt-in: join the upper body to a body from createParametricBody. The existing
  * meshes are not modified; only the waist cap is hidden until dispose().
@@ -499,10 +727,17 @@ export function attachUpperBody({THREE: Three = THREE, body, bodyGroup, material
   const cap = body.meshes.find(mesh => mesh.geometry.name === 'Parametric waist cap');
   const wasVisible = cap?.visible;
   if (cap) cap.visible = false;
+  const {hands, nailMaterial} = attachSdfHands(Three, bodyGroup, geometry, material);
   return {
-    mesh: meshes[0], meshes,
+    mesh: meshes[0], meshes, hands,
     dispose() {
       for (const mesh of meshes) { mesh.removeFromParent(); mesh.geometry.dispose(); }
+      for (const hand of hands) {
+        hand.group.removeFromParent();
+        hand.geometry.dispose();
+        hand.plates.forEach(plate => plate.geometry.dispose());
+      }
+      nailMaterial.dispose();
       if (cap) cap.visible = wasVisible;
     }
   };

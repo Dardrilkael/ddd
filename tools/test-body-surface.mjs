@@ -345,9 +345,9 @@ for (let i = 0; i < bridgeNormal.count; i++) {
 assert.ok(maximumNormalLengthError < 1e-4,
   'Inner bridge contains non-unit normals: ' + maximumNormalLengthError);
 
-assert.equal(bridgeRefinement.profile, 'neutral-apparel-bridge-v1');
-assert.match(bridgeRefinement.contour, /continuous inner-thigh bridge/);
-assert.match(bridgeRefinement.centralRegion, /without localized contours/);
+assert.equal(bridgeRefinement.profile, 'anatomical-inner-thigh-landmarks-v2');
+assert.match(bridgeRefinement.contour, /blended adductor, gracilis, pectineus and sartorius contours/i);
+assert.match(bridgeRefinement.centralRegion, /continuous neutral surface with blended anterior and posterior pelvic transitions/i);
 assert.equal(bridgeRefinement.centralBlendAmplitudeMeters, 0.0014);
 assert.equal(bridgeRefinement.localizedFeatureAmplitudeMeters, 0);
 assert.ok(bridgeRefinement.maximumDisplacementMeters > 0);

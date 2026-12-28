@@ -74,8 +74,21 @@ function checkShape(geometry) {
   const points = Array.from({length: p.count}, (_, i) => [p.getX(i) / H, p.getY(i) / H, (p.getZ(i) - floorZ) / H]);
   const within = (value, min, max, label) =>
     assert.ok(value >= min && value <= max, label + ' = ' + value.toFixed(4) + ' outside ' + min + '..' + max);
-  within(Math.min(...points.map(q => q[2])), 0.39, 0.43, 'fingertip height (H)');
-  within(2 * Math.max(...points.filter(q => q[2] > 0.74).map(q => q[0])), 0.215, 0.27, 'shoulder breadth (H)');
+  const bodyMinimumHeight = Math.min(...points.map(q => q[2]));
+  const wristCenterHeight = (landmarks.wrist[2] - floorZ) / H;
+  const elbowAlongArm = new THREE.Vector3(...landmarks.elbow)
+    .sub(new THREE.Vector3(...landmarks.shoulderOrigin))
+    .dot(new THREE.Vector3(...landmarks.armAxis)) / H;
+  assert.ok(Math.abs(elbowAlongArm - L.elbow) < 1e-6,
+    'measured elbow station remains anchored on the upper-arm axis');
+  assert.ok(bodyMinimumHeight <= wristCenterHeight
+    && wristCenterHeight - bodyMinimumHeight < 0.015,
+  'parametric forearm terminates at the wrist rather than extending into the hand');
+  assert.equal(landmarks.armTermination, 'capped-at-wrist');
+  assert.equal(landmarks.handGeometry, 'separate-sdf');
+  assert.equal(landmarks.hands, undefined, 'old rendered palm/finger mesh is absent');
+  // The intentional deltoid cap adds modest lateral mass over the measured base shoulder.
+  within(2 * Math.max(...points.filter(q => q[2] > 0.74).map(q => q[0])), 0.215, 0.29, 'shoulder breadth including deltoid mass (H)');
   within(Math.max(...points.map(q => q[2])), L.neckTop - 1e-6, L.neckTop + 1e-6, 'neck height (H)');
   // Waist-to-shoulder midline must follow the measured front and back radii.
   for (const [f, centre, front, ...rest] of TRUNK.filter(r => r[0] >= 0.62 && r[0] <= 0.745)) {
@@ -112,6 +125,48 @@ for (const table of [TRUNK, ARM]) {
 const standalone = createUpperBodyGeometry();
 checkTopology(standalone, 'standalone');
 checkShape(standalone);
+assert.equal(standalone.userData.bodySurface.shoulderMuscle, 1,
+  'MakeHuman-inspired deltoid volume is enabled by default');
+
+// The shoulder morph changes only the surface shape, never the mesh topology.
+// A zero value is useful for A/B comparison and leaves the hand registration intact.
+const flatShoulders = createUpperBodyGeometry({shoulderMuscle: 0});
+assert.equal(flatShoulders.userData.bodySurface.shoulderMuscle, 0);
+assert.equal(flatShoulders.getAttribute('position').count, standalone.getAttribute('position').count);
+assert.deepEqual(Array.from(flatShoulders.index.array), Array.from(standalone.index.array),
+  'shoulder muscle control must preserve manifold topology');
+const shoulderPositions = standalone.getAttribute('position');
+const flatPositions = flatShoulders.getAttribute('position');
+const shoulderLandmarks = standalone.userData.bodySurface.landmarks;
+const shoulderOrigin = new THREE.Vector3(...shoulderLandmarks.shoulderOrigin);
+const shoulderAxis = new THREE.Vector3(...shoulderLandmarks.armAxis);
+let maximumShoulderDelta = 0, maximumDeltaStation = 0, changedShoulderVertices = 0;
+for (let i = 0; i < shoulderPositions.count; i++) {
+  const point = vector(shoulderPositions, i);
+  const delta = point.distanceTo(vector(flatPositions, i));
+  if (delta > 1e-8) changedShoulderVertices++;
+  if (delta > maximumShoulderDelta) {
+    maximumShoulderDelta = delta;
+    maximumDeltaStation = point.clone().sub(shoulderOrigin).dot(shoulderAxis) / DEFAULT_STATURE;
+  }
+}
+assert.ok(changedShoulderVertices > 10, 'deltoid morph affects a connected shoulder patch');
+assert.ok(maximumShoulderDelta > DEFAULT_STATURE * 0.0035
+  && maximumShoulderDelta < DEFAULT_STATURE * 0.011,
+'deltoid displacement stays within the MakeHuman shoulder-morph scale');
+assert.ok(maximumDeltaStation > -0.03 && maximumDeltaStation < 0.13,
+  'deltoid crown stays around the shoulder and proximal upper arm');
+const flatLandmarks = flatShoulders.userData.bodySurface.landmarks;
+assert.ok(new THREE.Vector3(...flatLandmarks.wrist).distanceTo(
+  new THREE.Vector3(...shoulderLandmarks.wrist)) < 1e-8,
+'wrist registration is independent of shoulder muscle mass');
+assert.ok(new THREE.Vector3(...flatLandmarks.digits[1].tip).distanceTo(
+  new THREE.Vector3(...shoulderLandmarks.digits[1].tip)) < 1e-8,
+'finger landmarks are independent of shoulder muscle mass');
+assert.throws(() => createUpperBodyGeometry({shoulderMuscle: -0.1}), RangeError,
+  'negative shoulder muscle factors are rejected');
+flatShoulders.dispose();
+
 const scaled = createUpperBodyGeometry({stature: DEFAULT_STATURE * 1.2, floorZ: -6});
 checkShape(scaled);
 assert.equal(scaled.index.count, standalone.index.count);
@@ -174,7 +229,30 @@ assert.throws(() => createUpperBodyGeometry({seam: readTorsoSeam(syntheticTorso(
   cap.geometry.name = 'Parametric waist cap';
   const body = {geometry: syntheticTorso(0.643), meshes: [cap]};
   const upper = attachUpperBody({body, bodyGroup: group, material: new THREE.MeshBasicMaterial()});
-  assert.equal(group.children.length, 2);
+  assert.equal(group.children.length, 4, 'upper body also attaches two SDF hand groups');
+  assert.equal(upper.hands.length, 2);
+  assert.deepEqual(upper.hands.map(hand => hand.side), ['right', 'left']);
+  assert.ok(upper.hands.every(hand => hand.plates.length === 5
+      && Number.isFinite(hand.digitFitRms) && hand.digitFitRms < 0.25),
+    'both SDF hands register to the DDD finger landmarks');
+  assert.ok(upper.hands.every(hand => Number.isFinite(hand.wristFitRms) && hand.wristFitRms < 0.04),
+    'SDF wrist opening matches the capped forearm boundary');
+  for (const hand of upper.hands) {
+    const e = hand.group.matrix.elements;
+    const axes = [
+      new THREE.Vector3(e[0], e[1], e[2]),
+      new THREE.Vector3(e[4], e[5], e[6]),
+      new THREE.Vector3(e[8], e[9], e[10])
+    ];
+    assert.ok(axes.every(axis => axis.length() > 1e-5), hand.side + ': nonzero wrist-frame scale');
+    assert.ok(Math.abs(axes[0].dot(axes[1])) < 1e-7
+      && Math.abs(axes[0].dot(axes[2])) < 1e-7
+      && Math.abs(axes[1].dot(axes[2])) < 1e-7,
+    hand.side + ': wrist registration must not introduce shear');
+    console.log('  ' + hand.side + ' SDF fit: wrist RMS=' + hand.wristFitRms.toFixed(4)
+      + ', digit RMS=' + hand.digitFitRms.toFixed(4)
+      + ', scale=' + Object.values(hand.group.userData.wristScale).map(value => value.toFixed(4)).join('/'));
+  }
   assert.equal(body.meshes.length, 1, 'arms must not enter the garment-fit mesh list');
   assert.equal(cap.visible, false);
   upper.dispose();

@@ -5,6 +5,7 @@ import {createBody, loadBodySurfaceData} from './body.js';
 import {createFabricStudio} from './studio.js';
 import {attachUpperBody} from './upper-body/upper-body.js';
 import {createJoints, JOINTS, MOTIONS} from './joints.js';
+import {createHandRig} from './hand-rig.js';
 const $ = id => document.getElementById(id);
 const app = createScene(THREE, {alpha: true});
 const {scene, camera, renderer, controls, limbMat, bodyGroup} = app;
@@ -52,6 +53,7 @@ const upper = attachUpperBody({
   bodyGroup,
   material: limbMat
 });
+const handRig = createHandRig({THREE, geometry: upper.mesh.geometry, hands: upper.hands});
 const bodySource = 'parametric-surface';
 const rig = body.rig;
 const pelvis = body.pelvis;
@@ -313,7 +315,7 @@ addEventListener('resize', () => {
 });
 
 window.__FABRIC_APP__ = {
-  scene, camera, renderer, controls, bodyGroup, body, bodySource, bodyMesh: body.bodyMesh, rig, fabric,
+  scene, camera, renderer, controls, bodyGroup, body, bodySource, bodyMesh: body.bodyMesh, rig, fabric, handRig,
   get skirtMesh() { return fabric.skirt.mesh; },
   get hosieryMeshes() { return fabric.hosieryMeshes(); },
   get softSkin() { return fabric.softSkin; },
