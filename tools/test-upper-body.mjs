@@ -157,7 +157,7 @@ for (let i = 0; i < shoulderPositions.count; i++) {
 }
 assert.ok(changedShoulderVertices > 10, 'deltoid morph affects a connected shoulder patch');
 assert.ok(maximumShoulderDelta > DEFAULT_STATURE * 0.0035
-  && maximumShoulderDelta < DEFAULT_STATURE * 0.011,
+  && maximumShoulderDelta < DEFAULT_STATURE * 0.009,
 'deltoid displacement stays within the MakeHuman shoulder-morph scale');
 assert.ok(maximumDeltaStation > -0.03 && maximumDeltaStation < 0.13,
   'deltoid crown stays around the shoulder and proximal upper arm');
