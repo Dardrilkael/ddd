@@ -190,9 +190,11 @@ export function bindHand(geometry,plates){
   let currentMatrices=transforms(new Float64Array(7),new Float64Array(5),new Float64Array(5)).matrices
   function jointPositions(){
     return fingers.map((f,i)=>({
+      // A joint is carried by the segment proximal to it. Its own hinge
+      // rotates the following segment, not the hinge point itself.
       mcp:vector(...(i===4?[-1.278,-1.925,-.384]:f[1])).applyMatrix4(currentMatrices[2+3*i]),
-      pip:vector(...f[2]).applyMatrix4(currentMatrices[3+3*i]),
-      dip:vector(...f[3]).applyMatrix4(currentMatrices[4+3*i]),
+      pip:vector(...f[2]).applyMatrix4(currentMatrices[2+3*i]),
+      dip:vector(...f[3]).applyMatrix4(currentMatrices[3+3*i]),
       tip:vector(...f[4]).applyMatrix4(currentMatrices[4+3*i])
     }))
   }
