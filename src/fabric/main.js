@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {MODELS, selectedModel, validateModel} from './models.js';
+import {MODELS, selectedModel, validateModel, addLocalModels} from './models.js';
 import {createScene} from '../core/scene.js';
 import {createBody, loadBodySurfaceData} from './body.js';
 import {createFabricStudio} from './studio.js';
@@ -38,6 +38,7 @@ controls.enableZoom = true;
 controls.minZoom = 0.72;
 controls.maxZoom = 2.7;
 
+await addLocalModels();
 const model = selectedModel(location.search);
 const modelSelect = document.getElementById('bodyModel');
 for (const {id, label} of MODELS) modelSelect.add(new Option(label, id, false, id === model.id));

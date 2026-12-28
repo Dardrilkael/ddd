@@ -36,3 +36,13 @@ export function validateModel(model) {
   if (FINGERS?.length !== 4 || !FINGERS.every(digitOk) || !digitOk(THUMB)) fail('invalid finger data');
   return model;
 }
+
+/** Add models imported with tools/import-model.mjs (kept in the gitignored /models). */
+export async function addLocalModels(fetchImpl = fetch) {
+  const response = await fetchImpl(new URL('../../models/index.json', import.meta.url));
+  if (!response.ok) return;
+  for (const entry of await response.json()) {
+    MODELS.push({...entry, data: '../../body-surface-data.json',
+      upper: await import('../../models/' + entry.id + '.js')});
+  }
+}

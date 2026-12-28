@@ -43,6 +43,26 @@ function read(index) {
     Array.from({length: size}, (_, c) => data[method](i * stride + c * bytes, true)));
 }
 
+// Map Daz Genesis 3 and Mixamo bone names onto the MakeHuman names used below.
+const DIGITS = ['Thumb', 'Index', 'Mid', 'Ring', 'Pinky'];
+function canonical(name = '') {
+  let m = name.match(/^([lr])(ShldrBend|ShldrTwist|ForearmBend|ForearmTwist|Hand|Carpal\d|(?:Thumb|Index|Mid|Ring|Pinky)\d)$/);
+  let side = m?.[1].toUpperCase(), part = m?.[2];
+  if (!m) {
+    m = name.match(/^(?:mixamorig\d*:?)?(Left|Right)(Arm|ForeArm|Hand(?:(?:Thumb|Index|Middle|Ring|Pinky)\d)?)$/);
+    if (!m) return name;
+    side = m[1][0];
+    part = {Arm: 'ShldrBend', ForeArm: 'ForearmBend', Hand: 'Hand'}[m[2]] ?? m[2].slice(4).replace('Middle', 'Mid');
+  }
+  const fixed = {ShldrBend: 'upperarm01', ShldrTwist: 'upperarm02', ForearmBend: 'lowerarm01',
+    ForearmTwist: 'lowerarm02', Hand: 'wrist'}[part];
+  const digit = part.match(/^(\D+)(\d)$/);
+  const base = fixed ?? (digit[1] === 'Carpal' ? 'metacarpal' + digit[2]
+    : 'finger' + (DIGITS.indexOf(digit[1]) + 1) + '-' + digit[2]);
+  return base + '.' + side;
+}
+for (const node of gltf.nodes) node.name = canonical(node.name);
+
 // Node world transforms, as [3x3 columns, translation].
 const parent = new Map();
 gltf.nodes.forEach((node, i) => (node.children ?? []).forEach(c => parent.set(c, i)));
@@ -68,7 +88,8 @@ const primitive = skinned.sort((a, b) =>
 const V = read(primitive.attributes.POSITION);
 const indices = read(primitive.indices).map(v => v[0]);
 const joints = read(primitive.attributes.JOINTS_0), weights = read(primitive.attributes.WEIGHTS_0);
-const names = gltf.skins[0].joints.map(i => gltf.nodes[i].name);
+const skinNode = gltf.nodes.find(n => n.skin !== undefined && gltf.meshes[n.mesh].primitives.includes(primitive));
+const names = gltf.skins[skinNode?.skin ?? 0].joints.map(i => gltf.nodes[i].name);
 const bone = V.map((_, i) => names[joints[i][weights[i].indexOf(Math.max(...weights[i]))]]);
 const faces = [];
 for (let i = 0; i < indices.length; i += 3) faces.push(indices.slice(i, i + 3));
@@ -76,6 +97,10 @@ const select = test => faces.filter(f => test(bone[f[0]]));
 
 const floor = Math.min(...V.map(v => v[1]));
 const stature = Math.max(...V.map(v => v[1])) - floor;
+
+if (stature < 1 || stature > 2.5) {
+  throw new Error('Body height is ' + stature.toFixed(3) + ' m. Apply all transforms in Blender and export in metres.');
+}
 
 /** Segments where triangles cross the plane dot(p - origin, normal) = 0. */
 function slice(list, origin, normal) {
