@@ -173,7 +173,8 @@ assert.ok(Math.abs(createBodyOutline([], {points: ring(0.9)}).radiusAt(1, 0, -1)
   assert.equal(posing.report().mode, 'shapes');
   const anatomicalRest = posing.posedSkeleton();
   for (const side of ['left', 'right']) for (const digit of ['Index', 'Middle', 'Ring', 'Little', 'Thumb']) {
-    for (const joint of ['MCP', 'PIP', 'DIP', 'Tip']) {
+    const joints = digit === 'Thumb' ? ['CMC', 'MCP', 'IP', 'Tip'] : ['MCP', 'PIP', 'DIP', 'Tip'];
+    for (const joint of joints) {
       assert.ok(anatomicalRest[side + digit + joint], 'skeleton includes ' + side + ' ' + digit + ' ' + joint);
     }
   }
