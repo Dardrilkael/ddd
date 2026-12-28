@@ -87,7 +87,7 @@ function checkShape(geometry) {
   assert.equal(landmarks.armTermination, 'capped-at-wrist');
   assert.equal(landmarks.handGeometry, 'separate-sdf');
   assert.equal(landmarks.hands, undefined, 'old rendered palm/finger mesh is absent');
-  // The intentional deltoid cap adds modest lateral mass over the measured base shoulder.
+  // The reduced deltoid cap adds restrained lateral mass over the measured base shoulder.
   within(2 * Math.max(...points.filter(q => q[2] > 0.74).map(q => q[0])), 0.215, 0.29, 'shoulder breadth including deltoid mass (H)');
   within(Math.max(...points.map(q => q[2])), L.neckTop - 1e-6, L.neckTop + 1e-6, 'neck height (H)');
   // Waist-to-shoulder midline must follow the measured front and back radii.
@@ -125,8 +125,8 @@ for (const table of [TRUNK, ARM]) {
 const standalone = createUpperBodyGeometry();
 checkTopology(standalone, 'standalone');
 checkShape(standalone);
-assert.equal(standalone.userData.bodySurface.shoulderMuscle, 1,
-  'MakeHuman-inspired deltoid volume is enabled by default');
+assert.equal(standalone.userData.bodySurface.shoulderMuscle, 0.65,
+  'the default shoulder cap uses a reduced, naturalistic muscle volume');
 
 // The shoulder morph changes only the surface shape, never the mesh topology.
 // A zero value is useful for A/B comparison and leaves the hand registration intact.
@@ -166,6 +166,28 @@ assert.ok(new THREE.Vector3(...flatLandmarks.digits[1].tip).distanceTo(
 assert.throws(() => createUpperBodyGeometry({shoulderMuscle: -0.1}), RangeError,
   'negative shoulder muscle factors are rejected');
 flatShoulders.dispose();
+
+// Compare the revised default against the former full-volume shoulder setting.
+// Both variants retain identical topology and all distal registration landmarks.
+const fullShoulders = createUpperBodyGeometry({shoulderMuscle: 1});
+assert.equal(fullShoulders.getAttribute('position').count, standalone.getAttribute('position').count);
+assert.deepEqual(Array.from(fullShoulders.index.array), Array.from(standalone.index.array),
+  'shoulder proportion correction must preserve topology');
+const fullPositions = fullShoulders.getAttribute('position');
+let defaultVsFull = 0;
+for (let i = 0; i < shoulderPositions.count; i++) {
+  defaultVsFull = Math.max(defaultVsFull,
+    vector(shoulderPositions, i).distanceTo(vector(fullPositions, i)));
+}
+assert.ok(defaultVsFull > DEFAULT_STATURE * 0.001,
+  'reduced default visibly removes deltoid volume compared with the previous full setting');
+const fullLandmarks = fullShoulders.userData.bodySurface.landmarks;
+for (const key of ['shoulderOrigin', 'elbow', 'wrist']) {
+  assert.ok(new THREE.Vector3(...fullLandmarks[key]).distanceTo(
+    new THREE.Vector3(...shoulderLandmarks[key])) < 1e-8,
+  key + ' remains fixed when shoulder volume changes');
+}
+fullShoulders.dispose();
 
 // Clavicle and scapular relief is a separate, topology-preserving torso layer.
 // Turning it off must leave the arm, wrist and SDF hand landmarks unchanged.
