@@ -167,6 +167,43 @@ assert.throws(() => createUpperBodyGeometry({shoulderMuscle: -0.1}), RangeError,
   'negative shoulder muscle factors are rejected');
 flatShoulders.dispose();
 
+// Clavicle and scapular relief is a separate, topology-preserving torso layer.
+// Turning it off must leave the arm, wrist and SDF hand landmarks unchanged.
+const noShoulderRelief = createUpperBodyGeometry({shoulderRelief: 0});
+assert.equal(noShoulderRelief.userData.bodySurface.shoulderRelief, 0);
+assert.equal(standalone.userData.bodySurface.shoulderRelief, 1);
+assert.equal(noShoulderRelief.getAttribute('position').count, standalone.getAttribute('position').count);
+assert.deepEqual(Array.from(noShoulderRelief.index.array), Array.from(standalone.index.array),
+  'clavicle/scapula relief must preserve the upper-body topology');
+const reliefPositions = standalone.getAttribute('position');
+const noReliefPositions = noShoulderRelief.getAttribute('position');
+const armStart = standalone.userData.bodySurface.armStart;
+let reliefMaximum = 0, reliefVertices = 0, reliefArmVertices = 0;
+for (let i = 0; i < reliefPositions.count; i++) {
+  const delta = vector(reliefPositions, i).distanceTo(vector(noReliefPositions, i));
+  if (delta <= 1e-8) continue;
+  reliefVertices++;
+  reliefMaximum = Math.max(reliefMaximum, delta);
+  if (i >= armStart) reliefArmVertices++;
+}
+assert.ok(reliefVertices > 20, 'clavicle and scapular relief affect the torso surface');
+assert.ok(reliefMaximum > DEFAULT_STATURE * 0.0005
+  && reliefMaximum < DEFAULT_STATURE * 0.0045,
+'clavicle/scapula offsets stay shallow and bounded');
+assert.equal(reliefArmVertices, 0, 'torso relief does not alter the arm or deltoid vertices');
+const reliefLandmarks = noShoulderRelief.userData.bodySurface.landmarks;
+for (const key of ['shoulderOrigin', 'elbow', 'wrist']) {
+  assert.ok(new THREE.Vector3(...reliefLandmarks[key]).distanceTo(
+    new THREE.Vector3(...shoulderLandmarks[key])) < 1e-8,
+  key + ' is unchanged by torso relief');
+}
+assert.ok(new THREE.Vector3(...reliefLandmarks.digits[1].tip).distanceTo(
+  new THREE.Vector3(...shoulderLandmarks.digits[1].tip)) < 1e-8,
+'middle finger registration is unchanged by torso relief');
+assert.throws(() => createUpperBodyGeometry({shoulderRelief: -0.1}), RangeError,
+  'negative shoulder relief factors are rejected');
+noShoulderRelief.dispose();
+
 const scaled = createUpperBodyGeometry({stature: DEFAULT_STATURE * 1.2, floorZ: -6});
 checkShape(scaled);
 assert.equal(scaled.index.count, standalone.index.count);
