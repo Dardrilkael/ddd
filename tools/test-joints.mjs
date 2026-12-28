@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {attachUpperBody, createUpperBodyGeometry} from '../src/fabric/upper-body/upper-body.js';
 import {createHandRig} from '../src/fabric/hand-rig.js';
-import {createJoints, MOTIONS} from '../src/fabric/joints.js';
+import {createJoints, JOINTS, MOTIONS} from '../src/fabric/joints.js';
 import {createBodyOutline} from '../src/fabric/body-fit.js';
 import {createFollowers} from '../src/fabric/follow.js';
 
@@ -114,12 +114,44 @@ console.log('shoulder-girdle skin: ok', {
 poseFrames({});
 const length = (p, a, b) => p[a].distanceTo(p[b]);
 const rest = joints.posedSkeleton();
+for (const side of ['left', 'right']) {
+  assert.deepEqual(
+    JOINTS.filter(joint => joint.name.startsWith(side + 'Shoulder')).map(joint => joint.name),
+    [side + 'Shoulder', side + 'ShoulderSwing', side + 'ShoulderReach', side + 'ShoulderRotation'],
+    side + ' exposes elevation, swing, horizontal plane and axial rotation controls'
+  );
+}
 joints.setPose({rightShoulder: 80, rightElbow: 60, rightHip: 30, rightKnee: 70});
 const posed = joints.posedSkeleton();
 for (const [a, b] of [['rightShoulder', 'rightElbow'], ['rightElbow', 'rightWrist'],
   ['rightHip', 'rightKnee'], ['rightKnee', 'rightAnkle']]) {
   assert.ok(Math.abs(length(rest, a, b) - length(posed, a, b)) < 1e-6, 'bone length ' + a);
 }
+// Horizontal adduction moves a forward-reaching hand toward the midline on both sides.
+joints.setPose({rightShoulderSwing: 65});
+const rightForward = joints.posedSkeleton().rightWrist.clone();
+joints.setPose({rightShoulderSwing: 65, rightShoulderReach: 60});
+const rightAcross = joints.posedSkeleton().rightWrist.clone();
+assert.ok(rightAcross.x < rightForward.x - 0.1,
+  'right horizontal adduction moves the wrist medially');
+joints.setPose({leftShoulderSwing: 65});
+const leftForward = joints.posedSkeleton().leftWrist.clone();
+joints.setPose({leftShoulderSwing: 65, leftShoulderReach: 60});
+const leftAcross = joints.posedSkeleton().leftWrist.clone();
+assert.ok(leftAcross.x > leftForward.x + 0.1,
+  'left horizontal adduction moves the wrist medially');
+
+// Axial rotation is about the humerus: it changes the bent forearm/wrist pose
+// without translating the elbow centre.
+joints.setPose({rightShoulderSwing: 35, rightElbow: 90});
+const beforeAxial = joints.posedSkeleton();
+joints.setPose({rightShoulderSwing: 35, rightElbow: 90, rightShoulderRotation: 65});
+const afterAxial = joints.posedSkeleton();
+assert.ok(afterAxial.rightElbow.distanceTo(beforeAxial.rightElbow) < 1e-6,
+  'humeral axial rotation preserves the elbow centre');
+assert.ok(afterAxial.rightWrist.distanceTo(beforeAxial.rightWrist) > 0.02,
+  'humeral axial rotation changes the bent forearm/wrist orientation');
+
 joints.setPose({bob: 10});
 assert.ok(Math.abs(joints.posedSkeleton().head.z - rest.head.z - 0.1) < 1e-6, 'body bobs');
 // The hand on screen must stay with the skeleton wrist when the shoulder is raised.
