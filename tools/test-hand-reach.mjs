@@ -114,6 +114,8 @@ const rotations = [0, 35, 65];
 const elbows = [60, 95, 125];
 const report = {
   coordinateConvention: 'Z up, +Y anterior, positive reach moves toward the midline',
+  threshold: 0.18,
+  pass: false,
   targets: {bellyVertices: bellyVertices.length, chestVertices: chestVertices.length},
   restHands: (() => {
     const rest = joints.posedSkeleton();
@@ -125,6 +127,7 @@ const report = {
   })(),
   sides: {}
 };
+console.log('Neutral hand registration: ' + JSON.stringify(report.restHands));
 let clock = 0;
 
 for (const side of ['left', 'right']) {
@@ -162,21 +165,28 @@ for (const side of ['left', 'right']) {
 
   report.sides[side] = best;
   console.log(side + ' best reach candidates: ' + JSON.stringify(best));
-  assert.ok(best.belly.distance < 0.18,
-    side + ' hand should reach the anterior belly region; best distance='
-      + best.belly.distance.toFixed(4) + ' pose=' + JSON.stringify(best.belly.pose));
-  assert.ok(best.chest.distance < 0.18,
-    side + ' hand should reach the anterior chest region; best distance='
-      + best.chest.distance.toFixed(4) + ' pose=' + JSON.stringify(best.chest.pose));
 }
 
-// Stable output is attached to CI artifacts and can be reproduced locally.
+// Write diagnostics before assertions, so CI always uploads both sides even
+// when a reach requirement fails.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const reportPath = path.join(root, 'render-output', 'hand-reach-report.json');
 fs.mkdirSync(path.dirname(reportPath), {recursive: true});
+report.pass = Object.values(report.sides).every(result =>
+  result.belly.distance < report.threshold && result.chest.distance < report.threshold);
 fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n');
-console.log('Hand reach regression passed.');
+console.log('Hand reach report: ' + reportPath);
 console.log(JSON.stringify(report, null, 2));
+
+for (const [side, result] of Object.entries(report.sides)) {
+  assert.ok(result.belly.distance < report.threshold,
+    side + ' hand should reach the anterior belly region; best distance='
+      + result.belly.distance.toFixed(4) + ' pose=' + JSON.stringify(result.belly.pose));
+  assert.ok(result.chest.distance < report.threshold,
+    side + ' hand should reach the anterior chest region; best distance='
+      + result.chest.distance.toFixed(4) + ' pose=' + JSON.stringify(result.chest.pose));
+}
+console.log('Hand reach regression passed.');
 
 joints.setPose();
 for (let i = 0; i < 300 && joints.active; i++) joints.update(clock += 1 / 60);
