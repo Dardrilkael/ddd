@@ -74,3 +74,50 @@ The practical implementation should use smooth angular and longitudinal influenc
 There is no safe, directly reusable shoulder generator in the literal `Humanoidd` result. The most actionable material is the anatomical layering reference from Z-Anatomy and the muscle-volume/Geometry-Nodes workflow described by Anatomy3D. Use these as design references only for now; independently implement the shoulder deformation in DDD's existing manifold loft.
 
 Before coding, confirm the exact intended Humanoid repository URL. If it is one of the repositories above, this review already distinguishes what it contributes; if it is another project, inspect that specific repository and its branches before adapting anything.
+
+
+## Confirmed reference: MakeHuman shoulder-mass morph
+
+**Repository:** [makehumancommunity/makehuman](https://github.com/makehumancommunity/makehuman)  
+**Reviewed ref:** `master` at `a8bc2d54ff0ac92e78ff71431b1023eda42bf482` (2024-06-26)
+
+The exact source requested by the project owner is a much better match than the earlier repository-name search results. MakeHuman contains a separate "Shoulder muscle mass" control, distinct from its general "Upperarm muscles" control. Its modeling slider definitions expose the separate left and right shoulder controls.
+
+Relevant source assets:
+- [Right shoulder muscle increase](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/targets/armslegs/r-upperarm-shoulder-muscle-incr.target)
+- [Right shoulder muscle decrease](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/targets/armslegs/r-upperarm-shoulder-muscle-decr.target)
+- [Left shoulder muscle increase](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/targets/armslegs/l-upperarm-shoulder-muscle-incr.target)
+- [Modifier/slider definitions](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/modifiers/modeling_sliders.json)
+- [Base mesh](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/3dobjs/base.obj)
+
+### What the target does
+
+The MakeHuman base mesh has 19,158 vertices and 36,972 triangles. The right-side shoulder-increase target is a sparse morph containing 237 vertex displacement records; the decrease target contains 62. The left increase target likewise contains 237 records. The increase target's displacement vectors project outward along the base mesh vertex normals for all 237 affected vertices.
+
+Measured on the MakeHuman base mesh:
+- Mean outward displacement: approximately 0.0547 MakeHuman units.
+- Maximum outward displacement: approximately 0.1728 units.
+- Base-mesh vertical extent: approximately 16.9455 units.
+- Thus the mean and peak displacement are approximately 0.32% and 1.02% of source stature, respectively.
+
+This is a localized change to the existing shoulder surface. It is not a separate deltoid sphere or an extra shell. The separate "Upperarm muscles" target confirms that MakeHuman treats shoulder-cap mass as a distinct shape control from general upper-arm muscularity.
+
+### Topology and licensing implications
+
+MakeHuman target files use sparse vertex indices tied to MakeHuman's own `base.obj` topology. Those indices cannot be applied to DDD's independently generated loft mesh. We therefore do not import those index records into DDD or copy MakeHuman's application code.
+
+MakeHuman's root [LICENSE.md](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/LICENSE.md) explicitly separates AGPL-3.0 application source from CC0 bundled assets, including the base mesh and morph targets. We used the CC0 target as a quantitative shape reference only; no MakeHuman source code or target records are copied into DDD.
+
+### DDD adaptation
+
+DDD retains its connected torso/arm manifold and adds the shoulder-mass change directly to the existing arm-ring radius:
+- The deltoid crown station moves from `0.004 H` to `0.028 H`, putting the cap over the proximal humeral head rather than directly at the joint centre.
+- The radial offset is a smooth Gaussian along the proximal arm, centred at `0.032 H` with a `0.046 H` width.
+- Its maximum default amplitude is `0.008 H`, below MakeHuman's measured 1.02% stature peak.
+- Angular weighting concentrates the volume on the lateral shoulder and wraps it softly toward the anterior side.
+- The field fades before the middle upper arm; wrist, fingers, and their registration landmarks remain unchanged.
+- `createUpperBodyGeometry({shoulderMuscle: 0})` disables the change for A/B comparison; the default is `1`, with supported range `0..1.5`.
+
+The implementation changes the existing surface only. It introduces no independent shoulder mesh, extra shell, or new material boundary. Topology and wrist/digit landmarks are covered by regression assertions in `tools/test-upper-body.mjs`.
+
+This is a geometry-inspired adaptation, not a vertex-for-vertex port of MakeHuman's morph. Its final appearance still requires visual inspection in the studio, particularly from lateral and three-quarter views.
