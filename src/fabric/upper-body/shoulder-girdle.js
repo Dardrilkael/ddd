@@ -26,11 +26,12 @@ export function shoulderGirdleAngles(elevationDegrees, internalRotationDegrees =
     const x = clamp((value - a) / (b - a), 0, 1);
     return x * x * (3 - 2 * x);
   };
-  // MRI-based shoulder kinematics found a marked increase in scapular
-  // anterior tilt once internal rotation exceeded about 60 degrees at 90°
-  // abduction. Couple a conservative 7° bias only when the arm is elevated.
-  const internalRotationTilt = 7 * smoothStep(50, 75, internalRotation)
-    * smoothStep(35, 90, elevation);
+  // MRI at 90° humeral abduction measured 16.5° scapular anterior tilt at
+  // 90° internal rotation, with the steepest increase beyond 60°. Use a
+  // quadratic response and scale by elevation; this is a character-rig
+  // interpolation of that one measured condition, not a universal ROM law.
+  const internalRotationTilt = 16.5 * (Math.max(0, internalRotation) / 90) ** 2
+    * (elevation / 90);
   // Nonlinear response curves avoid baking a constant scapulohumeral ratio
   // into the rig. Their end values are conservative animation targets.
   const response = (maximum, linearShare, power) =>
