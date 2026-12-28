@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {createUpperBodyGeometry} from '../src/fabric/upper-body/upper-body.js';
 import {createJoints, MOTIONS} from '../src/fabric/joints.js';
+import {createBodyOutline} from '../src/fabric/body-fit.js';
 import {createFollowers} from '../src/fabric/follow.js';
 
 const bodyGroup = new THREE.Group();
@@ -136,4 +137,11 @@ assert.ok(followers.meshes[1].geometry.getAttribute('position').getX(0) > 0.9);
 cloth.visible = false;
 followers.update(new Float32Array([1, 0, 0]), new Float32Array([0, 0, 0, 1]));
 assert.ok(followers.meshes.every(mesh => !mesh.visible), 'children hide with the garment');
+// A posed outline is built from points alone and follows them.
+const ring = x => Float32Array.from({length: 360 * 3}, (_, i) => {
+  const a = (i / 3 | 0) * Math.PI / 180;
+  return [Math.cos(a) * x, Math.sin(a) * x, -0.5][i % 3];
+});
+assert.ok(Math.abs(createBodyOutline([], {points: ring(0.6)}).radiusAt(0, 1, -0.5) - 0.6) < 0.02);
+assert.ok(Math.abs(createBodyOutline([], {points: ring(0.9)}).radiusAt(1, 0, -1) - 0.9) < 0.02, 'carries downwards');
 console.log('joints: ok', plain.count, seamed.geometry.getAttribute('position').count, fitted.report());

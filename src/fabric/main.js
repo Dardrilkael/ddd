@@ -114,17 +114,12 @@ $('poseReset').addEventListener('click', () => {
   joints.setPose();
   syncPoseInputs();
 });
-// Garments are simulated on the fitting pose only, so they are hidden while posed.
+// A drag started in one pose does not carry into another.
 function syncGarments() {
   const next = Object.values(joints.pose).some(angle => angle !== 0);
   if (next === posed) return;
   posed = next;
   releasePointer();
-  fabric.setSkirtVisible(!posed && skirtVisible);
-  fabric.setLegwearVisible(legwearVisible);
-  for (const leg of fabric.hosiery.legs) leg.skin.visible = false;
-  for (const id of ['skirtToggle', 'skirtCut']) $(id).disabled = posed;
-  if (posed) setStatus('Posing · the skirt returns when the pose is reset');
 }
 let legwearVisible = false;
 fabric.setSkirtVisible(skirtVisible);
@@ -346,8 +341,9 @@ renderer.setAnimationLoop(time => {
     syncPoseInputs();
   }
   syncGarments();
-  fabric.step(dt);
   joints.update();
+  fabric.setPose(joints.posedBody);
+  fabric.step(dt);
   renderer.render(scene, camera);
 });
 window.__FABRIC_APP_READY__ = true;

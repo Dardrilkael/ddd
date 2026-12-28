@@ -145,8 +145,10 @@ export function createSkirtSurface(options = {}) {
   ]);
 
   // A fitted skirt collides with the measured outline instead of a circle.
-  const contactRadiusAt = options.outline
-    ? (x, y, z) => options.outline.radiusAt(x, y, z) + 0.022
+  // "contact" may follow a posed body while the rest shape stays fitted to "outline".
+  const contact = options.contact ?? options.outline;
+  const contactRadiusAt = contact
+    ? (x, y, z) => contact.radiusAt(x, y, z) + 0.022
     : null;
 
   return {geometry, sample, bodyRadiusAt, contactRadiusAt};

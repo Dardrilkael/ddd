@@ -483,6 +483,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = []})
     }
     return Uint32Array.from(list);
   });
+  // Feet and chest never reach a garment at the hips, so they are left out.
+  const trunk = Uint32Array.from(rest.keys()).filter(i => !armWeld.has(i) && rest[i].z > -3.2 && rest[i].z < 0.6);
   const followers = createFollowers({THREE, bodyGroup, garments, rest, allowed: i => !armWeld.has(i)});
   let active = false, last = null, accumulator = 0;
   const show = on => {
@@ -618,5 +620,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = []})
       face: {...hit.face, normal: THREE.Triangle.getNormal(...corners, V())}};
   }
 
-  return {muscles: () => muscles.state(muscleBone), report: () => report, skeleton, posedSkeleton, showSkeleton, pose, setPose, update, toRestHit, meshes: parts.map(p => p.mesh), get active() { return active; }};
+  return {muscles: () => muscles.state(muscleBone), report: () => report, skeleton, posedSkeleton, showSkeleton, pose, setPose, update, toRestHit, meshes: parts.map(p => p.mesh),
+    /** Posed hips and legs without the arms, and the pelvis motion, for garment collision. */
+    get posedBody() { return active && last !== null ? {pelvis: bones[11], points: target, ids: trunk} : null; }, get active() { return active; }};
 }

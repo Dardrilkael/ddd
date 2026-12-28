@@ -140,6 +140,11 @@ export function createFabricStudio({
   const fittedBody = body?.legMeshes?.length === 2 ? body : null;
   const outline = fittedBody && createBodyOutline(fittedBody.meshes.map(mesh => mesh.geometry));
 
+  // Skirt collision uses the fitting outline, or the posed one while the body moves.
+  let posedOutline = null, posedPoints = null;
+  const contact = outline && {radiusAt: (x, y, z) => (posedOutline ?? outline).radiusAt(x, y, z)};
+  const unturn = new Three.Quaternion(), moved = new Three.Vector3();
+
   const hosiery = createHosieryPair({
     fit: fittedBody && fittedBody.legMeshes.map((mesh, i) => ({
       leg: mesh.geometry,
@@ -177,7 +182,8 @@ export function createFabricStudio({
     }
     const drape = activeSkirt.drape;
     const contacts = drape.contacts;
-    if (!contacts.count || !activeSkirt.group.visible) return;
+    // Posed contacts do not match the fitting-pose skin, so they do not press it.
+    if (posedOutline || !contacts.count || !activeSkirt.group.visible) return;
     skirtToBody.copy(bodyGroup.matrixWorld).invert().multiply(pelvis.matrixWorld);
     const particles = drape.positions;
     for (let k = 0; k < contacts.count; k++) {
@@ -195,7 +201,7 @@ export function createFabricStudio({
 
   function makeSkirt(cutName) {
     const settings = SKIRT_CUTS[cutName] ?? SKIRT_CUTS.pleated;
-    const surface = createSkirtSurface({...settings, outline});
+    const surface = createSkirtSurface({...settings, outline, contact});
     const group = new Three.Group();
     group.name = 'Fabric Lab skirt · ' + cutName;
     const mesh = new Three.Mesh(surface.geometry, createSkirtMaterial(Three, currentMaterial));
@@ -243,6 +249,24 @@ export function createFabricStudio({
 
   let activeSkirt = makeSkirt('pleated');
   drapes.set(SKIRT_CUTS.pleated.cut, activeSkirt.drape);
+
+  /**
+   * Carry the skirt with a posed pelvis and collide it with the posed body.
+   * state: {pelvis: {q, t}, points, ids} in body space, or null for the fitting pose.
+   */
+  function setPose(state) {
+    for (const {group} of skirtVariants.values()) {
+      if (state) { group.quaternion.copy(state.pelvis.q); group.position.copy(state.pelvis.t); }
+      else { group.quaternion.identity(); group.position.set(0, 0, 0); }
+    }
+    if (!state || !outline) { posedOutline = null; return; }
+    const {points, ids, pelvis: bone} = state;
+    posedPoints ??= new Float32Array(ids.length * 3);
+    unturn.copy(bone.q).invert();
+    ids.forEach((id, i) => moved.fromArray(points, id * 3).sub(bone.t).applyQuaternion(unturn)
+      .toArray(posedPoints, i * 3));
+    posedOutline = createBodyOutline([], {points: posedPoints});
+  }
 
   function setSkirtCut(cutName) {
     if (!SKIRT_CUTS[cutName]) throw new RangeError('Unknown skirt cut: ' + cutName);
@@ -346,6 +370,7 @@ export function createFabricStudio({
     dispose,
     setWind,
     setSkirtCut,
+    setPose,
     setSkirtMaterial,
     setLegwearVisible,
     setSkirtVisible,
