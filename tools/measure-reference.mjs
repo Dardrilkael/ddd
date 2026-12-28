@@ -168,29 +168,43 @@ function frameAt(s) {
 function section(s) {
   const {origin, direction, front, out} = frameAt(s);
   let segments = slice(armFaces, origin, direction).map(seg => seg.map(p => [dot(sub(p, origin), out), dot(sub(p, origin), front)]));
-  segments = segments.filter(seg => Math.hypot(...seg[0]) < 0.09);
+  segments = segments.filter(seg => Math.min(...seg.map(p => Math.hypot(...p))) < 0.09);
   const points = segments.flat();
+  if (segments.length < 4 || points.length < 12) return null;
   const range = k => [Math.min(...points.map(p => p[k])), Math.max(...points.map(p => p[k]))];
   const [x0, x1] = range(0), [y0, y1] = range(1);
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
   const centred = segments.map(seg => seg.map(p => [p[0] - cx, p[1] - cy]));
   const a = (x1 - x0) / 2, b = (y1 - y0) / 2;
+  if (a < 1e-4 || b < 1e-4) return null;
   // Superellipse exponent from the four diagonal radii.
   const diagonal = [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([i, j]) => ray(centred, i * a, j * b))
-    .filter(v => v !== null);
+    .filter(v => v !== null && Number.isFinite(v) && v > 0);
+  if (diagonal.length < 3) return null;
   const k = diagonal.reduce((m, v) => m + v, 0) / diagonal.length; // |k|^n + |k|^n = 1
   const n = Math.max(2, Math.min(3.5, Math.log(2) / -Math.log(Math.min(0.99, k))));
   return [a, b, b, n];
 }
 
 const wristS = upper + fore, knuckleS = wristS + palm;
-const stations = [0.20 * upper, 0.34 * upper, 0.52 * upper, 0.72 * upper, 0.90 * upper, upper,
-  upper + 0.18 * fore, upper + 0.40 * fore, upper + 0.70 * fore, upper + 0.90 * fore, wristS,
-  wristS + 0.30 * palm, wristS + 0.60 * palm, knuckleS - 0.04 * palm];
-const arm = stations.map(s => {
-  const [a, b, c, n] = section(Math.min(s, wristS + 0.85 * palm));
-  return [s / stature, a / stature, b / stature, c / stature, n];
+// Add proximal humeral sections before the former 20% station. A section is
+// retained only when the reference actually supplies a stable, closed arm
+// contour there; this avoids inventing a shoulder radius where the arm blends
+// into the torso. The generated ARM profile therefore carries the measured
+// deltoid-root taper into the loft, just as the leg and foot profiles do.
+const stations = [...new Set([
+  0.08 * upper, 0.12 * upper, 0.16 * upper, 0.20 * upper,
+  0.34 * upper, 0.52 * upper, 0.72 * upper, 0.90 * upper, upper,
+  upper + 0.18 * fore, upper + 0.40 * fore, upper + 0.70 * fore,
+  upper + 0.90 * fore, wristS, wristS + 0.30 * palm,
+  wristS + 0.60 * palm, knuckleS - 0.04 * palm
+].map(value => +value.toFixed(8)))].sort((a, b) => a - b);
+const arm = stations.flatMap(s => {
+  const measured = section(Math.min(s, wristS + 0.85 * palm));
+  return measured ? [[s / stature, measured[0] / stature, measured[1] / stature,
+    measured[2] / stature, measured[3]]] : [];
 });
+if (arm.length < 6) throw new Error('Reference produced too few valid arm sections.');
 // The thumb mound is modelled by the thumb itself, so cap the palm breadth.
 const breadth = norm(sub(mcp[0], mcp[3])) * 4 / 3 / 2 / stature;
 for (const row of arm) if (row[0] > wristS / stature + 1e-9) row[2] = row[3] = Math.min(row[2], breadth);
@@ -292,4 +306,7 @@ export const DIGIT = Object.freeze([
 ]);
 `);
 console.log('Wrote ' + output);
+console.log('Proximal shoulder/upper-arm samples (fraction of stature): '
+  + JSON.stringify(arm.filter(row => row[0] <= 0.20 * upper / stature + 1e-8)
+    .map(row => row.map(n))));
 console.log(JSON.stringify(Object.fromEntries(Object.entries(landmarks).map(([k, v]) => [k, n(v)]))));

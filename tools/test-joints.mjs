@@ -22,6 +22,96 @@ const bounds = i => new THREE.Box3().setFromBufferAttribute(joints.meshes[i].geo
 
 const s = joints.skeleton, height = name => (s[name].position.z + 4.54) / 7.68;
 assert.ok(Math.abs(height('rightKnee') - 0.285) < 1e-6 && Math.abs(height('rightAnkle') - 0.045) < 1e-6);
+// The shoulder-girdle overlay includes the clavicle, AC articulation and scapula on both sides.
+for (const side of ['left', 'right']) {
+  for (const part of ['Sternoclavicular', 'ClavicleMid', 'Acromioclavicular',
+    'Acromion', 'Shoulder', 'Coracoid', 'ScapularSpine', 'MedialBorder', 'InferiorAngle']) {
+    assert.ok(s[side + part], 'skeleton includes ' + side + part);
+  }
+}
+const girdleRest = joints.posedSkeleton();
+joints.setPose({rightShoulder: 80});
+const girdleRaised = joints.posedSkeleton();
+assert.ok(girdleRaised.rightInferiorAngle.distanceTo(girdleRest.rightInferiorAngle) > 0.1,
+  'right scapula follows humeral elevation');
+assert.ok(girdleRaised.rightAcromioclavicular.z > girdleRest.rightAcromioclavicular.z,
+  'right clavicle elevates with arm motion');
+assert.ok(girdleRaised.leftInferiorAngle.distanceTo(girdleRest.leftInferiorAngle) < 1e-10,
+  'left scapula remains still when only right arm is raised');
+
+// The same clavicle/scapula motion must reach the visible torso skin, not just
+// the debug skeleton. It is applied on the original torso vertices in either
+// generator-shape or fallback-bone mode.
+const skinCoupling = joints.report().shoulderGirdleSkin;
+assert.equal(skinCoupling?.mode, 'landmark-coupled');
+assert.ok(skinCoupling.anteriorVertices > 20, 'clavicle patch reaches anterior skin');
+assert.ok(skinCoupling.posteriorVertices > 20, 'scapula patch reaches posterior skin');
+const upperInfo = meshes[0].geometry.userData.bodySurface;
+const upperPosition = meshes[0].geometry.getAttribute('position');
+const skinPosition = joints.meshes[0].geometry.getAttribute('position');
+const surfacePatch = (side, surface) => {
+  const sign = side === 'left' ? -1 : 1, ids = [];
+  for (let i = 0; i < upperInfo.armStart; i++) {
+    const lateral = sign * upperPosition.getX(i) / upperInfo.stature;
+    const height = (upperPosition.getZ(i) - upperInfo.floorZ) / upperInfo.stature;
+    const depth = upperPosition.getY(i);
+    const inHeight = surface === 'posterior'
+      ? height > 0.69 && height < 0.82
+      : height > 0.77 && height < 0.85;
+    if (lateral > 0.04 && lateral < 0.13 && inHeight
+        && (surface === 'posterior' ? depth < -0.02 : depth > 0.02)) ids.push(i);
+  }
+  return ids;
+};
+const skinRegions = {
+  rightBack: surfacePatch('right', 'posterior'),
+  leftBack: surfacePatch('left', 'posterior'),
+  rightFront: surfacePatch('right', 'anterior'),
+  leftFront: surfacePatch('left', 'anterior')
+};
+for (const [name, ids] of Object.entries(skinRegions)) {
+  assert.ok(ids.length > 8, name + ' has enough torso samples (' + ids.length + ')');
+}
+const poseFrames = (next, count = 150) => {
+  joints.setPose(next);
+  for (let i = 0; i < count; i++) joints.update(time += 1 / 60);
+};
+poseFrames({rightShoulder: 0.001});
+const skinRest = skinPosition.array.slice();
+poseFrames({rightShoulder: 45});
+const skinMid = skinPosition.array.slice();
+poseFrames({rightShoulder: 90});
+const skinRaised = skinPosition.array.slice();
+const maximumTravel = (ids, target) => Math.max(...ids.map(i => {
+  const o = i * 3;
+  return Math.hypot(target[o] - skinRest[o],
+    target[o + 1] - skinRest[o + 1], target[o + 2] - skinRest[o + 2]);
+}));
+const rightBackMidTravel = maximumTravel(skinRegions.rightBack, skinMid);
+const rightBackTravel = maximumTravel(skinRegions.rightBack, skinRaised);
+const leftBackTravel = maximumTravel(skinRegions.leftBack, skinRaised);
+const rightFrontTravel = maximumTravel(skinRegions.rightFront, skinRaised);
+const leftFrontTravel = maximumTravel(skinRegions.leftFront, skinRaised);
+assert.ok(rightBackTravel > upperInfo.stature * 0.0005,
+  'right scapular motion deforms the posterior skin: ' + rightBackTravel);
+assert.ok(rightBackMidTravel > upperInfo.stature * 0.00015
+  && rightBackMidTravel < rightBackTravel * 1.15,
+'scapular skin deformation responds progressively from 45 to 90 degrees');
+assert.ok(rightFrontTravel > upperInfo.stature * 0.0002,
+  'right clavicle motion deforms the anterior skin: ' + rightFrontTravel);
+assert.ok(leftBackTravel < rightBackTravel * 0.25,
+  'raising the right arm leaves the left posterior skin independent');
+assert.ok(leftFrontTravel < rightFrontTravel * 0.25,
+  'raising the right arm leaves the left anterior skin independent');
+console.log('shoulder-girdle skin: ok', {
+  rightBackAt45: rightBackMidTravel,
+  rightBackAt90: rightBackTravel,
+  leftBackAt90: leftBackTravel,
+  rightClavicleAt90: rightFrontTravel,
+  leftClavicleAt90: leftFrontTravel,
+  vertices: skinCoupling
+});
+poseFrames({});
 const length = (p, a, b) => p[a].distanceTo(p[b]);
 const rest = joints.posedSkeleton();
 joints.setPose({rightShoulder: 80, rightElbow: 60, rightHip: 30, rightKnee: 70});
