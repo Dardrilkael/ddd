@@ -670,8 +670,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       // Generated shoulder geometry supplies the lift; the upper bone adds swing.
       if (useShapes) {
         const lift = -l.side * pose[l.key + 'Shoulder'] * Math.PI / 180;
-        for (const part of ['Elbow', 'Wrist', 'Fingertip']) {
-          out[l.key + part].sub(l.shoulder).applyAxisAngle(Y, lift).add(l.shoulder);
+        for (const part of handRig ? ['Elbow', 'Wrist'] : ['Elbow', 'Wrist', 'Fingertip']) {
+          out[l.key + part]?.sub(l.shoulder).applyAxisAngle(Y, lift).add(l.shoulder);
         }
       }
       move('Elbow', upper);
