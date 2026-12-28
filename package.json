@@ -17,6 +17,7 @@
     "test:upper-body": "node tools/test-upper-body.mjs",
     "test:joints": "node tools/test-joints.mjs",
     "test:hand-reach": "node tools/test-hand-reach.mjs",
+    "test:hand-reach:real": "node tools/test-hand-reach.mjs --require-real",
     "test:shoulder-girdle": "node tools/test-shoulder-girdle.mjs",
     "test:hand-rig": "node tools/test-hand-rig.mjs",
     "test:sdf-hand": "node tools/test-sdf-hand.mjs",
