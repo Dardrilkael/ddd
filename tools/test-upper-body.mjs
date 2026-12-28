@@ -76,6 +76,11 @@ function checkShape(geometry) {
     assert.ok(value >= min && value <= max, label + ' = ' + value.toFixed(4) + ' outside ' + min + '..' + max);
   const bodyMinimumHeight = Math.min(...points.map(q => q[2]));
   const wristCenterHeight = (landmarks.wrist[2] - floorZ) / H;
+  const elbowAlongArm = new THREE.Vector3(...landmarks.elbow)
+    .sub(new THREE.Vector3(...landmarks.shoulderOrigin))
+    .dot(new THREE.Vector3(...landmarks.armAxis)) / H;
+  assert.ok(Math.abs(elbowAlongArm - L.elbow) < 1e-6,
+    'measured elbow station remains anchored on the upper-arm axis');
   assert.ok(bodyMinimumHeight <= wristCenterHeight
     && wristCenterHeight - bodyMinimumHeight < 0.015,
   'parametric forearm terminates at the wrist rather than extending into the hand');
