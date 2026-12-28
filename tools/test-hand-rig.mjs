@@ -34,8 +34,28 @@ const right = hands.find(hand => hand.side === 'right');
 const left = hands.find(hand => hand.side === 'left');
 const rightRest = new Float32Array(right.geometry.getAttribute('position').array);
 const leftRest = new Float32Array(left.geometry.getAttribute('position').array);
+const neutralJoints = rig.jointPositions();
+assert.deepEqual(Object.keys(neutralJoints), ['right', 'left']);
+assert.deepEqual(Object.keys(neutralJoints.right), ['index', 'middle', 'ring', 'little', 'thumb']);
+assert.ok(neutralJoints.right.index.mcp.distanceTo(neutralJoints.right.index.pip) > 0.01,
+  'MCP and PIP landmarks form a real proximal phalanx');
+assert.ok(neutralJoints.right.index.pip.distanceTo(neutralJoints.right.index.dip) > 0.01,
+  'PIP and DIP landmarks form a real middle phalanx');
 
-rig.pose({right: {index: {mcp: 0.82, pip: 0.58, dip: 0.34}}});
+rig.pose({right: {index: {mcp: 0.82, pip: 0, dip: 0}}});
+const mcpPose = rig.jointPositions();
+assert.ok(mcpPose.right.index.pip.distanceTo(neutralJoints.right.index.pip) > 0.04,
+  'PIP marker follows the proximal phalanx when MCP flexes');
+assert.ok(mcpPose.right.index.mcp.distanceTo(neutralJoints.right.index.mcp) < 1e-8,
+  'MCP marker remains at its own hinge');
+rig.pose({right: {index: {mcp: 0, pip: 0.58, dip: 0}}});
+const pipPose = rig.jointPositions();
+assert.ok(pipPose.right.index.dip.distanceTo(neutralJoints.right.index.dip) > 0.04,
+  'DIP marker follows the middle phalanx when PIP flexes');
+assert.ok(pipPose.right.index.pip.distanceTo(neutralJoints.right.index.pip) < 1e-8,
+  'PIP marker remains at its own hinge');
+assert.ok(pipPose.right.middle.pip.distanceTo(neutralJoints.right.middle.pip) < 1e-8,
+  'unposed finger landmarks stay independent');
 const rightPosition = right.geometry.getAttribute('position').array;
 const leftPosition = left.geometry.getAttribute('position').array;
 assert.ok(rightPosition.some((value, index) => Math.abs(value - rightRest[index]) > 1e-5),

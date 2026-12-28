@@ -112,7 +112,17 @@ assert.equal(joints.report().mode, 'shapes');
 const other = new THREE.Mesh(createUpperBodyGeometry({THREE, abductionDegrees: 20}));
 other.geometry.userData.bodySurface.landmarks = meshes[0].geometry.userData.bodySurface.landmarks;
 const group = new THREE.Group().add(other);
-const fallback = createJoints({THREE, bodyGroup: group, meshes: [other]});
+const fallbackWarnings = [];
+const originalWarn = console.warn;
+let fallback;
+try {
+  console.warn = (...args) => fallbackWarnings.push(args);
+  fallback = createJoints({THREE, bodyGroup: group, meshes: [other]});
+} finally {
+  console.warn = originalWarn;
+}
+assert.equal(fallbackWarnings.length, 1, 'fallback reports its expected shoulder-shape mismatch once');
+assert.match(fallbackWarnings[0][0], /Raised shoulder shapes do not fit this mesh/);
 assert.equal(fallback.report().mode, 'bones');
 fallback.setPose({rightShoulder: 85});
 fallback.update(0);
@@ -169,8 +179,32 @@ assert.ok(Math.abs(createBodyOutline([], {points: ring(0.9)}).radiusAt(1, 0, -1)
   const upper = attachUpperBody({body: {geometry, meshes: []}, bodyGroup: group, material: new THREE.MeshBasicMaterial()});
   const hands = upper.hands.map(hand => hand.group);
   const fingers = createHandRig({geometry: upper.mesh.geometry, hands: upper.hands});
-  const posing = createJoints({THREE, bodyGroup: group, meshes: upper.meshes, hands});
+  const posing = createJoints({THREE, bodyGroup: group, meshes: upper.meshes, hands: upper.hands, handRig: fingers});
   assert.equal(posing.report().mode, 'shapes');
+  const anatomicalRest = posing.posedSkeleton();
+  for (const side of ['left', 'right']) for (const digit of ['Index', 'Middle', 'Ring', 'Little', 'Thumb']) {
+    const joints = digit === 'Thumb' ? ['CMC', 'MCP', 'IP', 'Tip'] : ['MCP', 'PIP', 'DIP', 'Tip'];
+    for (const joint of joints) {
+      assert.ok(anatomicalRest[side + digit + joint], 'skeleton includes ' + side + ' ' + digit + ' ' + joint);
+    }
+  }
+  const restIndexPip = anatomicalRest.rightIndexPIP.clone();
+  const restMiddlePip = anatomicalRest.rightMiddlePIP.clone();
+  const rightHand = upper.hands.find(hand => hand.side === 'right');
+  fingers.pose({right: {index: {mcp: 0.82, pip: 0.58, dip: 0.34}}});
+  const articulated = posing.posedSkeleton();
+  const liveHands = fingers.jointPositions();
+  const expectedIndexPip = liveHands.right.index.pip.clone().applyMatrix4(rightHand.group.matrix);
+  const expectedMiddlePip = liveHands.right.middle.pip.clone().applyMatrix4(rightHand.group.matrix);
+  const pipTravel = expectedIndexPip.distanceTo(restIndexPip);
+  assert.ok(pipTravel > 1e-4,
+    'articulated PIP moves in fitted character space: ' + pipTravel);
+  assert.ok(articulated.rightIndexPIP.distanceTo(expectedIndexPip) < 1e-8,
+    'skeleton PIP matches the fitted hand rig landmark');
+  assert.ok(articulated.rightMiddlePIP.distanceTo(expectedMiddlePip) < 1e-8,
+    'the unposed finger skeleton matches its independent rig landmark');
+  assert.ok(articulated.rightMiddlePIP.distanceTo(restMiddlePip) < 1e-8,
+    'the other finger skeleton remains independent');
   const wristOf = hand => new THREE.Vector3(0, 0.42, 0).applyMatrix4(hand.matrix);
   const home = hands.map(hand => hand.matrix.clone());
   const source = upper.mesh.geometry.getAttribute('position'), v = new THREE.Vector3();

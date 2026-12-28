@@ -16,6 +16,7 @@ The fitting surface is generated at runtime from table-driven parametric profile
 - Orthographic front, three-quarter, and full-body camera views.
 - Geometry regression tests and browser smoke tests.
 - SDF-based anatomical hands with palm anatomy, finger webbing, separate nail plates and independent finger articulation; the existing parametric legs and forearms remain intact.
+- Procedural hand gestures with independent left/right control, per-finger articulation, wrist response, and a normalized fabric-contact input.
 
 ## Requirements
 
@@ -47,6 +48,7 @@ npm run check
 npm run check:syntax
 npm run test:geometry
 npm run test:soft-skin
+npm run test:hand-motion
 npm run test:upper-body
 npm run test:body-surface
 npx playwright install chromium
@@ -104,6 +106,31 @@ A number applies a decreasing curl to all three joints. An array supplies `[mcp,
 
 The surface generator and deformation code in `src/fabric/upper-body/sdf-hand.js` and `sdf-hand-rig.js` are adapted from [sleepy-character-lab/research/lace-study](https://github.com/sleepy-zone/sleepy-character-lab/tree/main/research/lace-study). Those files are subject to the PolyForm Noncommercial 1.0.0 license; the required notice and license URL are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Commercial use of those derived files requires separate permission from the licensor.
 
+## Procedural hand movement
+
+`src/fabric/hand-motion.js` is DDD's own motion layer above the existing hand mesh rig. It separates gesture targets, per-side state, normalized contact input, and time-stepped joint output. Gesture transitions use a fixed 120 Hz update so the response stays consistent across common render rates; the index, middle, ring, little finger and thumb each keep independent three-joint targets. Wrist roll and flex are coordinated separately.
+
+The **Hand articulation** panel provides Relaxed, Fist, Point, Pinch and Open wave presets, individual finger curl sliders, and wrist controls. The **Wave** body animation also sets an open hand pose. The controller is available as `window.__FABRIC_APP__.handMotion`:
+
+```js
+const hands = window.__FABRIC_APP__.handMotion;
+hands.setGesture('right', 'pinch');
+hands.setFinger('left', 'thumb', {mcp: 0.62, pip: 0.43, dip: 0.24});
+hands.setWrist('right', {roll: 0.08, flex: 0.04});
+```
+
+A garment/contact system can provide a normalized directional load without knowing the mesh rig:
+
+```js
+hands.setContact('right', {strength: 0.65, across: 0.4, twist: 0.2});
+// When the external contact ends:
+hands.releaseContact('right');
+```
+
+`strength` is 0..1; `across` runs from the thumb side (-1) to the little-finger side (+1); `twist` is a signed wrist response. This is an input boundary for a future sleeve/upper-body garment solver, not a claim that the current skirt and legwear solvers already exert forces on the hands. The current UI's gesture controller can be exercised independently, and its fixed-step behavior is covered by `npm run test:hand-motion`.
+
+The controller is an independent DDD implementation; it does not import the reference project's hand-motion controller. The separately documented SDF hand surface and skin-binding modules remain adapted third-party files and retain their existing PolyForm Noncommercial notice. This distinction does not change the license obligations for those geometry/deformation files.
+
 ## Joints
 
-Use **Walk**, **Wave** or the sliders under **Joints** to pose the spine, shoulders, elbows, wrists, hips, knees and ankles (`src/fabric/joints.js`). The skirt and legwear are simulated on the fitting pose only, so they are hidden until **Reset pose**.
+Use **Walk**, **Wave** or the sliders under **Joints** to pose the spine, shoulders, elbows, wrists, hips, knees and ankles (`src/fabric/joints.js`). Turn on **Skeleton** to see the wrist-linked MCP, PIP and DIP joints and phalanx segments for the index, middle, ring and little fingers; the thumb is labeled CMC, MCP and IP. These markers use the hand rig's own deformation matrices, so they follow individual finger gestures as well as whole-arm poses. The skirt and legwear are simulated on the fitting pose only, so they are hidden until **Reset pose**.

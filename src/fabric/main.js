@@ -6,6 +6,7 @@ import {createFabricStudio} from './studio.js';
 import {attachUpperBody} from './upper-body/upper-body.js';
 import {createJoints, JOINTS, MOTIONS} from './joints.js';
 import {createHandRig} from './hand-rig.js';
+import {createHandMotionController} from './hand-motion.js';
 const $ = id => document.getElementById(id);
 const app = createScene(THREE, {alpha: true});
 const {scene, camera, renderer, controls, limbMat, bodyGroup} = app;
@@ -54,6 +55,7 @@ const upper = attachUpperBody({
   material: limbMat
 });
 const handRig = createHandRig({THREE, geometry: upper.mesh.geometry, hands: upper.hands});
+const handMotion = createHandMotionController(handRig);
 const bodySource = 'parametric-surface';
 const rig = body.rig;
 const pelvis = body.pelvis;
@@ -87,7 +89,7 @@ frameFabric();
 
 let skirtVisible = true;
 const joints = createJoints({THREE, bodyGroup, meshes: [...body.meshes, ...upper.meshes],
-  garments: fabric.hosiery.legs.map(leg => leg.cloth), hands: upper.hands.map(hand => hand.group)});
+  garments: fabric.hosiery.legs.map(leg => leg.cloth), hands: upper.hands, handRig});
 let skeletonShown = false;
 $('skeletonToggle').addEventListener('click', () => joints.showSkeleton(skeletonShown = !skeletonShown));
 let motion = null, motionStart = 0, posed = false;
@@ -105,15 +107,92 @@ for (const {name, label, min, max} of JOINTS) {
   poseInputs.set(name, input);
 }
 const syncPoseInputs = () => { for (const [name, input] of poseInputs) input.value = joints.pose[name]; };
+
+const handSideInput = $('handSide');
+const handGestureInput = $('handGesture');
+const handFingerInputs = new Map();
+for (const digit of handMotion.digits) {
+  const field = document.createElement('label');
+  field.className = 'range-field';
+  const title = document.createElement('span');
+  const value = document.createElement('output');
+  title.textContent = digit[0].toUpperCase() + digit.slice(1) + ' curl';
+  const input = Object.assign(document.createElement('input'), {
+    type: 'range', min: -24, max: 136, step: 1, value: 0,
+    'aria-label': digit + ' finger curl'
+  });
+  title.append(value);
+  field.append(title, input);
+  input.addEventListener('input', () => {
+    handMotion.setFinger(handSideInput.value, digit, Number(input.value) / 100);
+    value.textContent = (Number(input.value) / 100).toFixed(2) + ' rad';
+  });
+  $('handFingerSliders').append(field);
+  handFingerInputs.set(digit, {input, value});
+}
+
+function syncHandControls() {
+  const selected = handSideInput.value === 'left' ? 'left' : 'right';
+  const snapshot = handMotion.snapshot(selected);
+  for (const [digit, controls] of handFingerInputs) {
+    const angle = snapshot.targets[digit][0];
+    controls.input.value = Math.round(angle * 100);
+    controls.value.textContent = angle.toFixed(2) + ' rad';
+  }
+  $('handWristRoll').value = Math.round(snapshot.targetWrist.roll * 100);
+  $('handWristFlex').value = Math.round(snapshot.targetWrist.flex * 100);
+  $('handWristRollValue').textContent = snapshot.targetWrist.roll.toFixed(2);
+  $('handWristFlexValue').textContent = snapshot.targetWrist.flex.toFixed(2);
+}
+
+$('applyHandGesture').addEventListener('click', () => {
+  handMotion.setGesture(handSideInput.value, handGestureInput.value);
+  syncHandControls();
+  setStatus(handGestureInput.selectedOptions[0].text + ' gesture applied');
+});
+$('relaxHands').addEventListener('click', () => {
+  handMotion.relax(handSideInput.value);
+  handMotion.setWrist(handSideInput.value);
+  handGestureInput.value = 'relaxed';
+  syncHandControls();
+  setStatus('Hand relaxed');
+});
+handSideInput.addEventListener('change', syncHandControls);
+$('handWristRoll').addEventListener('input', () => {
+  handMotion.setWrist(handSideInput.value, {
+    roll: Number($('handWristRoll').value) / 100,
+    flex: Number($('handWristFlex').value) / 100
+  });
+  $('handWristRollValue').textContent = (Number($('handWristRoll').value) / 100).toFixed(2);
+});
+$('handWristFlex').addEventListener('input', () => {
+  handMotion.setWrist(handSideInput.value, {
+    roll: Number($('handWristRoll').value) / 100,
+    flex: Number($('handWristFlex').value) / 100
+  });
+  $('handWristFlexValue').textContent = (Number($('handWristFlex').value) / 100).toFixed(2);
+});
+syncHandControls();
 function startMotion(name) {
   motion = MOTIONS[name];
   motionStart = performance.now();
+  if (name === 'wave') {
+    handMotion.setGesture('right', 'wave');
+    handGestureInput.value = 'wave';
+  } else {
+    handMotion.setGesture('both', 'relaxed');
+    handGestureInput.value = 'relaxed';
+  }
+  syncHandControls();
 }
 $('motionWalk').addEventListener('click', () => startMotion('walk'));
 $('motionWave').addEventListener('click', () => startMotion('wave'));
 $('poseReset').addEventListener('click', () => {
   motion = null;
   joints.setPose();
+  handMotion.relax('both');
+  handMotion.setWrist('both');
+  syncHandControls();
   syncPoseInputs();
 });
 // A drag started in one pose does not carry into another.
@@ -315,7 +394,7 @@ addEventListener('resize', () => {
 });
 
 window.__FABRIC_APP__ = {
-  scene, camera, renderer, controls, bodyGroup, body, bodySource, bodyMesh: body.bodyMesh, rig, fabric, handRig,
+  scene, camera, renderer, controls, bodyGroup, body, bodySource, bodyMesh: body.bodyMesh, rig, fabric, handRig, handMotion,
   get skirtMesh() { return fabric.skirt.mesh; },
   get hosieryMeshes() { return fabric.hosieryMeshes(); },
   get softSkin() { return fabric.softSkin; },
@@ -343,6 +422,7 @@ renderer.setAnimationLoop(time => {
     syncPoseInputs();
   }
   syncGarments();
+  handMotion.step(dt);
   joints.update();
   fabric.setPose(joints.posedBody);
   fabric.step(dt);

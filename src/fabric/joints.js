@@ -16,6 +16,10 @@ export const JOINTS = ['left', 'right'].flatMap(side => PARTS.map(([Part, label,
   .concat([['bob', 'Pelvis bob', -12, 12], ['turn', 'Pelvis turn', -12, 12], ['tilt', 'Pelvis tilt', -10, 10]]
     .map(([name, label, min, max]) => ({name, label, min, max})));
 const wave01 = t => 0.5 - 0.5 * Math.cos(t);
+const HAND_DIGITS = ['index', 'middle', 'ring', 'little', 'thumb'];
+const handChain = digit => digit === 'thumb'
+  ? [['CMC', 'mcp'], ['MCP', 'pip'], ['IP', 'dip'], ['Tip', 'tip']]
+  : [['MCP', 'mcp'], ['PIP', 'pip'], ['DIP', 'dip'], ['Tip', 'tip']];
 export const MOTIONS = {
   walk(t) {
     // Hips turn and drop with the stride; the body is highest over the standing leg.
@@ -46,13 +50,43 @@ const KEYS = [12, 42, 72, 102], ITERATIONS = 4, STEP = 1 / 120, STIFFNESS = 320,
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const bump = (v, c, h) => Math.max(0, 1 - ((v - c) / h) ** 2) ** 2;
 
-export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], hands = []}) {
+export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], hands = [], handRig = null}) {
   const V = (...a) => new THREE.Vector3(...a);
   bodyGroup.updateWorldMatrix(true, true);
   const upperMesh = sources.find(m => m.geometry.userData.bodySurface?.kind === 'upper-body');
   const info = upperMesh?.geometry.userData.bodySurface;
   const skeleton = createSkeleton({THREE, meshes: sources, stature: info?.stature ?? 7.68,
     floorZ: info?.floorZ ?? -4.54, landmarks: info?.landmarks});
+  const handRefs = hands.map(entry => {
+    const hand = entry.group ?? entry;
+    const side = entry.side ?? hand.userData?.side
+      ?? (hand.name?.toLowerCase().includes('left') ? 'left'
+        : hand.name?.toLowerCase().includes('right') ? 'right' : null);
+    return {side, hand};
+  }).filter(({side}) => side === 'left' || side === 'right');
+  if (handRig?.jointPositions) {
+    // Replace the old single fingertip marker with the true five-digit chains.
+    delete skeleton.leftFingertip;
+    delete skeleton.rightFingertip;
+    const initial = handRig.jointPositions();
+    for (const {side, hand} of handRefs) {
+      const digits = initial[side];
+      if (!digits) continue;
+      for (const digit of HAND_DIGITS) {
+        const cap = digit[0].toUpperCase() + digit.slice(1), points = digits[digit];
+        if (!points) continue;
+        let parent = side + 'Wrist';
+        const radii = [0.017, 0.014, 0.012, 0.011];
+        handChain(digit).forEach(([suffix, key], index) => {
+          const name = side + cap + suffix;
+          skeleton[name] = {
+            parent, position: points[key].clone().applyMatrix4(hand.matrix), radius: radii[index]
+          };
+          parent = name;
+        });
+      }
+    }
+  }
   const overlay = createSkeletonOverlay(THREE, skeleton);
   bodyGroup.add(overlay);
   const limbs = [-1, 1].map(side => {
@@ -353,7 +387,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     const x = a.normalize(), y = b.addScaledVector(x, -b.dot(x)).normalize();
     return new THREE.Matrix4().makeBasis(x, y, V().crossVectors(x, y));
   };
-  const carried = hands.map(hand => {
+  const carried = handRefs.map(({side, hand}) => {
     const matrix = hand.matrix.clone();
     const wrist = V(0, 0.42, 0).applyMatrix4(matrix); // the hand's wrist cut
     const ids = [...armWeld].sort((a, b) => rest[a].distanceToSquared(wrist) - rest[b].distanceToSquared(wrist))
@@ -374,7 +408,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       });
       return {middle, rotation: basis(a, b)};
     };
-    return {hand, matrix, ids, frame, rest: frame(ids.map(i => rest[i]))};
+    return {side, hand, matrix, ids, frame, rest: frame(ids.map(i => rest[i]))};
   });
   const carry = buffer => {
     for (const {hand, matrix, ids, frame, rest: from} of carried) {
@@ -542,8 +576,10 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   };
 
   function update(time = performance.now() / 1000) {
-    if (overlay.visible) { overlay.update(posedSkeleton()); muscleOverlay.update(muscleBone); }
-    if (!active) return;
+    if (!active) {
+      if (overlay.visible) { overlay.update(posedSkeleton()); muscleOverlay.update(muscleBone); }
+      return;
+    }
     const dt = last === null ? 0 : Math.min(0.05, time - last);
     last = time;
     updateBones();
@@ -603,6 +639,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       geometry.boundingBox = null;
     }
     followers.update(target, rotation);
+    // Read the hand rig after both its phalanx pose and the wrist carry are current.
+    if (overlay.visible) { overlay.update(posedSkeleton()); muscleOverlay.update(muscleBone); }
     // Once back at the fitting pose and settled, hand over to the source meshes.
     if (Object.values(pose).every(a => a === 0) && moving < 0.002) show(false);
   }
@@ -633,13 +671,26 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       // Generated shoulder geometry supplies the lift; the upper bone adds swing.
       if (useShapes) {
         const lift = -l.side * pose[l.key + 'Shoulder'] * Math.PI / 180;
-        for (const part of ['Elbow', 'Wrist', 'Fingertip']) {
-          out[l.key + part].sub(l.shoulder).applyAxisAngle(Y, lift).add(l.shoulder);
+        for (const part of handRig ? ['Elbow', 'Wrist'] : ['Elbow', 'Wrist', 'Fingertip']) {
+          out[l.key + part]?.sub(l.shoulder).applyAxisAngle(Y, lift).add(l.shoulder);
         }
       }
       move('Elbow', upper);
       move('Wrist', fore);
       move('Fingertip', fore);
+    }
+    const liveHands = handRig?.jointPositions?.();
+    for (const {side, hand} of carried) {
+      const digits = liveHands?.[side];
+      if (!digits) continue;
+      for (const digit of HAND_DIGITS) {
+        const cap = digit[0].toUpperCase() + digit.slice(1), points = digits[digit];
+        if (!points) continue;
+        for (const [suffix, key] of handChain(digit)) {
+          const name = side + cap + suffix;
+          if (out[name]) out[name].copy(points[key]).applyMatrix4(hand.matrix);
+        }
+      }
     }
     return out;
   };
