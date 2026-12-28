@@ -329,4 +329,11 @@ body { margin:0; background:#263e46; }
   .tools { gap:4px; }
   .action { padding-inline:7px; }
 }
+.hand-controls { margin-top:12px; padding:10px 0 2px; border-top:1px solid var(--line); }
+.hand-controls summary { color:#e3efed; font-size:12px; font-weight:600; cursor:pointer; }
+.hand-controls .field { margin:10px 0; }
+.hand-controls .button-row { margin:8px 0 12px; }
+.hand-help { color:#9fb3b7; font-size:11px; line-height:1.45; margin:8px 0; }
+#handFingerSliders .range-field { margin:8px 0; }
+#handFingerSliders input,.hand-controls input[type=range] { width:100%; accent-color:var(--aqua); }
 @media(prefers-reduced-motion:reduce) { * { transition:none!important; } }
