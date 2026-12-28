@@ -92,6 +92,7 @@ export const SKIN_TISSUE = {
   waist: {elasticity: 0.6, stiffness: 0.45, bounce: 0.5},
   back: {elasticity: 0.35, stiffness: 0.7, bounce: 0.2},
   chest: {elasticity: 0.3, stiffness: 0.72, bounce: 0.15},
+  arm: {elasticity: 0.45, stiffness: 0.55, bounce: 0.35},
   knee: {elasticity: 0.15, stiffness: 0.9, bounce: 0.08},
   ankle: {elasticity: 0.18, stiffness: 0.88, bounce: 0.1},
   foot: {elasticity: 0.1, stiffness: 0.95, bounce: 0.04}
@@ -341,6 +342,12 @@ export function createSoftSkin({
     vertexCount += position.count;
   }
   const slotOf = new Map(slots.map(slot => [slot.mesh, slot]));
+  // Arms hang beside the trunk and legs, so height alone cannot name their tissue.
+  const armMask = new Uint8Array(vertexCount);
+  for (const slot of slots) {
+    const armStart = slot.geometry.userData?.bodySurface?.armStart;
+    if (armStart !== undefined) armMask.fill(1, slot.base + armStart, slot.base + slot.count);
+  }
 
   const rest = new Float32Array(vertexCount * 3);
   const restNormal = new Float32Array(vertexCount * 3);
@@ -440,7 +447,7 @@ export function createSoftSkin({
         const index = slot.base + local;
         const o = index * 3;
         const name = regionOf ? regionOf(slot.mesh, local)
-          : classifyTissue(rest[o + 2], restNormal[o + 1], landmarks, footMesh);
+          : armMask[index] ? 'arm' : classifyTissue(rest[o + 2], restNormal[o + 1], landmarks, footMesh);
         const id = TISSUE_NAMES.indexOf(name);
         if (id < 0) throw new RangeError('Unknown skin tissue region: ' + name);
         regionOfVertex[index] = id;

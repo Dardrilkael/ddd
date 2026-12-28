@@ -93,7 +93,7 @@ test('a second nearby fingertip keeps the first dent', () => {
   assert.ok(skin.depthAt(b.mesh, b.apex) > 0.01, 'depth ' + skin.depthAt(b.mesh, b.apex));
 });
 
-test('arm skin does not take leg or bust tissue', {todo: 'tissue is classified by height only'}, () => {
+test('arm skin does not take leg or bust tissue', () => {
   const b = body(), skin = createSoftSkin({THREE, meshes: [b.mesh]});
   const wrong = new Set();
   for (let i = b.info.armStart; i < b.position.count; i++) {
