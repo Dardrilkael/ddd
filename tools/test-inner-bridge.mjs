@@ -163,6 +163,167 @@ console.log('vulvar-fold-profile', JSON.stringify({
   featureLocations
 }));
 
+// Scan-derived commissure carry: the averaged reference keeps its anterior
+// surface nearly flush across the fork, while the uncarried bridge hangs well
+// behind its own attachment edges there. The carry attribute must exist, stay
+// symmetric, vanish at the seams and peak in the measured physical band.
+const commissureCarry = bridge.geometry.getAttribute('commissureCarryOffset');
+assert.ok(commissureCarry && commissureCarry.count === position.count,
+  'missing commissure carry diagnostic attribute');
+let maximumCarryMeters = 0;
+let maximumCarryAsymmetry = 0;
+for (let row = 0; row < position.count / columns; row++) {
+  const first = row * columns;
+  assert.ok(Math.abs(commissureCarry.getX(first)) < 1e-8
+    && Math.abs(commissureCarry.getX(first + columns - 1)) < 1e-8,
+  'commissure carry moved a bridge/leg attachment edge at row ' + row);
+  for (let column = 0; column <= 128; column++) {
+    maximumCarryMeters = Math.max(maximumCarryMeters, commissureCarry.getX(first + column));
+    maximumCarryAsymmetry = Math.max(maximumCarryAsymmetry,
+      Math.abs(commissureCarry.getX(first + column)
+        - commissureCarry.getX(first + columns - 1 - column)));
+  }
+}
+maximumCarryMeters /= sceneUnitsPerMeter;
+assert.ok(maximumCarryMeters > 0.010 && maximumCarryMeters <= 0.030,
+  'commissure carry peak is outside the scan-derived 1.0-3.0 cm band: '
+    + maximumCarryMeters);
+assert.ok(maximumCarryAsymmetry < 1e-6,
+  'commissure carry must remain bilaterally symmetric: ' + maximumCarryAsymmetry);
+
+// The carry is fitted only to the fork band; nothing may leak above it, and
+// inside the band the bridge's transverse centre must ride level with (not
+// behind) its own attachment edges on the legs.
+const sectionHeights = refinement.sectionHeightsMeters ?? [];
+const sectionFrontArc = refinement.sectionFrontArc ?? [];
+assert.equal(sectionHeights.length, position.count / columns,
+  'bridge refinement is missing its per-section heights');
+let forkHeight = Infinity;
+for (const height of sectionHeights) forkHeight = Math.min(forkHeight, height);
+for (let row = 0; row < sectionHeights.length; row++) {
+  if (sectionHeights[row] > forkHeight + 0.155) {
+    for (let column = 0; column < columns; column++) {
+      assert.ok(Math.abs(commissureCarry.getX(row * columns + column)) < 1e-8,
+        'commissure carry leaked above the fork band at row ' + row);
+    }
+  }
+}
+let worstSagCm = 0;
+let worstSagRow = -1;
+for (let row = 0; row < sectionHeights.length; row++) {
+  if (sectionHeights[row] > forkHeight + 0.155) continue;
+  if (sectionFrontArc.length !== sectionHeights.length
+    || sectionFrontArc[row] > 0.02 * Math.PI) continue; // anterior strip only
+  const first = row * columns;
+  const edgeDepth = Math.max(position.getY(first), position.getY(first + columns - 1));
+  let centreDepth = -Infinity;
+  for (let column = 96; column <= 160; column++) {
+    centreDepth = Math.max(centreDepth, position.getY(first + column));
+  }
+  const sagCm = (edgeDepth - centreDepth) / referenceCm;
+  if (sagCm > worstSagCm) { worstSagCm = sagCm; worstSagRow = row; }
+}
+assert.ok(worstSagCm < 0.5,
+  'bridge fork rows sag behind their attachment edges by ' + worstSagCm.toFixed(2)
+    + ' cm (row ' + worstSagRow + ')');
+console.log('commissure-carry', JSON.stringify({
+  maximumCarryMeters,
+  worstSagCm: Number(worstSagCm.toFixed(3)),
+  worstSagRow,
+  forkHeightSceneUnits: forkHeight
+}));
+
+// Anatomical perineal detail on the rear band: perineal body mound,
+// flanking perineal hollows and ischioanal recesses, anal-transition dip
+// and a posterior raphe line. The per-part reference profiles measure the
+// anterior surface only, so the placement is anatomical (rearward arc
+// distance from the fork pole, exposed per section) and the amplitudes are
+// asserted against their soft-tissue design band. The relief must stay
+// symmetric, keep every seam vertex pinned, and be confined to the
+// perineum — nothing on the anterior strip, through the pole, or past the
+// anal transition.
+const perinealOffset = bridge.geometry.getAttribute('perinealOffset');
+assert.ok(perinealOffset && perinealOffset.count === position.count,
+  'missing perineal detail diagnostic attribute');
+const sectionRearArc = refinement.sectionRearArcCm ?? [];
+assert.equal(sectionRearArc.length, position.count / columns,
+  'bridge refinement is missing its per-section rear arc chain');
+let maximumPerinealMeters = 0;
+let minimumPerinealCm = 0;
+let maximumPerinealAsymmetry = 0;
+for (let row = 0; row < position.count / columns; row++) {
+  const first = row * columns;
+  assert.ok(Math.abs(perinealOffset.getX(first)) < 1e-8
+    && Math.abs(perinealOffset.getX(first + columns - 1)) < 1e-8,
+  'perineal detail moved a bridge/leg attachment edge at row ' + row);
+  for (let column = 0; column <= 128; column++) {
+    const value = perinealOffset.getX(first + column);
+    maximumPerinealMeters = Math.max(maximumPerinealMeters, value);
+    minimumPerinealCm = Math.min(minimumPerinealCm, value / referenceCm);
+    maximumPerinealAsymmetry = Math.max(maximumPerinealAsymmetry,
+      Math.abs(value - perinealOffset.getX(first + columns - 1 - column)));
+  }
+}
+maximumPerinealMeters /= sceneUnitsPerMeter;
+assert.ok(maximumPerinealMeters > 0.002 && maximumPerinealMeters <= 0.006,
+  'perineal body mound peak is outside the 2-6 mm band: ' + maximumPerinealMeters);
+assert.ok(minimumPerinealCm < -0.08,
+  'perineal hollows are missing: ' + minimumPerinealCm);
+assert.ok(maximumPerinealAsymmetry < 1e-6,
+  'perineal detail must remain bilaterally symmetric: ' + maximumPerinealAsymmetry);
+
+// Confinement: exactly zero through the pole onto the anterior strip and
+// past the anal transition on the rear band.
+for (let row = 0; row < sectionFrontArc.length; row++) {
+  if (sectionFrontArc[row] > 0.005 * Math.PI && sectionRearArc[row] < 6.0) continue;
+  for (let column = 0; column < columns; column++) {
+    assert.ok(Math.abs(perinealOffset.getX(row * columns + column)) < 1e-8,
+      'perineal detail leaked outside the perineum at row ' + row);
+  }
+}
+
+// Placement and shape: the mound peaks on the perineum behind the pole and
+// well ahead of the anal-transition dip, stands clear of its flanking
+// hollows, and a narrow raphe line reads between mound and dip.
+const perinealMidlineCm = row => perinealOffset.getX(row * columns + 128) / referenceCm;
+const perinealAtLateralCm = (row, lateralCm) => {
+  const first = row * columns;
+  const a = at(position, first), b = at(position, first + columns - 1);
+  const column = Math.round(128 + lateralCm / (a.distanceTo(b) / referenceCm) * 256);
+  return perinealOffset.getX(first + column) / referenceCm;
+};
+let domeRow = -1;
+let dipRow = -1;
+for (let row = 0; row < sectionRearArc.length; row++) {
+  if (domeRow < 0 || perinealMidlineCm(row) > perinealMidlineCm(domeRow)) domeRow = row;
+  if (dipRow < 0 || perinealMidlineCm(row) < perinealMidlineCm(dipRow)) dipRow = row;
+}
+assert.ok(sectionRearArc[domeRow] > 0.3 && sectionRearArc[domeRow] < 3.0,
+  'perineal body mound peaked outside the perineal band at arc '
+    + sectionRearArc[domeRow]);
+assert.ok(sectionRearArc[dipRow] > sectionRearArc[domeRow] + 0.6,
+  'anal-transition dip is not behind the perineal body');
+assert.ok(perinealMidlineCm(domeRow)
+    - Math.max(perinealAtLateralCm(domeRow, 1.5), perinealAtLateralCm(domeRow, -1.5)) > 0.15,
+  'perineal body mound does not stand above its flanks');
+let rapheExcessCm = 0;
+for (let row = domeRow + 1; row < dipRow; row++) {
+  rapheExcessCm = Math.max(rapheExcessCm,
+    perinealMidlineCm(row)
+      - Math.max(perinealAtLateralCm(row, 0.45), perinealAtLateralCm(row, -0.45)));
+}
+assert.ok(rapheExcessCm > 0.01,
+  'posterior raphe line is not detectable between mound and dip');
+console.log('perineal-detail', JSON.stringify({
+  maximumPerinealMeters,
+  minimumPerinealCm: Number(minimumPerinealCm.toFixed(3)),
+  domeRow,
+  domeRearArcCm: Number(sectionRearArc[domeRow].toFixed(2)),
+  dipRow,
+  dipRearArcCm: Number(sectionRearArc[dipRow].toFixed(2)),
+  rapheExcessCm: Number(rapheExcessCm.toFixed(3))
+}));
+
 for (let row = 0; row < position.count / columns; row++) {
   assert.ok(Math.abs(cleftOffset.getX(row * columns)) < 1e-8
     && Math.abs(cleftOffset.getX(row * columns + columns - 1)) < 1e-8,
@@ -183,7 +344,9 @@ const offsetAttributes = [
   'vulvarFoldOffset',
   'outerLabiaOffset',
   'innerLabiaOffset',
-  'interlabialSulcusOffset'
+  'interlabialSulcusOffset',
+  'commissureCarryOffset',
+  'perinealOffset'
 ];
 
 const diagnosticRows = [49, 50].map(row => ({
