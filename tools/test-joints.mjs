@@ -78,25 +78,39 @@ const poseFrames = (next, count = 150) => {
 };
 poseFrames({rightShoulder: 0.001});
 const skinRest = skinPosition.array.slice();
+poseFrames({rightShoulder: 45});
+const skinMid = skinPosition.array.slice();
 poseFrames({rightShoulder: 90});
 const skinRaised = skinPosition.array.slice();
-const maximumTravel = ids => Math.max(...ids.map(i => {
+const maximumTravel = (ids, target) => Math.max(...ids.map(i => {
   const o = i * 3;
-  return Math.hypot(skinRaised[o] - skinRest[o],
-    skinRaised[o + 1] - skinRest[o + 1], skinRaised[o + 2] - skinRest[o + 2]);
+  return Math.hypot(target[o] - skinRest[o],
+    target[o + 1] - skinRest[o + 1], target[o + 2] - skinRest[o + 2]);
 }));
-const rightBackTravel = maximumTravel(skinRegions.rightBack);
-const leftBackTravel = maximumTravel(skinRegions.leftBack);
-const rightFrontTravel = maximumTravel(skinRegions.rightFront);
-const leftFrontTravel = maximumTravel(skinRegions.leftFront);
+const rightBackMidTravel = maximumTravel(skinRegions.rightBack, skinMid);
+const rightBackTravel = maximumTravel(skinRegions.rightBack, skinRaised);
+const leftBackTravel = maximumTravel(skinRegions.leftBack, skinRaised);
+const rightFrontTravel = maximumTravel(skinRegions.rightFront, skinRaised);
+const leftFrontTravel = maximumTravel(skinRegions.leftFront, skinRaised);
 assert.ok(rightBackTravel > upperInfo.stature * 0.0005,
   'right scapular motion deforms the posterior skin: ' + rightBackTravel);
+assert.ok(rightBackMidTravel > upperInfo.stature * 0.00015
+  && rightBackMidTravel < rightBackTravel * 1.15,
+'scapular skin deformation responds progressively from 45 to 90 degrees');
 assert.ok(rightFrontTravel > upperInfo.stature * 0.0002,
   'right clavicle motion deforms the anterior skin: ' + rightFrontTravel);
 assert.ok(leftBackTravel < rightBackTravel * 0.25,
   'raising the right arm leaves the left posterior skin independent');
 assert.ok(leftFrontTravel < rightFrontTravel * 0.25,
   'raising the right arm leaves the left anterior skin independent');
+console.log('shoulder-girdle skin: ok', {
+  rightBackAt45: rightBackMidTravel,
+  rightBackAt90: rightBackTravel,
+  leftBackAt90: leftBackTravel,
+  rightClavicleAt90: rightFrontTravel,
+  leftClavicleAt90: leftFrontTravel,
+  vertices: skinCoupling
+});
 poseFrames({});
 const length = (p, a, b) => p[a].distanceTo(p[b]);
 const rest = joints.posedSkeleton();
