@@ -17,6 +17,9 @@ export const JOINTS = ['left', 'right'].flatMap(side => PARTS.map(([Part, label,
     .map(([name, label, min, max]) => ({name, label, min, max})));
 const wave01 = t => 0.5 - 0.5 * Math.cos(t);
 const HAND_DIGITS = ['index', 'middle', 'ring', 'little', 'thumb'];
+const handChain = digit => digit === 'thumb'
+  ? [['CMC', 'mcp'], ['MCP', 'pip'], ['IP', 'dip'], ['Tip', 'tip']]
+  : [['MCP', 'mcp'], ['PIP', 'pip'], ['DIP', 'dip'], ['Tip', 'tip']];
 export const MOTIONS = {
   walk(t) {
     // Hips turn and drop with the stride; the body is highest over the standing leg.
@@ -72,17 +75,15 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       for (const digit of HAND_DIGITS) {
         const cap = digit[0].toUpperCase() + digit.slice(1), points = digits[digit];
         if (!points) continue;
-        const chain = [
-          ['MCP', 'mcp', side + 'Wrist', 0.017],
-          ['PIP', 'pip', side + cap + 'MCP', 0.014],
-          ['DIP', 'dip', side + cap + 'PIP', 0.012],
-          ['Tip', 'tip', side + cap + 'DIP', 0.011]
-        ];
-        for (const [suffix, key, parent, radius] of chain) {
-          skeleton[side + cap + suffix] = {
-            parent, position: points[key].clone().applyMatrix4(hand.matrix), radius
+        let parent = side + 'Wrist';
+        const radii = [0.017, 0.014, 0.012, 0.011];
+        handChain(digit).forEach(([suffix, key], index) => {
+          const name = side + cap + suffix;
+          skeleton[name] = {
+            parent, position: points[key].clone().applyMatrix4(hand.matrix), radius: radii[index]
           };
-        }
+          parent = name;
+        });
       }
     }
   }
@@ -685,7 +686,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       for (const digit of HAND_DIGITS) {
         const cap = digit[0].toUpperCase() + digit.slice(1), points = digits[digit];
         if (!points) continue;
-        for (const [suffix, key] of [['MCP', 'mcp'], ['PIP', 'pip'], ['DIP', 'dip'], ['Tip', 'tip']]) {
+        for (const [suffix, key] of handChain(digit)) {
           const name = side + cap + suffix;
           if (out[name]) out[name].copy(points[key]).applyMatrix4(hand.matrix);
         }
