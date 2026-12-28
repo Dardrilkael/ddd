@@ -91,8 +91,9 @@ function fingertips(skeleton, side) {
 }
 function minimumDistance(points, mesh, ids) {
   const position = mesh.geometry.getAttribute('position');
-  let bestSquared = Infinity, bestTip = null, bestTarget = null;
-  const point = new THREE.Vector3();
+  const normals = mesh.geometry.getAttribute('normal');
+  let bestSquared = Infinity, bestTip = null, bestTarget = null, bestNormal = null;
+  const point = new THREE.Vector3(), normal = new THREE.Vector3();
   for (let tipIndex = 0; tipIndex < points.length; tipIndex++) {
     const tip = points[tipIndex];
     for (const i of ids) {
@@ -102,10 +103,22 @@ function minimumDistance(points, mesh, ids) {
         bestSquared = distanceSquared;
         bestTip = tip.toArray();
         bestTarget = point.toArray();
+        bestNormal.fromBufferAttribute(normals, i);
       }
     }
   }
-  return {distance: Math.sqrt(bestSquared), tip: bestTip, target: bestTarget};
+  // Positive is outside the target surface; negative is an estimated local
+  // penetration depth along the nearest vertex normal (not a full mesh test).
+  const signedOffset = new THREE.Vector3(...bestTip)
+    .sub(new THREE.Vector3(...bestTarget)).dot(bestNormal);
+  return {
+    distance: Math.sqrt(bestSquared),
+    tip: bestTip,
+    target: bestTarget,
+    normal: bestNormal.toArray(),
+    signedOffset,
+    penetrationEstimate: Math.max(0, -signedOffset)
+  };
 }
 
 // Cover both ends and interior points of every advertised control range.
@@ -288,6 +301,8 @@ if (!fs.existsSync(realDataPath)) {
       vertices: realChestVertices.length
     },
     threshold: 0.18,
+    maximumTipPenetrationEstimate: 0.02,
+    penetrationMetric: 'negative closest-vertex normal offset at the nearest fingertip',
     pass: false,
     sides: {}
   };
@@ -334,7 +349,10 @@ if (!fs.existsSync(realDataPath)) {
   }
 
   realReport.pass = Object.values(realReport.sides).every(result =>
-    result.belly.distance < realReport.threshold && result.chest.distance < realReport.threshold);
+    result.belly.distance < realReport.threshold
+    && result.chest.distance < realReport.threshold
+    && result.belly.penetrationEstimate <= realReport.maximumTipPenetrationEstimate
+    && result.chest.penetrationEstimate <= realReport.maximumTipPenetrationEstimate);
   const realReportPath = path.join(root, 'render-output', 'hand-reach-real-report.json');
   fs.mkdirSync(path.dirname(realReportPath), {recursive: true});
   fs.writeFileSync(realReportPath, JSON.stringify(realReport, null, 2) + '\n');
@@ -348,6 +366,12 @@ if (!fs.existsSync(realDataPath)) {
     assert.ok(result.chest.distance < realReport.threshold,
       side + ' hand should reach the real anterior chest; best distance='
         + result.chest.distance.toFixed(4) + ' pose=' + JSON.stringify(result.chest.pose));
+    assert.ok(result.belly.penetrationEstimate <= realReport.maximumTipPenetrationEstimate,
+      side + ' belly fingertip penetration estimate exceeds limit: '
+        + result.belly.penetrationEstimate.toFixed(4));
+    assert.ok(result.chest.penetrationEstimate <= realReport.maximumTipPenetrationEstimate,
+      side + ' chest fingertip penetration estimate exceeds limit: '
+        + result.chest.penetrationEstimate.toFixed(4));
   }
   console.log('Real-body hand reach regression passed.');
   realJoints.setPose();
