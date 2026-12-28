@@ -6,7 +6,7 @@
 import {createUpperBodyGeometry} from './upper-body/upper-body.js';
 import {createShoulderGirdle} from './upper-body/shoulder-girdle.js';
 import {createSkeleton, createSkeletonOverlay} from './skeleton.js';
-import {createMuscles, createMuscleOverlay} from './muscles.js';
+import {createMuscles, createHingeSwell, createMuscleOverlay} from './muscles.js';
 import {createFollowers} from './follow.js';
 
 const PARTS = [['Shoulder', 'shoulder', 0, 90], ['ShoulderSwing', 'shoulder swing', -40, 90],
@@ -41,11 +41,6 @@ export const MOTIONS = {
   wave: t => ({rightShoulder: 85 * Math.min(1, t * 1.5), rightElbow: 45 + 35 * Math.sin(t * 6)})
 };
 
-// Muscles swell along the normal as their joint bends. at/half are fractions of the bone.
-const MUSCLES = [
-  {bone: 'upper', joint: 'Elbow', at: 0.55, half: 0.35, face: 1, gain: 0.025},  // biceps
-  {bone: 'shin', joint: 'Ankle', at: 0.28, half: 0.28, face: -1, gain: 0.045}   // calf
-];
 // Arm angles (from vertical) at which the generator authors a shoulder shape.
 const KEYS = [12, 42, 72, 102], ITERATIONS = 4, STEP = 1 / 120, STIFFNESS = 320, DAMPING = 14, MAX_JIGGLE = 0.07;
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -422,24 +417,14 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       .reduce((sum, patch) => sum + patch.entries.length, 0)
   } : null;
 
-  const swell = [];
-  for (let i = 0; i < n; i++) {
-    for (const l of limbs) {
+  const swell = createHingeSwell({rest, normals: restNormal, limbs,
+    // Share of the vertex that belongs to the bone carrying each muscle.
+    shareOf: (i, bone, l) => {
       const base = l.side < 0 ? 1 : 6;
-      for (const m of MUSCLES) {
-        const offset = {upper: 0, thigh: 2, shin: 3}[m.bone];
-        const fore = skin[i].find(e => e[0] === base + 1)?.[1] ?? 0;
-        const share = m.bone === 'upper' ? (arm[i] && rest[i].x * l.side > 0 ? 1 - fore : 0)
-          : skin[i].find(e => e[0] === base + offset)?.[1];
-        if (!share) continue;
-        const [from, to] = {upper: [l.shoulder, l.elbow], thigh: [l.hip, l.knee], shin: [l.knee, l.ankle]}[m.bone];
-        const along = to.clone().sub(from);
-        const t = rest[i].clone().sub(from).dot(along) / along.lengthSq();
-        const amount = share * bump(t, m.at, m.half) * Math.max(0, restNormal[i].y * m.face) * m.gain;
-        if (amount > 1e-5) swell.push([i, l.key + m.joint, amount]);
-      }
-    }
-  }
+      const share = offset => skin[i].find(e => e[0] === base + offset)?.[1];
+      if (bone === 'shin') return share(3);
+      return arm[i] && rest[i].x * l.side > 0 ? 1 - (share(1) ?? 0) : 0;
+    }});
 
   const muscles = createMuscles({THREE, skeleton, stature: info?.stature ?? 7.68,
     rest, normals: restNormal, allowed: i => !arm[i]});
@@ -598,12 +583,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       }
     }
     const bulge = scratch.fill(0);
-    for (const [i, joint, amount] of swell) {
-      const value = amount * Math.abs(Math.sin(pose[joint] * Math.PI / 180));
-      bulge[i * 3] += restNormal[i].x * value;
-      bulge[i * 3 + 1] += restNormal[i].y * value;
-      bulge[i * 3 + 2] += restNormal[i].z * value;
-    }
+    swell.bulge(bulge, pose);
     morph(bulge);
     applyShoulderGirdleSkin(bulge);
     muscles.bulge(bulge, muscleBone);
@@ -648,7 +628,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   const springs = Uint32Array.from([...fat.keys()].filter(i => fat[i] > 0).flatMap(i => [i * 3, i * 3 + 1, i * 3 + 2]));
   const busy = new Uint8Array(n);
   for (let i = 0; i < n; i++) busy[i] = mask[i] > 0.01 || fat[i] > 0 ? 1 : 0;
-  for (const [i] of swell) busy[i] = 1;
+  for (const [i] of swell.list) busy[i] = 1;
   for (const {skin: list} of muscles.list) for (const [i] of list) busy[i] = 1;
   for (const [i] of chest) busy[i] = 1;
   for (const [i] of tied) busy[i] = 1;

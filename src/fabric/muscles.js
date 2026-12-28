@@ -82,6 +82,43 @@ export function createMuscles({THREE, skeleton, stature: H, rest, normals, allow
   };
 }
 
+// Muscles that swell along the normal as their joint bends. at/half are fractions of the bone.
+const HINGE_MUSCLES = [
+  {bone: 'upper', joint: 'Elbow', at: 0.55, half: 0.35, face: 1, gain: 0.025},  // biceps
+  {bone: 'shin', joint: 'Ankle', at: 0.28, half: 0.28, face: -1, gain: 0.045}   // calf
+];
+const bump = (v, c, h) => Math.max(0, 1 - ((v - c) / h) ** 2) ** 2;
+
+/** Biceps and calf. limbs carry joint positions; shareOf gives the bone weight of a vertex. */
+export function createHingeSwell({rest, normals, limbs, shareOf}) {
+  const list = [];
+  for (let i = 0; i < rest.length; i++) {
+    for (const l of limbs) {
+      for (const m of HINGE_MUSCLES) {
+        const share = shareOf(i, m.bone, l);
+        if (!share) continue;
+        const [from, to] = m.bone === 'upper' ? [l.shoulder, l.elbow] : [l.knee, l.ankle];
+        const along = to.clone().sub(from);
+        const t = rest[i].clone().sub(from).dot(along) / along.lengthSq();
+        const amount = share * bump(t, m.at, m.half) * Math.max(0, normals[i].y * m.face) * m.gain;
+        if (amount > 1e-5) list.push([i, l.key + m.joint, amount]);
+      }
+    }
+  }
+  return {
+    list,
+    /** Add the swelling of the current pose (degrees) to the rest-space offsets. */
+    bulge(out, pose) {
+      for (const [i, joint, amount] of list) {
+        const value = amount * Math.abs(Math.sin(pose[joint] * Math.PI / 180));
+        out[i * 3] += normals[i].x * value;
+        out[i * 3 + 1] += normals[i].y * value;
+        out[i * 3 + 2] += normals[i].z * value;
+      }
+    }
+  };
+}
+
 /** Muscle shapes drawn with the skeleton, to check where they sit. */
 export function createMuscleOverlay(THREE, muscles) {
   const group = new THREE.Group();
