@@ -143,10 +143,10 @@ export function createShoulderGirdle({THREE, stature, floorZ, landmarks}) {
 
     angles: shoulderGirdleAngles,
 
-    pose(sideName, elevationDegrees = 0) {
+    pose(sideName, elevationDegrees = 0, internalRotationDegrees = 0) {
       const side = definitions[sideName];
       if (!side) throw new RangeError('Unknown shoulder side: ' + sideName);
-      const angles = shoulderGirdleAngles(elevationDegrees);
+      const angles = shoulderGirdleAngles(elevationDegrees, internalRotationDegrees);
       const clavicle = side.acromioclavicular.clone().sub(side.sternoclavicular)
         .applyAxisAngle(Y, -side.side * angles.clavicleElevation * DEG)
         .applyAxisAngle(Z, -side.side * angles.clavicleRetraction * DEG);
