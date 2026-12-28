@@ -163,6 +163,76 @@ console.log('vulvar-fold-profile', JSON.stringify({
   featureLocations
 }));
 
+// Scan-derived commissure carry: the averaged reference keeps its anterior
+// surface nearly flush across the fork, while the uncarried bridge hangs well
+// behind its own attachment edges there. The carry attribute must exist, stay
+// symmetric, vanish at the seams and peak in the measured physical band.
+const commissureCarry = bridge.geometry.getAttribute('commissureCarryOffset');
+assert.ok(commissureCarry && commissureCarry.count === position.count,
+  'missing commissure carry diagnostic attribute');
+let maximumCarryMeters = 0;
+let maximumCarryAsymmetry = 0;
+for (let row = 0; row < position.count / columns; row++) {
+  const first = row * columns;
+  assert.ok(Math.abs(commissureCarry.getX(first)) < 1e-8
+    && Math.abs(commissureCarry.getX(first + columns - 1)) < 1e-8,
+  'commissure carry moved a bridge/leg attachment edge at row ' + row);
+  for (let column = 0; column <= 128; column++) {
+    maximumCarryMeters = Math.max(maximumCarryMeters, commissureCarry.getX(first + column));
+    maximumCarryAsymmetry = Math.max(maximumCarryAsymmetry,
+      Math.abs(commissureCarry.getX(first + column)
+        - commissureCarry.getX(first + columns - 1 - column)));
+  }
+}
+maximumCarryMeters /= sceneUnitsPerMeter;
+assert.ok(maximumCarryMeters > 0.010 && maximumCarryMeters <= 0.030,
+  'commissure carry peak is outside the scan-derived 1.0-3.0 cm band: '
+    + maximumCarryMeters);
+assert.ok(maximumCarryAsymmetry < 1e-6,
+  'commissure carry must remain bilaterally symmetric: ' + maximumCarryAsymmetry);
+
+// The carry is fitted only to the fork band; nothing may leak above it, and
+// inside the band the bridge's transverse centre must ride level with (not
+// behind) its own attachment edges on the legs.
+const sectionHeights = refinement.sectionHeightsMeters ?? [];
+const sectionFrontArc = refinement.sectionFrontArc ?? [];
+assert.equal(sectionHeights.length, position.count / columns,
+  'bridge refinement is missing its per-section heights');
+let forkHeight = Infinity;
+for (const height of sectionHeights) forkHeight = Math.min(forkHeight, height);
+for (let row = 0; row < sectionHeights.length; row++) {
+  if (sectionHeights[row] > forkHeight + 0.155) {
+    for (let column = 0; column < columns; column++) {
+      assert.ok(Math.abs(commissureCarry.getX(row * columns + column)) < 1e-8,
+        'commissure carry leaked above the fork band at row ' + row);
+    }
+  }
+}
+let worstSagCm = 0;
+let worstSagRow = -1;
+for (let row = 0; row < sectionHeights.length; row++) {
+  if (sectionHeights[row] > forkHeight + 0.155) continue;
+  if (sectionFrontArc.length !== sectionHeights.length
+    || sectionFrontArc[row] > 0.02 * Math.PI) continue; // anterior strip only
+  const first = row * columns;
+  const edgeDepth = Math.max(position.getY(first), position.getY(first + columns - 1));
+  let centreDepth = -Infinity;
+  for (let column = 96; column <= 160; column++) {
+    centreDepth = Math.max(centreDepth, position.getY(first + column));
+  }
+  const sagCm = (edgeDepth - centreDepth) / referenceCm;
+  if (sagCm > worstSagCm) { worstSagCm = sagCm; worstSagRow = row; }
+}
+assert.ok(worstSagCm < 0.5,
+  'bridge fork rows sag behind their attachment edges by ' + worstSagCm.toFixed(2)
+    + ' cm (row ' + worstSagRow + ')');
+console.log('commissure-carry', JSON.stringify({
+  maximumCarryMeters,
+  worstSagCm: Number(worstSagCm.toFixed(3)),
+  worstSagRow,
+  forkHeightSceneUnits: forkHeight
+}));
+
 for (let row = 0; row < position.count / columns; row++) {
   assert.ok(Math.abs(cleftOffset.getX(row * columns)) < 1e-8
     && Math.abs(cleftOffset.getX(row * columns + columns - 1)) < 1e-8,
@@ -183,7 +253,8 @@ const offsetAttributes = [
   'vulvarFoldOffset',
   'outerLabiaOffset',
   'innerLabiaOffset',
-  'interlabialSulcusOffset'
+  'interlabialSulcusOffset',
+  'commissureCarryOffset'
 ];
 
 const diagnosticRows = [49, 50].map(row => ({

@@ -321,9 +321,13 @@ def main() -> None:
         "inner_labia": ("innerLabiaOffset", "positive", ("inner-bridge",)),
         "interlabial_sulcus": ("interlabialSulcusOffset", "negative",
                                ("left-pelvic-leg", "right-pelvic-leg")),
+        "commissure_carry": ("commissureCarryOffset", "positive", ("inner-bridge",)),
     }
     scene_units_per_meter = REFERENCE_CM_SCENE * 100.0
     for name, (attr_name, polarity, parts) in feature_specs.items():
+        if attr_name not in model:
+            # Older exports predate the attribute; skip instead of failing.
+            continue
         values = model[attr_name]
         feature_part = np.isin(model_parts, parts)
         finite_values = values[feature_part & np.isfinite(values)]
