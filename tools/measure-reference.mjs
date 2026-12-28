@@ -306,4 +306,7 @@ export const DIGIT = Object.freeze([
 ]);
 `);
 console.log('Wrote ' + output);
+console.log('Proximal shoulder/upper-arm samples (fraction of stature): '
+  + JSON.stringify(arm.filter(row => row[0] <= 0.20 * upper / stature + 1e-8)
+    .map(row => row.map(n))));
 console.log(JSON.stringify(Object.fromEntries(Object.entries(landmarks).map(([k, v]) => [k, n(v)]))));
