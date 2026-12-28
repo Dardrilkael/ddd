@@ -312,7 +312,7 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction}) {
   mesh.close(wristLoop, at(palmStart, 0, 0));
   const wrist = at(palmStart, 0, 0);
   const wristBoundary = wristLoop.map(v => mesh.points[v].slice());
-  return {origin, axis, out, front, digits, wrist, wristBoundary};
+  return {origin, axis, out, front, digits, elbow: at(L.elbow, 0, 0), wrist, wristBoundary};
 }
 
 /**
@@ -475,7 +475,7 @@ export function createUpperBodyGeometry({
     kind: 'upper-body', columns: COLUMNS, stature, floorZ, seamHeightH: f0,
     neckRing: rows.at(-1).map(v => remap[v]),
     landmarks: {
-      shoulderOrigin: right.origin, armAxis: right.axis, wrist: right.wrist,
+      shoulderOrigin: right.origin, armAxis: right.axis, elbow: right.elbow, wrist: right.wrist,
       wristFrame: {axis: right.axis, out: right.out, front: right.front},
       wristBoundary: right.wristBoundary,
       armTermination: 'capped-at-wrist',
