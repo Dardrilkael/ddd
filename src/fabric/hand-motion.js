@@ -57,6 +57,7 @@ function readJointAngles(value) {
 function createSideState() {
   return {
     gesture: 'relaxed',
+    phase: 0,
     base: GESTURES.relaxed.map(joints => joints.slice()),
     current: GESTURES.relaxed.map(joints => joints.slice()),
     wristBase: {roll: 0, flex: 0},
@@ -90,6 +91,7 @@ export function createHandMotionController(handRig) {
     if (!preset) throw new RangeError('Unknown hand gesture: ' + name);
     eachSide(side, (key, hand) => {
       hand.gesture = name;
+      hand.phase = 0;
       hand.base = preset.map(joints => joints.slice());
       hand.wristBase = {roll: name === 'wave' ? 0.08 : 0, flex: name === 'wave' ? 0.10 : 0};
       changed = true;
@@ -155,12 +157,16 @@ export function createHandMotionController(handRig) {
       contact.across = approach(contact.across, contact.targetAcross, 0.064, dt);
       contact.twist = approach(contact.twist, contact.targetTwist, 0.052, dt);
       const load = contact.strength;
+      if (hand.gesture === 'wave') hand.phase += dt;
 
       for (let digit = 0; digit < DIGITS.length; digit++) {
         const proximity = Math.exp(-0.5 * ((contact.across - FINGER_SPREAD[digit]) / 0.43) ** 2);
         const curl = load * proximity * 0.82;
+        const flutter = hand.gesture === 'wave'
+          ? Math.sin(hand.phase * 7.4 + digit * 1.13) * (digit === 4 ? 0.035 : 0.095)
+          : 0;
         for (let joint = 0; joint < 3; joint++) {
-          const target = clamp(hand.base[digit][joint] + curl * JOINT_GAIN[joint], CURL_MIN, CURL_MAX);
+          const target = clamp(hand.base[digit][joint] + curl * JOINT_GAIN[joint] + flutter * JOINT_GAIN[joint], CURL_MIN, CURL_MAX);
           const current = hand.current[digit][joint];
           const releasing = target < current;
           const tau = JOINT_RESPONSE[joint] * (releasing ? 1.28 : 1);
