@@ -21,8 +21,6 @@ const DELTOID_STATION = 0.028;           // H; broad deltoid crown, distal to th
 const SHOULDER_END = 0.078;              // arm station where the shoulder loft ends
 // MakeHuman's CC0 shoulder-muscle target moves existing surface vertices outwards.
 // These normalized values adapt its broad, shallow mass change without its topology.
-const SHOULDER_MUSCLE_CENTER = 0.032;    // H from the shoulder joint along the upper arm
-const SHOULDER_MUSCLE_WIDTH = 0.046;     // H; Gaussian falloff toward the arm and torso
 const SHOULDER_MUSCLE_PEAK = 0.008;      // H; conservative vs. MakeHuman's ~0.0102 H maximum
 const MAX_SHOULDER_MUSCLE = 1.5;
 const CLAVICLE_RELIEF_PEAK = 0.0016;       // H; shallow anterior ridge
@@ -520,6 +518,7 @@ function mirrorArm(mesh, trunkMirror, firstPoint, firstFace) {
  * @param options.stature, options.floorZ  scene units
  * @param options.abductionDegrees  arm angle away from vertical
  * @param options.shoulderMuscle  deltoid mass multiplier, 0..1.5 (default 1)
+ * @param options.shoulderRelief  clavicle/scapula surface relief, 0..1.5 (default 1)
  */
 export function createUpperBodyGeometry({
   THREE: Three = THREE, seam = null, stature = DEFAULT_STATURE, floorZ = DEFAULT_FLOOR_Z,
