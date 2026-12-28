@@ -371,7 +371,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
           }
           return best;
         });
-        const weights = links.map(([, d2]) => 1 / (d2 + 2e-4) ** 2);
+        const weights = links.map(([, d2]) => 1 / (d2 + 2e-2));
         const total = weights.reduce((a, b) => a + b, 0);
         tied.push([i, links.map(([j]) => j * 3), weights.map(w => w / total)]);
       }

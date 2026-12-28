@@ -58,8 +58,8 @@ for (const value of cleftOffset.array) minimumCleftOffset = Math.min(minimumClef
 const referenceCm = 0.04824121; // project scene units per STL centimetre
 const sceneUnitsPerMeter = referenceCm * 100;
 const minimumCleftOffsetMeters = minimumCleftOffset / sceneUnitsPerMeter;
-assert.ok(minimumCleftOffsetMeters < -0.0015,
-  'midline cleft is shallower than 1.5 mm or missing: ' + minimumCleftOffsetMeters);
+// A groove or ridges down the midline read as a raised cord, so they stay off.
+assert.ok(minimumCleftOffset === 0, 'midline groove is back: ' + minimumCleftOffsetMeters);
 assert.ok(cleftOffset.array.every(value => value <= 1e-8),
   'cleft displacement must be recessed, never raised');
 
@@ -73,8 +73,7 @@ for (const [name, attribute] of Object.entries(foldAttributes)) {
 const maximum = attribute => attribute.array.reduce((value, sample) => Math.max(value, sample), 0);
 const minimum = attribute => attribute.array.reduce((value, sample) => Math.min(value, sample), 0);
 const innerMaximumMeters = maximum(foldAttributes.inner) / sceneUnitsPerMeter;
-assert.ok(innerMaximumMeters > 0.00065 && innerMaximumMeters <= 0.001401,
-  'inner labial ridge is missing, too weak, or exceeds its 1.4 mm cap: ' + innerMaximumMeters);
+assert.ok(innerMaximumMeters === 0, 'inner ridges are back: ' + innerMaximumMeters);
 
 const peakIndex = attribute => {
   let bestIndex = 0, bestValue = -Infinity;
@@ -96,8 +95,6 @@ const lateralOffsetCm = (attribute, vertex) =>
   Math.abs(attribute.getX(vertex)) / referenceCm;
 const innerPeakIndex = peakIndex(foldAttributes.inner);
 const innerFoldCenterCm = lateralOffsetCm(position, innerPeakIndex);
-assert.ok(innerFoldCenterCm <= 0.8,
-  'inner fold has moved outside the medial 0–0.8 cm band: ' + innerFoldCenterCm);
 
 const legFoldProfiles = body.legMeshes.map((mesh, index) => {
   const legPosition = mesh.geometry.getAttribute('position');
@@ -306,22 +303,13 @@ assert.ok(sectionRearArc[dipRow] > sectionRearArc[domeRow] + 0.6,
 assert.ok(perinealMidlineCm(domeRow)
     - Math.max(perinealAtLateralCm(domeRow, 1.5), perinealAtLateralCm(domeRow, -1.5)) > 0.15,
   'perineal body mound does not stand above its flanks');
-let rapheExcessCm = 0;
-for (let row = domeRow + 1; row < dipRow; row++) {
-  rapheExcessCm = Math.max(rapheExcessCm,
-    perinealMidlineCm(row)
-      - Math.max(perinealAtLateralCm(row, 0.45), perinealAtLateralCm(row, -0.45)));
-}
-assert.ok(rapheExcessCm > 0.01,
-  'posterior raphe line is not detectable between mound and dip');
 console.log('perineal-detail', JSON.stringify({
   maximumPerinealMeters,
   minimumPerinealCm: Number(minimumPerinealCm.toFixed(3)),
   domeRow,
   domeRearArcCm: Number(sectionRearArc[domeRow].toFixed(2)),
   dipRow,
-  dipRearArcCm: Number(sectionRearArc[dipRow].toFixed(2)),
-  rapheExcessCm: Number(rapheExcessCm.toFixed(3))
+  dipRearArcCm: Number(sectionRearArc[dipRow].toFixed(2))
 }));
 
 for (let row = 0; row < position.count / columns; row++) {

@@ -60,7 +60,7 @@ const PERINEAL_DETAIL_CM = Object.freeze({
   perinealHollows: {amplitude: 0.13, arc: 1.7, arcWidth: 1.1, lateral: 1.5, lateralWidth: 0.90},
   ischioanalFossae: {amplitude: 0.16, arc: 4.8, arcWidth: 1.1, lateral: 1.6, lateralWidth: 1.00},
   analDip: {amplitude: 0.14, arc: 4.7, arcWidth: 1.0, lateral: 0, lateralWidth: 0.75},
-  raphe: {amplitude: 0.045, arcFrom: 1.8, arcTo: 5.2, lateral: 0, lateralWidth: 0.22}
+  raphe: {amplitude: 0, arcFrom: 1.8, arcTo: 5.2, lateral: 0, lateralWidth: 0.22}
 });
 
 
@@ -1923,7 +1923,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     const cleftWindow = smooth(3.04, 3.15, s.height)
       * (1 - smooth(3.39, 3.53, s.height));
     const cleftGroove = gaussian(u, 0.5, 0.038);
-    const cleftOffset = -(0.003 * SCENE_UNITS_PER_METER) * edgeEnvelope * cleftWindow * cleftGroove;
+    const cleftOffset = -(0 * SCENE_UNITS_PER_METER) * edgeEnvelope * cleftWindow * cleftGroove;
 
     // The narrow medial inner ridge remains on the bridge. The measured
     // outer ridge and its neighbouring recess are evaluated on the paired
@@ -1937,7 +1937,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     const innerLabiaCenter = lerp(0.0065, 0.0085, smooth(3.20, 3.38, s.height));
     const foldEnvelope = edgeEnvelope;
     const innerLabiaFold = gaussian(lateralDistance, innerLabiaCenter, 0.0048);
-    const innerLabiaOffset = foldEnvelope * (0.0014 * SCENE_UNITS_PER_METER)
+    const innerLabiaOffset = foldEnvelope * (0 * SCENE_UNITS_PER_METER)
       * innerLabiaWindow * innerLabiaFold;
     // Keep these bridge attributes present for the common CSV schema. Their
     // non-zero values are now recorded on the paired leg geometries.
@@ -2168,9 +2168,9 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     sectionRearArcCm,
     centralBlendAmplitudeMeters: 0.002,
     localizedFeatureAmplitudeMeters: 0.003,
-    cleftAmplitudeMeters: 0.003,
+    cleftAmplitudeMeters: 0,
     outerLabiaAmplitudeMeters: 0.0028,
-    innerLabiaAmplitudeMeters: 0.0014,
+    innerLabiaAmplitudeMeters: 0,
     interlabialSulcusDepthMeters: 0.00085,
     maximumOuterLabiaDisplacementMeters: maximumOuterLabiaDisplacement / SCENE_UNITS_PER_METER,
     maximumInnerLabiaDisplacementMeters: maximumInnerLabiaDisplacement / SCENE_UNITS_PER_METER,
