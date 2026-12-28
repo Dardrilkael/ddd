@@ -58,7 +58,7 @@ const surfacePatch = (side, surface) => {
     const inHeight = surface === 'posterior'
       ? height > 0.69 && height < 0.82
       : height > 0.77 && height < 0.85;
-    if (lateral > 0.018 && lateral < 0.13 && inHeight
+    if (lateral > 0.04 && lateral < 0.13 && inHeight
         && (surface === 'posterior' ? depth < -0.02 : depth > 0.02)) ids.push(i);
   }
   return ids;
