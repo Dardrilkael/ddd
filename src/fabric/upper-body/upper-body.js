@@ -17,8 +17,14 @@ const HOLE_COLUMNS = 26, HOLE_ROWS = 10; // loop = 72 = 8 * 8 + 2 * 4
 const FINGER_SEGMENTS = 8, WEB_SEGMENTS = 4;
 const FINGER_ROWS = 18;
 const FLANK_GAP = 0.002, FLANK_SOFTNESS = 0.006; // H
-const DELTOID_STATION = 0.004;           // arm station of the shoulder cap
+const DELTOID_STATION = 0.028;           // H; broad deltoid crown, distal to the joint centre
 const SHOULDER_END = 0.078;              // arm station where the shoulder loft ends
+// MakeHuman's CC0 shoulder-muscle target moves existing surface vertices outwards.
+// These normalized values reproduce its broad, shallow mass change without its topology.
+const SHOULDER_MUSCLE_CENTER = 0.032;    // H from the shoulder joint along the upper arm
+const SHOULDER_MUSCLE_WIDTH = 0.046;     // H; Gaussian falloff toward the arm and torso
+const SHOULDER_MUSCLE_PEAK = 0.008;      // H; conservative vs. MakeHuman's ~0.0102 H maximum
+const MAX_SHOULDER_MUSCLE = 1.5;
 const FAIR_RINGS = 9, FAIR_ITERATIONS = 300, FAIR_STEP = 0.35;
 
 // Scene floor is FOOT_BASELINE - 4. Stature and depth alignment were fitted by
@@ -146,7 +152,7 @@ function buildTrunk(mesh, {H, floorZ, offsetY, seam, abduction}) {
 }
 
 /** Right arm, hand and digits (+X); the left side is mirrored afterwards. */
-function buildArm(mesh, hole, {H, floorZ, offsetY, abduction}) {
+function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
   const alpha = abduction * Math.PI / 180;
   const axis = [Math.sin(alpha), 0, -Math.cos(alpha)];
   const out = [Math.cos(alpha), 0, Math.sin(alpha)];
@@ -194,7 +200,17 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction}) {
     let a = uniform[j] + (knuckle[j] - uniform[j]) * shape;
     a = fromHole[j] + (a - fromHole[j]) * smooth((s - 0.05) / 0.08);
     const c = Math.cos(a), n = Math.sin(a);
-    const r = polarRadius(c, n, arm(s, 1) * (1 - 0.12 * (1 - smooth((s - 0.05) / 0.06))), arm(s, 2), arm(s, 3), arm(s, 4)) * H;
+    const baseRadius = polarRadius(c, n,
+      arm(s, 1) * (1 - 0.12 * (1 - smooth((s - 0.05) / 0.06))),
+      arm(s, 2), arm(s, 3), arm(s, 4)) * H;
+    // A shallow, broad deltoid cap: strongest on the lateral (out) half,
+    // wrapping slightly farther over the anterior surface. The Gaussian
+    // fades before the mid-upper arm, so elbow and hand proportions stay fixed.
+    const axial = Math.exp(-(((s - SHOULDER_MUSCLE_CENTER) / SHOULDER_MUSCLE_WIDTH) ** 2));
+    const lateral = smooth((Math.cos(a) + 0.08) / 1.08);
+    const anteriorBias = 1 + 0.08 * Math.sin(a);
+    const deltoid = H * SHOULDER_MUSCLE_PEAK * shoulderMuscle * axial * lateral * anteriorBias;
+    const r = baseRadius + deltoid;
     return at(s, r * c, r * n);
   };
 
@@ -430,14 +446,17 @@ function mirrorArm(mesh, trunkMirror, firstPoint, firstFace) {
  */
 export function createUpperBodyGeometry({
   THREE: Three = THREE, seam = null, stature = DEFAULT_STATURE, floorZ = DEFAULT_FLOOR_Z,
-  abductionDegrees = DEFAULT_ABDUCTION
+  abductionDegrees = DEFAULT_ABDUCTION, shoulderMuscle = 1
 } = {}) {
+  if (!Number.isFinite(shoulderMuscle) || shoulderMuscle < 0 || shoulderMuscle > MAX_SHOULDER_MUSCLE) {
+    throw new RangeError('shoulderMuscle must be between 0 and ' + MAX_SHOULDER_MUSCLE + '.');
+  }
   // Align the reference depth axis with the seam midline when there is one.
   const offsetY = seam
     ? (Math.max(...seam.points.map(p => p[1])) + Math.min(...seam.points.map(p => p[1]))) / 2
       - trunk((seam.z - floorZ) / stature, 1) * stature
     : DEPTH_OFFSET * stature;
-  const frame = {H: stature, floorZ, offsetY, seam, abduction: abductionDegrees};
+  const frame = {H: stature, floorZ, offsetY, seam, abduction: abductionDegrees, shoulderMuscle};
   const mesh = createBuilder();
   const {rows, hole, mirror, f0} = buildTrunk(mesh, frame);
   const firstPoint = mesh.points.length, firstFace = mesh.faces.length;
@@ -472,7 +491,7 @@ export function createUpperBodyGeometry({
   geometry.computeBoundingSphere();
   geometry.name = 'Parametric upper body';
   geometry.userData.bodySurface = {
-    kind: 'upper-body', columns: COLUMNS, stature, floorZ, seamHeightH: f0,
+    kind: 'upper-body', columns: COLUMNS, stature, floorZ, seamHeightH: f0, shoulderMuscle,
     neckRing: rows.at(-1).map(v => remap[v]),
     landmarks: {
       shoulderOrigin: right.origin, armAxis: right.axis, elbow: right.elbow, wrist: right.wrist,
