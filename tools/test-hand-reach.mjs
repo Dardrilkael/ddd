@@ -107,14 +107,22 @@ function minimumDistance(points, mesh, ids) {
   return {distance: Math.sqrt(bestSquared), tip: bestTip, target: bestTarget};
 }
 
-const elevations = [0, 25, 45];
-const swings = [35, 60, 82];
-const reaches = [30, 60, 90, 105];
+const elevations = [0, 30, 45];
+const swings = [25, 55, 80];
+const reaches = [0, 15, 30, 45, 60, 75, 90, 105];
 const rotations = [0, 35, 65];
 const elbows = [60, 95, 125];
 const report = {
   coordinateConvention: 'Z up, +Y anterior, positive reach moves toward the midline',
   targets: {bellyVertices: bellyVertices.length, chestVertices: chestVertices.length},
+  restHands: (() => {
+    const rest = joints.posedSkeleton();
+    return Object.fromEntries(['left', 'right'].map(side => [side, {
+      shoulder: rest[side + 'Shoulder']?.toArray(),
+      wrist: rest[side + 'Wrist']?.toArray(),
+      indexTip: rest[side + 'IndexTip']?.toArray()
+    }]));
+  })(),
   sides: {}
 };
 let clock = 0;
