@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {createSdfHandGeometry, nails as createSdfNails} from '../src/fabric/upper-body/sdf-hand.js';
+import {createSdfHandGeometry, nails as createSdfNails, rx} from '../src/fabric/upper-body/sdf-hand.js';
 import {bindHand as bindSdfHand, HandMotion} from '../src/fabric/upper-body/sdf-hand-rig.js';
 
 const geometry = createSdfHandGeometry();
@@ -9,6 +9,13 @@ const position = geometry.getAttribute('position');
 assert.equal(geometry.userData.bodySurface.kind, 'reference-sdf-hand');
 assert.equal(Object.hasOwn(geometry.userData.bodySurface, 'wristFlange'), false,
   'the hand-to-arm junction has no added flange');
+assert.ok(rx(0.18) < rx(0.42),
+  'the proximal wrist profile must not form a local flare');
+for (let i = 1; i <= 20; i++) {
+  const y0 = (i - 1) * 0.42 / 20, y1 = i * 0.42 / 20;
+  assert.ok(rx(y1) >= rx(y0),
+    'wrist profile radius must remain smooth and non-decreasing toward the forearm');
+}
 assert.ok(position.count > 5000, 'SDF hand has a dense extracted surface');
 assert.ok(geometry.index.count > 30000 && geometry.index.count % 3 === 0, 'SDF hand has indexed triangles');
 assert.ok([...position.array].every(Number.isFinite), 'SDF positions are finite');
