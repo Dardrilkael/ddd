@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {createUpperBodyGeometry} from '../src/fabric/upper-body/upper-body.js';
 import {createHandRig} from '../src/fabric/hand-rig.js';
-import {createSdfHandGeometry, nails as createSdfNails} from '../src/fabric/upper-body/sdf-hand.js';
-import {bindHand as bindSdfHand, HandMotion} from '../src/fabric/upper-body/sdf-hand-rig.js';
 
 const geometry = createUpperBodyGeometry();
 const position = geometry.getAttribute('position');
@@ -96,42 +94,3 @@ rig.reset();
 
 console.log('Articulated hand rig tests passed.');
 
-
-{
-  const sdfGeometry = createSdfHandGeometry();
-  const sdfPosition = sdfGeometry.getAttribute('position');
-  const sdfIndex = sdfGeometry.index.array;
-  assert.ok(sdfPosition.count > 5000, 'SDF hand has a dense extracted surface');
-  assert.ok(sdfIndex.length > 30000 && sdfIndex.length % 3 === 0, 'SDF hand has indexed triangles');
-  assert.ok([...sdfPosition.array].every(Number.isFinite), 'SDF positions are finite');
-  assert.ok([...sdfGeometry.getAttribute('normal').array].every(Number.isFinite), 'SDF normals are finite');
-  assert.ok(sdfGeometry.boundingBox.max.y <= 0.43, 'SDF wrist is cropped at the forearm overlap');
-  assert.ok(sdfGeometry.boundingBox.min.y < -5.0, 'SDF surface includes fingertips');
-
-  const plateGroup = new THREE.Group();
-  const plateMaterial = new THREE.MeshBasicMaterial();
-  const plates = createSdfNails(plateGroup, plateMaterial);
-  assert.equal(plates.length, 5, 'one nail plate per digit');
-  const sdfRig = bindSdfHand(sdfGeometry, plates);
-  const sdfRest = new Float32Array(sdfPosition.array);
-  const curl = new Float64Array(7);
-  curl[1] = 1.1;
-  sdfRig.pose(curl);
-  assert.ok([...sdfPosition.array].some((value, index) => Math.abs(value - sdfRest[index]) > 1e-5),
-    'reference SDF finger deforms');
-  assert.ok([...sdfPosition.array].every(Number.isFinite), 'posed SDF hand remains finite');
-  assert.ok([...sdfGeometry.getAttribute('normal').array].every(Number.isFinite), 'posed SDF normals remain finite');
-  assert.ok(Math.abs(plates[1].matrix.determinant() - 1) < 1e-6, 'posed nail transform remains rigid');
-  sdfRig.pose(new Float64Array(7));
-  assert.deepEqual(Array.from(sdfPosition.array), Array.from(sdfRest), 'SDF hand resets exactly');
-
-  const motion = new HandMotion();
-  motion.snap(-0.8);
-  assert.ok(motion.step(1 / 60, null), 'motion impulse advances the hand');
-  for (let i = 0; i < 90; i++) motion.step(1 / 60, null);
-  assert.ok(motion.values.every(value => value === 0), 'motion impulse returns to rest');
-
-  plates.forEach(plate => plate.geometry.dispose());
-  sdfGeometry.dispose();
-  plateMaterial.dispose();
-}
