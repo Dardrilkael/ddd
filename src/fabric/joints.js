@@ -4,6 +4,7 @@
  * The source meshes are never written; posed copies are shown instead.
  */
 import {createUpperBodyGeometry} from './upper-body/upper-body.js';
+import {createShoulderGirdle} from './upper-body/shoulder-girdle.js';
 import {createSkeleton, createSkeletonOverlay} from './skeleton.js';
 import {createMuscles, createMuscleOverlay} from './muscles.js';
 import {createFollowers} from './follow.js';
@@ -55,8 +56,12 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   bodyGroup.updateWorldMatrix(true, true);
   const upperMesh = sources.find(m => m.geometry.userData.bodySurface?.kind === 'upper-body');
   const info = upperMesh?.geometry.userData.bodySurface;
+  const shoulderGirdle = info?.landmarks ? createShoulderGirdle({
+    THREE, stature: info.stature ?? 7.68, floorZ: info.floorZ ?? -4.54,
+    landmarks: info.landmarks
+  }) : null;
   const skeleton = createSkeleton({THREE, meshes: sources, stature: info?.stature ?? 7.68,
-    floorZ: info?.floorZ ?? -4.54, landmarks: info?.landmarks});
+    floorZ: info?.floorZ ?? -4.54, landmarks: info?.landmarks, shoulderGirdle});
   const handRefs = hands.map(entry => {
     const hand = entry.group ?? entry;
     const side = entry.side ?? hand.userData?.side
@@ -344,6 +349,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   const muscles = createMuscles({THREE, skeleton, stature: info?.stature ?? 7.68,
     rest, normals: restNormal, allowed: i => !arm[i]});
   report.build = muscles.build;
+  report.shoulderGirdle = shoulderGirdle ? shoulderGirdle.angles(90) : null;
   const muscleOverlay = createMuscleOverlay(THREE, muscles);
   overlay.add(muscleOverlay);
   const muscleBone = (part, side) => bones[part === 'pelvis' ? 11 : (side < 0 ? 1 : 6) + (part === 'thigh' ? 2 : 3)];
@@ -661,6 +667,14 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     const carry = (name, bone) => out[name]?.applyQuaternion(bone.q).add(bone.t);
     for (const name of ['pelvis', 'leftHip', 'rightHip']) carry(name, bones[11]);
     for (const name of ['spine', 'chest', 'neck', 'head', 'leftShoulder', 'rightShoulder']) carry(name, bones[0]);
+    if (shoulderGirdle) {
+      for (const side of ['left', 'right']) {
+        const markers = shoulderGirdle.pose(side, pose[side + 'Shoulder']);
+        for (const [part, position] of Object.entries(markers)) {
+          out[side + part]?.copy(position).applyQuaternion(bones[0].q).add(bones[0].t);
+        }
+      }
+    }
     for (const l of limbs) {
       const [upper, fore, thigh, shin, foot] = bones.slice(l.side < 0 ? 1 : 6);
       const move = (part, bone) => out[l.key + part]?.applyQuaternion(bone.q).add(bone.t);
