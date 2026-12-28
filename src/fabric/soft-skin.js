@@ -514,7 +514,10 @@ export function createSoftSkin({
       }
     }
   }
-  const zones = createBodyZones({rest, restNormal, displacement, count: vertexCount, geodesic});
+  const bodyInfo = slots.map(slot => slot.geometry.userData?.bodySurface)
+    .find(info => info?.stature && Number.isFinite(info.floorZ));
+  const zones = createBodyZones({rest, restNormal, displacement, count: vertexCount, geodesic,
+    floorZ: bodyInfo?.floorZ, stature: bodyInfo?.stature, excluded: armMask});
 
   function handSeeds(press) {
     const normal = press.direction.clone().negate();

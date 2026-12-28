@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 // Audit regression tests. Real generated upper body; stand-in leg tubes. No body data needed.
-// `todo` tests describe defects found by the audit: they run and report, but do not fail the run.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -103,13 +102,8 @@ test('arm skin does not take leg or bust tissue', () => {
   assert.deepEqual([...wrong], []);
 });
 
-test('the bust apex belongs to a chest zone', {todo: 'zone heights use mesh extent, not stature'}, () => {
-  const b = body();
-  // One small triangle at floor level stands in for the feet.
-  const f = b.info.floorZ, g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, f, 0.01, 0, f, 0, 0.01, f], 3));
-  g.setIndex([0, 1, 2]);
-  g.computeVertexNormals();
-  const skin = createSoftSkin({THREE, meshes: [b.mesh, new THREE.Mesh(g)], regionOf: () => 'bust'});
+test('the bust apex belongs to a chest zone and arms belong to none', () => {
+  const b = body(), skin = createSoftSkin({THREE, meshes: [b.mesh]});
   assert.equal(skin.zoneAt(b.mesh, b.apex), 'chestR');
+  for (let i = b.info.armStart; i < b.position.count; i++) assert.equal(skin.zoneAt(b.mesh, i), null);
 });

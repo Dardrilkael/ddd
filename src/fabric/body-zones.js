@@ -16,16 +16,19 @@ export const ZONES = {
   calfR: {height: 0.2, side: 0.35, face: -1, radius: 0.4, hz: 6, damping: 0.45, volume: 0.4}
 };
 
-export function createBodyZones({rest, restNormal, displacement, count, geodesic}) {
+export function createBodyZones({rest, restNormal, displacement, count, geodesic, floorZ, stature, excluded}) {
   let low = Infinity, high = -Infinity;
   for (let i = 2; i < count * 3; i += 3) { low = Math.min(low, rest[i]); high = Math.max(high, rest[i]); }
+  // Zone heights are fractions of the whole stature; a body without a head is
+  // shorter than that, so prefer the stated floor and stature over the extent.
+  if (stature) { low = floorZ; high = floorZ + stature; }
   const zoneOf = new Int8Array(count).fill(-1), weight = new Float32Array(count);
   const zones = Object.entries(ZONES).map(([name, spec]) => {
     const z = low + spec.height * (high - low);
     let seed = -1, best = -Infinity;
     for (let i = 0; i < count; i++) {
       const o = i * 3;
-      if (Math.abs(rest[o + 2] - z) > 0.08 || restNormal[o + 1] * spec.face < 0.5) continue;
+      if (excluded?.[i] || Math.abs(rest[o + 2] - z) > 0.08 || restNormal[o + 1] * spec.face < 0.5) continue;
       const score = spec.face * rest[o + 1] - 2 * Math.abs(rest[o] - spec.side);
       if (score > best) { best = score; seed = i; }
     }
@@ -35,7 +38,7 @@ export function createBodyZones({rest, restNormal, displacement, count, geodesic
     if (zone.seed < 0) return;
     geodesic([zone.seed], zone.radius, (i, d) => {
       const t = 1 - d / zone.radius, w = t * t * (3 - 2 * t);
-      if (w > weight[i]) { weight[i] = w; zoneOf[i] = id; }
+      if (!excluded?.[i] && w > weight[i]) { weight[i] = w; zoneOf[i] = id; }
     });
   });
   for (let i = 0; i < count; i++) if (zoneOf[i] >= 0) zones[zoneOf[i]].members.push(i);
