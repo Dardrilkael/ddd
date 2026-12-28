@@ -322,6 +322,7 @@ def main() -> None:
         "interlabial_sulcus": ("interlabialSulcusOffset", "negative",
                                ("left-pelvic-leg", "right-pelvic-leg")),
         "commissure_carry": ("commissureCarryOffset", "positive", ("inner-bridge",)),
+        "perineal_body": ("perinealOffset", "positive", ("inner-bridge",)),
     }
     scene_units_per_meter = REFERENCE_CM_SCENE * 100.0
     for name, (attr_name, polarity, parts) in feature_specs.items():
