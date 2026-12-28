@@ -550,27 +550,30 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
         // Positive reach crosses the arm towards the midline; mirroring the
         // sign keeps left/right controls anatomically symmetric.
         const reach = l.side * a('ShoulderReach');
-        // Positive humeral rotation is internal rotation on either side.
-        const internalRotation = l.side * a('ShoulderRotation');
+        // The same positive slider direction means internal rotation on both sides.
+        // Rotate around the resting humerus long axis, never around a fixed world axis.
+        const internalRotation = a('ShoulderRotation');
         const bend = a('Elbow');
         const reachRotation = about(Z, reach);
         const swingRotation = about(X, swing);
-        const axialRotation = about(Z, internalRotation);
-        // Compose plane-of-elevation, sagittal swing, optional bone elevation,
-        // then axial rotation about the humeral long axis.
+        const liftRotation = about(Y, lift);
+        const axialRotation = about(l.axis, internalRotation);
+        // In shape mode the generated mesh already includes elevation. Conjugating
+        // the complete arm rotation by that lift preserves the same final pose.
         const upperRotation = reachRotation.clone().multiply(swingRotation);
-        if (!useShapes) upperRotation.multiply(about(Y, lift));
-        upperRotation.multiply(axialRotation);
+        if (useShapes) {
+          upperRotation.multiply(liftRotation).multiply(axialRotation)
+            .multiply(liftRotation.clone().invert());
+        } else {
+          upperRotation.multiply(liftRotation).multiply(axialRotation);
+        }
         setBone(upper, bones[0], l.shoulder, upperRotation);
         const elbowCentre = useShapes
-          ? l.elbow.clone().sub(l.shoulder).applyAxisAngle(Y, lift).add(l.shoulder)
+          ? l.elbow.clone().sub(l.shoulder).applyQuaternion(liftRotation).add(l.shoulder)
           : l.elbow;
-        // In shape mode the generated mesh already contains elevation. Conjugate
-        // that lift into the forearm hinge frame so axial rotation is not applied twice.
-        const hinge = useShapes
-          ? X.clone().applyQuaternion(axialRotation)
-            .applyAxisAngle(Y, lift).applyQuaternion(axialRotation.clone().invert())
-          : X;
+        // The elbow hinge stays fixed to the elevated humerus; humeral axial
+        // rotation is inherited from the upper bone and does not move the elbow.
+        const hinge = useShapes ? X.clone().applyQuaternion(liftRotation) : X;
         setBone(fore, upper, elbowCentre, about(hinge, bend));
       }
       setBone(thigh, pelvis, l.hip, about(X, a('Hip')));
