@@ -358,7 +358,7 @@ function buildDigit(mesh, base, {center, direction, length: size, radius, curl, 
     // Give each phalanx a readable soft-tissue silhouette instead of one
     // uniformly tapered tube: fuller PIP/DIP knuckles, shallow flexion
     // grooves on either side, and a slightly flatter palmar pad.
-    const bump = (at, width) => Math.exp(-((t - at) / width) ** 2);
+    const bump = (at, width) => Math.exp(-(((t - at) / width) ** 2));
     const jointVolume = 1
       + 0.105 * bump(0.36, 0.060)
       + 0.082 * bump(0.70, 0.052)
