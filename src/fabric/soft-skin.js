@@ -348,6 +348,12 @@ export function createSoftSkin({
   const velocity = new Float32Array(vertexCount * 3);
   const pressTarget = new Float32Array(vertexCount * 3);
   const pressWeight = new Float32Array(vertexCount);
+  // Per vertex, the deepest push, highest rim and the drag of the deepest push
+  // among all presses, so that one contact cannot erase another.
+  const pressDepth = new Float32Array(vertexCount);
+  const pressRim = new Float32Array(vertexCount);
+  const pressDrag = new Float32Array(vertexCount);
+  const pressShear = new Float32Array(vertexCount * 3);
   const loadTarget = new Float32Array(vertexCount * 3);
   const loadWeight = new Float32Array(vertexCount);
   // Deepest garment push per vertex along its rest normal; loads never add up.
@@ -609,6 +615,10 @@ export function createSoftSkin({
   function clearPressTargets() {
     for (const index of pressTouched) {
       pressWeight[index] = 0;
+      pressDepth[index] = 0;
+      pressRim[index] = 0;
+      pressDrag[index] = 0;
+      pressShear.fill(0, index * 3, index * 3 + 3);
       pressTarget[index * 3] = 0;
       pressTarget[index * 3 + 1] = 0;
       pressTarget[index * 3 + 2] = 0;
@@ -636,12 +646,23 @@ export function createSoftSkin({
           pressMark[index] = 1;
           pressTouched.push(index);
         }
-        pressTarget[o] = restNormal[o] * scalar + press.shear.x * dent;
-        pressTarget[o + 1] = restNormal[o + 1] * scalar + press.shear.y * dent;
-        pressTarget[o + 2] = restNormal[o + 2] * scalar + press.shear.z * dent;
-        pressWeight[index] = press.weight[k];
+        pressDepth[index] = Math.min(pressDepth[index], scalar);
+        pressRim[index] = Math.max(pressRim[index], scalar);
+        if (dent > pressDrag[index]) {
+          pressDrag[index] = dent;
+          pressShear[o] = press.shear.x * dent;
+          pressShear[o + 1] = press.shear.y * dent;
+          pressShear[o + 2] = press.shear.z * dent;
+        }
+        pressWeight[index] = Math.max(pressWeight[index], press.weight[k]);
         wake(index);
       }
+    }
+    for (const index of pressTouched) {
+      const o = index * 3;
+      // For a single press one of the two terms is zero.
+      const scalar = pressDepth[index] + pressRim[index];
+      for (let k = 0; k < 3; k++) pressTarget[o + k] = restNormal[o + k] * scalar + pressShear[o + k];
     }
   }
 
@@ -1003,6 +1024,10 @@ export function createSoftSkin({
     velocity.fill(0);
     pressWeight.fill(0);
     pressTarget.fill(0);
+    pressDepth.fill(0);
+    pressRim.fill(0);
+    pressDrag.fill(0);
+    pressShear.fill(0);
     loadWeight.fill(0);
     loadDepth.fill(0);
     loadTarget.fill(0);

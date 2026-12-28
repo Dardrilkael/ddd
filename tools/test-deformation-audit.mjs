@@ -84,7 +84,7 @@ test('biceps and calf swell when their joint bends', () => {
   }
 });
 
-test('a second nearby fingertip keeps the first dent', {todo: 'presses overwrite each other'}, () => {
+test('a second nearby fingertip keeps the first dent', () => {
   const b = body(), skin = createSoftSkin({THREE, meshes: [b.mesh]});
   const up = new THREE.Vector3(0, 0, 1).addScaledVector(b.n, -b.n.z).normalize();
   skin.beginPress(b.at, b.n);
