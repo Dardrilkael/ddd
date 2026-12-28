@@ -15,6 +15,7 @@ The fitting surface is generated at runtime from table-driven parametric profile
 - Soft-body skin: press and drag the fitting surface to knead it. Every body part has its own elasticity, stiffness and bounce, so soft tissue jiggles after a touch while firm tissue barely moves; a firmness control shifts all parts together, and legwear and skirt contact load the tissue too.
 - Orthographic front, three-quarter, and full-body camera views.
 - Geometry regression tests and browser smoke tests.
+- Optional articulated hand posing: independently flex each finger on the existing upper-body surface without replacing its topology.
 
 ## Requirements
 
@@ -77,3 +78,27 @@ The Skin firmness slider in the Materials panel moves every part together: firme
 - `src/fabric/studio.js` — material presets, skirt variants, and simulation coordination.
 - `src/core/scene.js` — scene, camera, lighting, and fitting material.
 - `tools/` — project checks and regression tests.
+
+## Articulated hands
+
+The upper-body generator already builds continuous arms, palms, thumbs and four fingers per hand. The hand rig uses that existing geometry and its generated digit landmarks; it does not import a second arm mesh or change the torso/arm surface topology.
+
+After the studio starts, the rig is available as `window.__FABRIC_APP__.handRig`. Angles are in radians:
+
+```js
+window.__FABRIC_APP__.handRig.pose({
+  right: {
+    index: {mcp: 0.72, pip: 0.48, dip: 0.28},
+    middle: [0.65, 0.42, 0.24],
+    thumb: {mcp: 0.35, pip: 0.25, dip: 0.12}
+  },
+  left: {
+    ring: {mcp: 0.55, pip: 0.36, dip: 0.18}
+  }
+});
+window.__FABRIC_APP__.handRig.reset();
+```
+
+The rig applies smooth row-based skinning around the finger joints, preserves the shared palm/web boundaries, and recomputes normals and bounds after posing. Omitted fingers return to their rest pose on each call. This first integration covers finger flexion only; wrist articulation, nail plates, finger-to-finger collision, and cloth-driven hand response remain separate follow-up work.
+
+The deformation concepts were informed by the [lace-study hand implementation](https://github.com/sleepy-zone/sleepy-character-lab/tree/main/research/lace-study) and its [hand tests](https://github.com/sleepy-zone/sleepy-character-lab/blob/main/research/lace-study/hand.test.js). No source code from that PolyForm Noncommercial project is copied into DDD; this module operates on DDD's existing upper-body landmarks and mesh.

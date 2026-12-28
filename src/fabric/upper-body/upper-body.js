@@ -296,7 +296,7 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction}) {
     center, direction, length: THUMB.length * H, radius: Math.min(THUMB.radius, 0.0075) * H,
     curl: scale(out, -0.05 * THUMB.length * H), lead: 0.3
   })});
-  return {origin, axis, digits};
+  return {origin, axis, digits, wrist: at(L.wrist, 0, 0)};
 }
 
 /**
@@ -364,8 +364,20 @@ function buildDigit(mesh, base, {center, direction, length: size, radius, curl, 
     const reach = scale(direction, length(sub(p1, p0)));
     return hermite(p0, reach, p1, reach, r / 4);
   });
+  const tipVertex = mesh.points.length;
   mesh.close(rows.at(-1), axisAt(1.015));
-  return {baseCenter: center, tip: axisAt(1.015)};
+  const vertexRows = rows.slice(1).map((row, index) => {
+    const r = index + 1;
+    return {t: r < 4 ? lead * r / 4 : parameter(r), vertices: row.slice()};
+  });
+  vertexRows.push({t: 1.015, vertices: [tipVertex]});
+  return {
+    baseCenter: center,
+    tip: axisAt(1.015),
+    joints: [0, 0.36, 0.70, 1].map(axisAt),
+    hingeAxis: side,
+    vertexRows
+  };
 }
 
 /** Append the mirror image (-X) of everything built after the trunk. */
@@ -381,6 +393,7 @@ function mirrorArm(mesh, trunkMirror, firstPoint, firstFace) {
     const [a, b, c] = mesh.faces[i];
     mesh.faces.push([map.get(a), map.get(c), map.get(b)]);
   }
+  return map;
 }
 
 /**
@@ -411,7 +424,21 @@ export function createUpperBodyGeometry({
     const other = mirror.get(v);
     mesh.points[other] = add(mesh.points[other], [-delta[0], delta[1], delta[2]]);
   });
-  mirrorArm(mesh, mirror, firstPoint, firstFace);
+  const mirrorMap = mirrorArm(mesh, mirror, firstPoint, firstFace);
+  const digitGroups = [
+    ...right.digits.map(digit => ({...digit, side: 'right'})),
+    ...right.digits.map(digit => ({
+      ...digit,
+      side: 'left',
+      joints: digit.joints.map(p => [-p[0], p[1], p[2]]),
+      // A hinge axis is an axial vector: reflection also reverses handedness.
+      hingeAxis: [digit.hingeAxis[0], -digit.hingeAxis[1], -digit.hingeAxis[2]],
+      vertexRows: digit.vertexRows.map(row => ({
+        t: row.t,
+        vertices: row.vertices.map(vertex => mirrorMap.get(vertex))
+      }))
+    }))
+  ];
 
   // Compact away the unused hole interiors; the seam ring stays at indices 0..167.
   const remap = new Int32Array(mesh.points.length).fill(-1);
@@ -431,12 +458,23 @@ export function createUpperBodyGeometry({
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   geometry.name = 'Parametric upper body';
+  const hands = digitGroups.map(digit => ({
+    side: digit.side,
+    name: digit.name,
+    joints: digit.joints,
+    hingeAxis: digit.hingeAxis,
+    rows: digit.vertexRows.map(row => ({
+      t: row.t,
+      vertices: row.vertices.map(vertex => remap[vertex])
+    }))
+  }));
   geometry.userData.bodySurface = {
     kind: 'upper-body', columns: COLUMNS, stature, floorZ, seamHeightH: f0,
     neckRing: rows.at(-1).map(v => remap[v]),
     landmarks: {
       shoulderOrigin: right.origin, armAxis: right.axis,
-      digits: right.digits
+      digits: right.digits.map(({name, baseCenter, tip}) => ({name, baseCenter, tip})),
+      hands
     }
   };
   return geometry;

@@ -10,6 +10,7 @@ const required = [
   'src/fabric/body.js', 'src/fabric/parametric-body.js', 'src/fabric/geometry.js',
   'src/fabric/drape.js', 'src/fabric/hosiery.js', 'src/fabric/studio.js',
   'src/fabric/main.js', 'src/fabric/fold-profile.js', 'src/fabric/soft-skin.js',
+  'src/fabric/hand-rig.js', 'tools/test-hand-rig.mjs',
   'tools/test-geometry.mjs', 'tools/test-soft-skin.mjs', 'tools/test-body-surface.mjs',
   'tools/test-browser.mjs'
 ];
@@ -36,6 +37,7 @@ assert.doesNotMatch(parametricBody, /localizedFeatureContour|landmarkProfile/i);
 const main = fs.readFileSync(path.join(root, 'src/fabric/main.js'), 'utf8');
 assert.match(main, /loadBodySurfaceData/);
 assert.match(main, /createBody/);
+assert.match(main, /createHandRig/);
 assert.doesNotMatch(main, /runtime-capture|createProceduralLowerBody|createUpperBody|createHeadAndArms/i);
 
 const softSkin = fs.readFileSync(path.join(root, 'src/fabric/soft-skin.js'), 'utf8');
