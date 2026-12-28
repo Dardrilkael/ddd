@@ -22,6 +22,27 @@ for (const side of ['right', 'left']) {
   }
 }
 
+function ringRadius(row) {
+  const points = row.vertices.map(vertex => new THREE.Vector3().fromBufferAttribute(position, vertex));
+  const center = points.reduce((sum, point) => sum.add(point), new THREE.Vector3()).multiplyScalar(1 / points.length);
+  return points.reduce((sum, point) => sum + point.distanceTo(center), 0) / points.length;
+}
+function rowNear(digit, t) {
+  return digit.rows.reduce((best, row) => Math.abs(row.t - t) < Math.abs(best.t - t) ? row : best);
+}
+for (const digit of handData) {
+  const pip = ringRadius(rowNear(digit, 0.36));
+  const pipBefore = ringRadius(rowNear(digit, 0.29));
+  const pipAfter = ringRadius(rowNear(digit, 0.43));
+  const dip = ringRadius(rowNear(digit, 0.70));
+  const dipBefore = ringRadius(rowNear(digit, 0.64));
+  const dipAfter = ringRadius(rowNear(digit, 0.76));
+  assert.ok(pip > pipBefore * 1.025 && pip > pipAfter * 1.025,
+    digit.side + '/' + digit.name + ' has a visible PIP knuckle contour');
+  assert.ok(dip > dipBefore * 1.015 && dip > dipAfter * 1.015,
+    digit.side + '/' + digit.name + ' has a visible DIP knuckle contour');
+}
+
 const rig = createHandRig({THREE, geometry});
 const affected = digit => new Set(digit.rows.flatMap(row => row.vertices));
 const rightIndex = handData.find(digit => digit.side === 'right' && digit.name === 'index');
