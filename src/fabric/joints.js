@@ -327,6 +327,101 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     }
     return out.map(v => v.normalize());
   })();
+  // Couple the anatomical clavicle and scapula motion to the torso skin. The
+  // patches are authored from the same landmarks used by the skeleton overlay,
+  // so there is no second, independently-tuned shoulder motion model.
+  const girdlePatches = [];
+  if (shoulderGirdle && upperWeld && info) {
+    const torsoVertices = [...new Set(Array.from(upperWeld.slice(0, info.armStart)))];
+    const definitions = [
+      {surface: 'anterior', gain: 0.24, anchors: [
+        ['ClavicleMid', 0.056, 0.032],
+        ['Acromioclavicular', 0.050, 0.036],
+        ['Coracoid', 0.044, 0.040]
+      ]},
+      {surface: 'posterior', gain: 0.27, anchors: [
+        ['ScapularSpine', 0.052, 0.038],
+        ['MedialBorder', 0.050, 0.054],
+        ['InferiorAngle', 0.047, 0.060]
+      ]}
+    ];
+    for (const side of ['left', 'right']) {
+      const sign = side === 'left' ? -1 : 1;
+      const restLandmarks = shoulderGirdle.pose(side, 0);
+      for (const definition of definitions) {
+        const entries = [];
+        for (const i of torsoVertices) {
+          const point = rest[i], lateral = sign * point.x / (info.stature ?? 7.68);
+          if (lateral < 0.005 || lateral > 0.17) continue;
+          const H = info.stature ?? 7.68;
+          const height = (point.z - (info.floorZ ?? -4.54)) / H;
+          const facing = definition.surface === 'anterior'
+            ? smooth(0.025, 0.58, restNormal[i].y)
+            : smooth(0.025, 0.58, -restNormal[i].y);
+          if (facing < 0.005) continue;
+          const sideFade = smooth(0.006, 0.026, lateral)
+            * (1 - smooth(0.135, 0.17, lateral));
+          const seamFade = smooth(info.seamHeightH, info.seamHeightH + 0.052, height);
+          const jointDistance = Math.hypot(point.x - restLandmarks.Shoulder.x,
+            point.z - restLandmarks.Shoulder.z) / H;
+          const attachmentFade = smooth(0.012, 0.060, jointDistance);
+          const weights = definition.anchors.map(([name, widthX, widthZ]) => {
+            const anchor = restLandmarks[name];
+            const dx = (point.x - anchor.x) / (widthX * H);
+            const dz = (point.z - anchor.z) / (widthZ * H);
+            return Math.exp(-0.5 * (dx * dx + dz * dz));
+          });
+          const total = weights.reduce((sum, weight) => sum + weight, 0);
+          if (total < 1e-5) continue;
+          const coverage = smooth(0.04, 0.92, total);
+          const mask = facing * sideFade * seamFade * attachmentFade
+            * coverage * definition.gain;
+          if (mask > 1e-5) {
+            entries.push({i, weights, total, mask});
+          }
+        }
+        if (entries.length) {
+          girdlePatches.push({
+            side, surface: definition.surface,
+            anchors: definition.anchors.map(([name]) => name),
+            restLandmarks, entries
+          });
+        }
+      }
+    }
+  }
+
+  const applyShoulderGirdleSkin = out => {
+    if (!girdlePatches.length) return;
+    const maximum = 0.022 * (info?.stature ?? 7.68);
+    for (const patch of girdlePatches) {
+      const posed = shoulderGirdle.pose(patch.side, pose[patch.side + 'Shoulder']);
+      const deltas = patch.anchors.map(name =>
+        posed[name].clone().sub(patch.restLandmarks[name]));
+      for (const {i, weights: localWeights, total, mask} of patch.entries) {
+        const delta = V();
+        for (let k = 0; k < deltas.length; k++) {
+          delta.addScaledVector(deltas[k], localWeights[k] / total);
+        }
+        const magnitude = delta.length();
+        if (magnitude < 1e-8) continue;
+        delta.multiplyScalar(mask * Math.min(1, maximum / magnitude));
+        const offset = i * 3;
+        out[offset] += delta.x;
+        out[offset + 1] += delta.y;
+        out[offset + 2] += delta.z;
+      }
+    }
+  };
+
+  report.shoulderGirdleSkin = shoulderGirdle ? {
+    mode: 'landmark-coupled',
+    anteriorVertices: girdlePatches.filter(patch => patch.surface === 'anterior')
+      .reduce((sum, patch) => sum + patch.entries.length, 0),
+    posteriorVertices: girdlePatches.filter(patch => patch.surface === 'posterior')
+      .reduce((sum, patch) => sum + patch.entries.length, 0)
+  } : null;
+
   const swell = [];
   for (let i = 0; i < n; i++) {
     for (const l of limbs) {
@@ -510,6 +605,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       bulge[i * 3 + 2] += restNormal[i].z * value;
     }
     morph(bulge);
+    applyShoulderGirdleSkin(bulge);
     muscles.bulge(bulge, muscleBone);
     // The chest muscle under the breast draws it up as the arm rises.
     for (const [i, side, weight] of chest) {
