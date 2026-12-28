@@ -20,7 +20,7 @@ const FLANK_GAP = 0.002, FLANK_SOFTNESS = 0.006; // H
 const DELTOID_STATION = 0.028;           // H; broad deltoid crown, distal to the joint centre
 const SHOULDER_END = 0.078;              // arm station where the shoulder loft ends
 // MakeHuman's CC0 shoulder-muscle target moves existing surface vertices outwards.
-// These normalized values reproduce its broad, shallow mass change without its topology.
+// These normalized values adapt its broad, shallow mass change without its topology.
 const SHOULDER_MUSCLE_CENTER = 0.032;    // H from the shoulder joint along the upper arm
 const SHOULDER_MUSCLE_WIDTH = 0.046;     // H; Gaussian falloff toward the arm and torso
 const SHOULDER_MUSCLE_PEAK = 0.008;      // H; conservative vs. MakeHuman's ~0.0102 H maximum
