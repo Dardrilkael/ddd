@@ -14,6 +14,7 @@ const required = [
   'src/fabric/upper-body/sdf-hand-rig.js', 'src/fabric/joints.js',
   'src/fabric/skeleton.js', 'src/fabric/muscles.js', 'src/fabric/follow.js',
   'tools/test-hand-rig.mjs', 'tools/test-hand-motion.mjs', 'tools/test-sdf-hand.mjs', 'tools/test-joints.mjs',
+  'tools/test-hand-reach.mjs',
   'tools/test-upper-body.mjs',
   'tools/test-inner-bridge.mjs', 'tools/export-inner-bridge-reference.mjs',
   'tools/compare-inner-bridge-reference.py', 'tools/requirements-inner-bridge-reference.txt',
@@ -60,8 +61,15 @@ assert.match(sdfHandRig, /currentMatrices/);
 assert.match(sdfHandRig, /jointPositions/);
 const jointsSource = fs.readFileSync(path.join(root, 'src/fabric/joints.js'), 'utf8');
 assert.match(jointsSource, /HAND_DIGITS/);
+assert.match(jointsSource, /ShoulderReach/);
+assert.match(jointsSource, /ShoulderRotation/);
 assert.match(jointsSource, /side \+ cap \+ suffix/);
 assert.match(jointsSource, /handRig\?\.jointPositions/);
+const handReachTest = fs.readFileSync(path.join(root, 'tools/test-hand-reach.mjs'), 'utf8');
+assert.match(handReachTest, /anterior belly region/);
+assert.match(handReachTest, /anterior chest region/);
+assert.match(handReachTest, /hand-reach-report\.json/);
+
 const upperBody = fs.readFileSync(path.join(root, 'src/fabric/upper-body/upper-body.js'), 'utf8');
 assert.match(upperBody, /shoulderMuscle/);
 assert.match(upperBody, /armStart/);
