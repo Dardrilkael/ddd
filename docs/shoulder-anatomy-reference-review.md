@@ -71,9 +71,7 @@ The practical implementation should use smooth angular and longitudinal influenc
 
 ## Decision
 
-There is no safe, directly reusable shoulder generator in the literal `Humanoidd` result. The most actionable material is the anatomical layering reference from Z-Anatomy and the muscle-volume/Geometry-Nodes workflow described by Anatomy3D. Use these as design references only for now; independently implement the shoulder deformation in DDD's existing manifold loft.
-
-Before coding, confirm the exact intended Humanoid repository URL. If it is one of the repositories above, this review already distinguishes what it contributes; if it is another project, inspect that specific repository and its branches before adapting anything.
+The earlier name-only search result `keaofronema1-jpg/Humanoidd` was a Minecraft mod and was not the intended project. The project owner subsequently supplied the exact MakeHuman URL, which is reviewed below and provides the specific CC0 shoulder-mass morph used to guide the DDD adaptation. Z-Anatomy and Anatomy3D remain useful secondary anatomy/modeling references, but no assets or code from them are copied.
 
 
 ## Confirmed reference: MakeHuman shoulder-mass morph
