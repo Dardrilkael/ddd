@@ -103,7 +103,7 @@ function clavicleRelief(x, f, angle) {
   if (start * end < 1e-5) return 0;
   const t = smooth((lateral - 0.015) / 0.074);
   const centre = 0.8035 + 0.0132 * t + 0.0012 * Math.sin(Math.PI * t);
-  const ridge = Math.exp(-((f - centre) / 0.0032) ** 2);
+  const ridge = Math.exp(-(((f - centre) / 0.0032) ** 2));
   const anterior = smooth((Math.cos(angle) - 0.05) / 0.65);
   return CLAVICLE_RELIEF_PEAK * start * end * ridge * anterior;
 }
@@ -121,7 +121,7 @@ function scapularRelief(x, f, angle) {
   const spineEnvelope = smooth((lateral - 0.012) / 0.016)
     * (1 - smooth((lateral - 0.091) / 0.018));
   const spineHeight = 0.787 + 0.014 * smooth((lateral - 0.020) / 0.070);
-  const spine = Math.exp(-((f - spineHeight) / 0.0036) ** 2);
+  const spine = Math.exp(-(((f - spineHeight) / 0.0036) ** 2));
   return posterior * (SCAPULAR_BLADE_PEAK * envelope * blade
     + SCAPULAR_SPINE_PEAK * spineEnvelope * spine);
 }
