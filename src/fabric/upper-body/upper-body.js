@@ -354,7 +354,18 @@ function buildDigit(mesh, base, {center, direction, length: size, radius, curl, 
   const ring = (t, j) => {
     const a = phase - TAU * j / K;
     const cap = t > 0.86 ? Math.sqrt(Math.max(0.09, 1 - ((t - 0.86) / 0.155) ** 2)) : 1;
-    const r = radius * digit(t, 1) * cap;
+
+    // Give each phalanx a readable soft-tissue silhouette instead of one
+    // uniformly tapered tube: fuller PIP/DIP knuckles, shallow flexion
+    // grooves on either side, and a slightly flatter palmar pad.
+    const bump = (at, width) => Math.exp(-((t - at) / width) ** 2);
+    const jointVolume = 1
+      + 0.105 * bump(0.36, 0.060)
+      + 0.082 * bump(0.70, 0.052)
+      - 0.030 * bump(0.275, 0.024)
+      - 0.026 * bump(0.625, 0.022);
+    const crossSection = 1 + 0.022 * Math.sin(a) - 0.012 * Math.cos(2 * a);
+    const r = radius * digit(t, 1) * jointVolume * crossSection * cap;
     return add(axisAt(t), add(scale(e1, r * Math.cos(a)), scale(e2, r * Math.sin(a))));
   };
   const parameter = r => lead + (1 - lead) * (r - 4) / (FINGER_ROWS - 4);
