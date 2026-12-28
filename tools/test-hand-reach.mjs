@@ -150,13 +150,23 @@ for (const side of ['left', 'right']) {
             };
             joints.setPose(pose);
             joints.update(clock += 1 / 60);
-            const tips = fingertips(joints.posedSkeleton(), side);
+            const skeleton = joints.posedSkeleton();
+            const tips = fingertips(skeleton, side);
             assert.equal(tips.length, 5, side + ' hand exposes all five fingertips');
+            const hand = upper.hands.find(item => item.side === side);
+            const handWrist = new THREE.Vector3(0, 0.42, 0).applyMatrix4(hand.group.matrix);
+            const wristAlignment = skeleton[side + 'Wrist'].distanceTo(handWrist);
 
             const belly = minimumDistance(tips, torsoMesh, bellyVertices);
             const chest = minimumDistance(tips, upper.mesh, chestVertices);
-            if (belly.distance < best.belly.distance) best.belly = {...belly, pose};
-            if (chest.distance < best.chest.distance) best.chest = {...chest, pose};
+            if (belly.distance < best.belly.distance) best.belly = {
+              ...belly, pose, wrist: skeleton[side + 'Wrist'].toArray(),
+              handWrist: handWrist.toArray(), wristAlignment
+            };
+            if (chest.distance < best.chest.distance) best.chest = {
+              ...chest, pose, wrist: skeleton[side + 'Wrist'].toArray(),
+              handWrist: handWrist.toArray(), wristAlignment
+            };
           }
         }
       }
