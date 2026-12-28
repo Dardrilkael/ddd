@@ -1,0 +1,170 @@
+#!/usr/bin/env node
+/**
+ * Deterministic, data-free reach regression for both SDF hands.
+ *
+ * Uses the same upper-body generator, shoulder joints and five-digit hand rig
+ * as the app. The torso fixture is deliberately synthetic, so this test runs
+ * in CI without the private body-surface-data.json asset.
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import * as THREE from 'three';
+import {attachUpperBody} from '../src/fabric/upper-body/upper-body.js';
+import {createHandRig} from '../src/fabric/hand-rig.js';
+import {createJoints} from '../src/fabric/joints.js';
+
+const H = 7.68;
+const FLOOR_Z = -4.54;
+const bodyGroup = new THREE.Group();
+const material = new THREE.MeshBasicMaterial();
+const positions = [];
+const indices = [];
+const columns = 168, rows = 100;
+const topZ = FLOOR_Z + 0.643 * H;
+
+for (let row = 0; row <= rows; row++) {
+  for (let column = 0; column <= columns; column++) {
+    const angle = column / columns * Math.PI * 2;
+    positions.push(
+      Math.cos(angle) * 0.62,
+      Math.sin(angle) * 0.42,
+      topZ - (rows - row) * 0.01
+    );
+    if (row < rows && column < columns) {
+      const i = row * (columns + 1) + column;
+      indices.push(i, i + 1, i + columns + 2, i, i + columns + 2, i + columns + 1);
+    }
+  }
+}
+
+const torsoGeometry = new THREE.BufferGeometry();
+torsoGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+torsoGeometry.setIndex(indices);
+torsoGeometry.computeVertexNormals();
+torsoGeometry.userData.bodySurface = {angularSegments: columns, verticalSegments: rows};
+const torsoMesh = new THREE.Mesh(torsoGeometry, material);
+torsoMesh.name = 'Reach test torso';
+bodyGroup.add(torsoMesh);
+
+const body = {geometry: torsoGeometry, meshes: [torsoMesh]};
+const upper = attachUpperBody({THREE, body, bodyGroup, material});
+const handRig = createHandRig({geometry: upper.mesh.geometry, hands: upper.hands});
+const joints = createJoints({
+  THREE,
+  bodyGroup,
+  meshes: [...body.meshes, ...upper.meshes],
+  hands: upper.hands,
+  handRig
+});
+
+const bodyInfo = upper.mesh.geometry.userData.bodySurface;
+assert.ok(bodyInfo?.armStart > 0, 'upper-body mesh exposes its torso/arm boundary');
+
+function collectSurfaceVertices(mesh, minHeight, maxHeight, maxLateral) {
+  const position = mesh.geometry.getAttribute('position');
+  const normal = mesh.geometry.getAttribute('normal');
+  const ids = [];
+  for (let i = 0; i < position.count; i++) {
+    const height = (position.getZ(i) - FLOOR_Z) / H;
+    if (height < minHeight || height > maxHeight) continue;
+    if (Math.abs(position.getX(i)) > maxLateral * H) continue;
+    // +Y is anterior in the studio coordinate system.
+    if (normal.getY(i) < 0.48) continue;
+    ids.push(i);
+  }
+  return ids;
+}
+
+const bellyVertices = collectSurfaceVertices(torsoMesh, 0.535, 0.643, 0.14);
+const chestVertices = collectSurfaceVertices(upper.mesh, 0.675, 0.765, 0.14);
+assert.ok(bellyVertices.length > 40,
+  'synthetic torso fixture exposes a usable anterior belly target: ' + bellyVertices.length);
+assert.ok(chestVertices.length > 40,
+  'upper-body fixture exposes a usable anterior chest target: ' + chestVertices.length);
+
+const tipNames = ['Thumb', 'Index', 'Middle', 'Ring', 'Little'];
+function fingertips(skeleton, side) {
+  return tipNames.map(name => skeleton[side + name + 'Tip']).filter(Boolean);
+}
+function minimumDistance(points, mesh, ids) {
+  const position = mesh.geometry.getAttribute('position');
+  let best = Infinity;
+  const point = new THREE.Vector3();
+  for (const tip of points) {
+    for (const i of ids) {
+      point.fromBufferAttribute(position, i);
+      best = Math.min(best, tip.distanceTo(point));
+    }
+  }
+  return best;
+}
+
+const elevations = [0, 25, 45];
+const swings = [35, 60, 82];
+const reaches = [30, 60, 90, 105];
+const rotations = [0, 35, 65];
+const elbows = [60, 95, 125];
+const report = {
+  coordinateConvention: 'Z up, +Y anterior, positive reach moves toward the midline',
+  targets: {bellyVertices: bellyVertices.length, chestVertices: chestVertices.length},
+  sides: {}
+};
+let clock = 0;
+
+for (const side of ['left', 'right']) {
+  const best = {
+    belly: {distance: Infinity, pose: null},
+    chest: {distance: Infinity, pose: null}
+  };
+
+  for (const elevation of elevations) {
+    for (const swing of swings) {
+      for (const reach of reaches) {
+        for (const rotation of rotations) {
+          for (const elbow of elbows) {
+            const pose = {
+              [side + 'Shoulder']: elevation,
+              [side + 'ShoulderSwing']: swing,
+              [side + 'ShoulderReach']: reach,
+              [side + 'ShoulderRotation']: rotation,
+              [side + 'Elbow']: elbow
+            };
+            joints.setPose(pose);
+            joints.update(clock += 1 / 60);
+            const tips = fingertips(joints.posedSkeleton(), side);
+            assert.equal(tips.length, 5, side + ' hand exposes all five fingertips');
+
+            const belly = minimumDistance(tips, torsoMesh, bellyVertices);
+            const chest = minimumDistance(tips, upper.mesh, chestVertices);
+            if (belly < best.belly.distance) best.belly = {distance: belly, pose};
+            if (chest < best.chest.distance) best.chest = {distance: chest, pose};
+          }
+        }
+      }
+    }
+  }
+
+  report.sides[side] = best;
+  assert.ok(best.belly.distance < 0.18,
+    side + ' hand should reach the anterior belly region; best distance='
+      + best.belly.distance.toFixed(4) + ' pose=' + JSON.stringify(best.belly.pose));
+  assert.ok(best.chest.distance < 0.18,
+    side + ' hand should reach the anterior chest region; best distance='
+      + best.chest.distance.toFixed(4) + ' pose=' + JSON.stringify(best.chest.pose));
+}
+
+// Stable output is attached to CI artifacts and can be reproduced locally.
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const reportPath = path.join(root, 'render-output', 'hand-reach-report.json');
+fs.mkdirSync(path.dirname(reportPath), {recursive: true});
+fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n');
+console.log('Hand reach regression passed.');
+console.log(JSON.stringify(report, null, 2));
+
+joints.setPose();
+for (let i = 0; i < 300 && joints.active; i++) joints.update(clock += 1 / 60);
+upper.dispose();
+material.dispose();
+torsoGeometry.dispose();
