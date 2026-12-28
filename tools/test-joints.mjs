@@ -190,10 +190,19 @@ assert.ok(Math.abs(createBodyOutline([], {points: ring(0.9)}).radiusAt(1, 0, -1)
   }
   const restIndexPip = anatomicalRest.rightIndexPIP.clone();
   const restMiddlePip = anatomicalRest.rightMiddlePIP.clone();
+  const rightHand = upper.hands.find(hand => hand.side === 'right');
   fingers.pose({right: {index: {mcp: 0.82, pip: 0.58, dip: 0.34}}});
   const articulated = posing.posedSkeleton();
-  assert.ok(articulated.rightIndexPIP.distanceTo(restIndexPip) > 0.04,
-    'skeleton PIP follows the live articulated finger');
+  const liveHands = fingers.jointPositions();
+  const expectedIndexPip = liveHands.right.index.pip.clone().applyMatrix4(rightHand.group.matrix);
+  const expectedMiddlePip = liveHands.right.middle.pip.clone().applyMatrix4(rightHand.group.matrix);
+  const pipTravel = expectedIndexPip.distanceTo(restIndexPip);
+  assert.ok(pipTravel > 1e-4,
+    'articulated PIP moves in fitted character space: ' + pipTravel);
+  assert.ok(articulated.rightIndexPIP.distanceTo(expectedIndexPip) < 1e-8,
+    'skeleton PIP matches the fitted hand rig landmark');
+  assert.ok(articulated.rightMiddlePIP.distanceTo(expectedMiddlePip) < 1e-8,
+    'the unposed finger skeleton matches its independent rig landmark');
   assert.ok(articulated.rightMiddlePIP.distanceTo(restMiddlePip) < 1e-8,
     'the other finger skeleton remains independent');
   const wristOf = hand => new THREE.Vector3(0, 0.42, 0).applyMatrix4(hand.matrix);
