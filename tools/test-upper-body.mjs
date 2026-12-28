@@ -89,6 +89,11 @@ function checkShape(geometry) {
   assert.equal(landmarks.hands, undefined, 'old rendered palm/finger mesh is absent');
   // The reduced deltoid cap adds restrained lateral mass over the measured base shoulder.
   within(2 * Math.max(...points.filter(q => q[2] > 0.74).map(q => q[0])), 0.215, 0.29, 'shoulder breadth including deltoid mass (H)');
+  const {shoulderLoftEndH, deltoidStationH} = geometry.userData.bodySurface;
+  within(shoulderLoftEndH, L.elbow * 0.34, L.elbow * 0.38,
+    'shoulder loft ends in the proximal upper arm (H)');
+  within(deltoidStationH, L.elbow * 0.15, L.elbow * 0.19,
+    'deltoid crown remains close to the shoulder joint (H)');
   within(Math.max(...points.map(q => q[2])), L.neckTop - 1e-6, L.neckTop + 1e-6, 'neck height (H)');
   // Waist-to-shoulder midline must follow the measured front and back radii.
   for (const [f, centre, front, ...rest] of TRUNK.filter(r => r[0] >= 0.62 && r[0] <= 0.745)) {
