@@ -15,7 +15,7 @@ The fitting surface is generated at runtime from table-driven parametric profile
 - Soft-body skin: press and drag the fitting surface to knead it. Every body part has its own elasticity, stiffness and bounce, so soft tissue jiggles after a touch while firm tissue barely moves; a firmness control shifts all parts together, and legwear and skirt contact load the tissue too.
 - Orthographic front, three-quarter, and full-body camera views.
 - Geometry regression tests and browser smoke tests.
-- Optional articulated hand posing: independently flex each finger on the existing upper-body surface without replacing its topology.
+- SDF-based anatomical hands with palm anatomy, finger webbing, separate nail plates and independent finger articulation; the existing parametric legs and forearms remain intact.
 
 ## Requirements
 
@@ -81,7 +81,7 @@ The Skin firmness slider in the Materials panel moves every part together: firme
 
 ## Articulated hands
 
-The upper-body generator already builds continuous arms, palms, thumbs and four fingers per hand. The hand rig uses that existing geometry and its generated digit landmarks; it does not import a second arm mesh or change the torso/arm surface topology.
+The upper-body generator keeps the trunk, shoulders and forearms in its parametric manifold. Each forearm ends at a capped wrist section. The old parametric palm and finger surfaces are discarded, and the reference SDF hand is fitted to DDD's wrist and finger landmarks. Its short forearm cuff overlaps the wrist cap, so the SDF mesh is the only rendered palm/finger surface.
 
 After the studio starts, the rig is available as `window.__FABRIC_APP__.handRig`. Angles are in radians:
 
@@ -90,7 +90,8 @@ window.__FABRIC_APP__.handRig.pose({
   right: {
     index: {mcp: 0.72, pip: 0.48, dip: 0.28},
     middle: [0.65, 0.42, 0.24],
-    thumb: {mcp: 0.35, pip: 0.25, dip: 0.12}
+    thumb: {mcp: 0.35, pip: 0.25, dip: 0.12},
+    wrist: {roll: 0.08, flex: 0.04}
   },
   left: {
     ring: {mcp: 0.55, pip: 0.36, dip: 0.18}
@@ -99,6 +100,6 @@ window.__FABRIC_APP__.handRig.pose({
 window.__FABRIC_APP__.handRig.reset();
 ```
 
-The rig applies smooth row-based skinning around the finger joints, preserves the shared palm/web boundaries, and recomputes normals and bounds after posing. Omitted fingers return to their rest pose on each call. This first integration covers finger flexion only; wrist articulation, nail plates, finger-to-finger collision, and cloth-driven hand response remain separate follow-up work.
+A number applies a decreasing curl to all three joints. An array supplies `[mcp, pip, dip]`; an object supplies named joint angles. Wrist roll and flex are optional. Omitted fingers return to their rest pose on each call. Nail plates follow the distal finger joints.
 
-The deformation concepts were informed by the [lace-study hand implementation](https://github.com/sleepy-zone/sleepy-character-lab/tree/main/research/lace-study) and its [hand tests](https://github.com/sleepy-zone/sleepy-character-lab/blob/main/research/lace-study/hand.test.js). No source code from that PolyForm Noncommercial project is copied into DDD; this module operates on DDD's existing upper-body landmarks and mesh.
+The surface generator and deformation code in `src/fabric/upper-body/sdf-hand.js` and `sdf-hand-rig.js` are adapted from [sleepy-character-lab/research/lace-study](https://github.com/sleepy-zone/sleepy-character-lab/tree/main/research/lace-study). Those files are subject to the PolyForm Noncommercial 1.0.0 license; the required notice and license URL are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Commercial use of those derived files requires separate permission from the licensor.
