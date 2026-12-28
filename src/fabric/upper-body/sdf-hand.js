@@ -15,18 +15,6 @@ export function rz(y){
   return .583+.532*(1-exp(-1*max(y,0)**1.47*.106))
 }
 
-// A low, rounded wrist flange blended into the hand surface. Its peak sits
-// distal to the cut plane; the scale returns almost exactly to 1 at y=0.42,
-// preserving the forearm-to-hand registration dimensions.
-export const WRIST_FLANGE = Object.freeze({
-  centerY: 0.30,
-  width: 0.065,
-  radialGain: 0.14
-});
-export function wristFlangeScale(y){
-  return 1 + WRIST_FLANGE.radialGain * bell((y - WRIST_FLANGE.centerY) / WRIST_FLANGE.width)
-}
-
 // Transverse profiles, from the wrist to the metacarpals.
 const sections=[
   [0,0,rx(0),rz(0),0], [.26,-.018,.87,.584,0], [.61,-.065,.977,.569,-.016],
@@ -36,10 +24,7 @@ const sections=[
   [2.84,-.195,.56,.12,-.117],[2.93,-.23,.07,.04,-.15]
 ]
 function profile(y){
-  if(y>=0){
-    const flange = wristFlangeScale(y)
-    return [0,rx(y)*flange,rz(y)*flange,0]
-  }
+  if(y>=0)return [0,rx(y),rz(y),0]
   const k=sections.findIndex(p=>p[0]>=-y)
   if(k<0)return null
   const a=sections[k-1],b=sections[k],t=(-y-a[0])/(b[0]-a[0])
@@ -174,10 +159,7 @@ export function createSdfHandGeometry(){
   geo.computeBoundingBox()
   geo.computeBoundingSphere()
   geo.name='Reference SDF hand surface'
-  geo.userData.bodySurface={
-    kind:'reference-sdf-hand',wristCutY:.42,sourceStep:step,
-    wristFlange:{...WRIST_FLANGE}
-  }
+  geo.userData.bodySurface={kind:'reference-sdf-hand',wristCutY:.42,sourceStep:step}
   return geo
 }
 
