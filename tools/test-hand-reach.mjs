@@ -107,11 +107,12 @@ function minimumDistance(points, mesh, ids) {
   return {distance: Math.sqrt(bestSquared), tip: bestTip, target: bestTarget};
 }
 
-const elevations = [0, 30, 45];
-const swings = [25, 55, 80];
-const reaches = [0, 15, 30, 45, 60, 75, 90, 105];
-const rotations = [0, 35, 65];
-const elbows = [60, 95, 125];
+// Cover both ends and interior points of every advertised control range.
+const elevations = [0, 30, 60, 90];
+const swings = [-40, 0, 40, 90];
+const reaches = [-65, -20, 25, 70, 105];
+const rotations = [-55, 0, 40, 79];
+const elbows = [0, 45, 90, 130];
 const report = {
   coordinateConvention: 'Z up, +Y anterior, positive reach moves toward the midline',
   threshold: 0.18,
