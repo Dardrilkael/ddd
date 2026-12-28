@@ -443,6 +443,7 @@ function mirrorArm(mesh, trunkMirror, firstPoint, firstFace) {
  * @param options.seam  optional {points: [168 x [x,y,z]], slopes: [168 x [dx/dz, dy/dz]], z}
  * @param options.stature, options.floorZ  scene units
  * @param options.abductionDegrees  arm angle away from vertical
+ * @param options.shoulderMuscle  deltoid mass multiplier, 0..1.5 (default 1)
  */
 export function createUpperBodyGeometry({
   THREE: Three = THREE, seam = null, stature = DEFAULT_STATURE, floorZ = DEFAULT_FLOOR_Z,
