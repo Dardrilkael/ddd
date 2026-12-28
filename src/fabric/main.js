@@ -89,7 +89,7 @@ frameFabric();
 
 let skirtVisible = true;
 const joints = createJoints({THREE, bodyGroup, meshes: [...body.meshes, ...upper.meshes],
-  garments: fabric.hosiery.legs.map(leg => leg.cloth), hands: upper.hands.map(hand => hand.group)});
+  garments: fabric.hosiery.legs.map(leg => leg.cloth), hands: upper.hands, handRig});
 let skeletonShown = false;
 $('skeletonToggle').addEventListener('click', () => joints.showSkeleton(skeletonShown = !skeletonShown));
 let motion = null, motionStart = 0, posed = false;
@@ -422,8 +422,8 @@ renderer.setAnimationLoop(time => {
     syncPoseInputs();
   }
   syncGarments();
-  joints.update();
   handMotion.step(dt);
+  joints.update();
   fabric.setPose(joints.posedBody);
   fabric.step(dt);
   renderer.render(scene, camera);
