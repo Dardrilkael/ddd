@@ -38,6 +38,66 @@ assert.ok(girdleRaised.rightAcromioclavicular.z > girdleRest.rightAcromioclavicu
   'right clavicle elevates with arm motion');
 assert.ok(girdleRaised.leftInferiorAngle.distanceTo(girdleRest.leftInferiorAngle) < 1e-10,
   'left scapula remains still when only right arm is raised');
+
+// The same clavicle/scapula motion must reach the visible torso skin, not just
+// the debug skeleton. It is applied on the original torso vertices in either
+// generator-shape or fallback-bone mode.
+const skinCoupling = joints.report().shoulderGirdleSkin;
+assert.equal(skinCoupling?.mode, 'landmark-coupled');
+assert.ok(skinCoupling.anteriorVertices > 20, 'clavicle patch reaches anterior skin');
+assert.ok(skinCoupling.posteriorVertices > 20, 'scapula patch reaches posterior skin');
+const upperInfo = meshes[0].geometry.userData.bodySurface;
+const upperPosition = meshes[0].geometry.getAttribute('position');
+const skinPosition = joints.meshes[0].geometry.getAttribute('position');
+const surfacePatch = (side, surface) => {
+  const sign = side === 'left' ? -1 : 1, ids = [];
+  for (let i = 0; i < upperInfo.armStart; i++) {
+    const lateral = sign * upperPosition.getX(i) / upperInfo.stature;
+    const height = (upperPosition.getZ(i) - upperInfo.floorZ) / upperInfo.stature;
+    const depth = upperPosition.getY(i);
+    const inHeight = surface === 'posterior'
+      ? height > 0.69 && height < 0.82
+      : height > 0.77 && height < 0.85;
+    if (lateral > 0.018 && lateral < 0.13 && inHeight
+        && (surface === 'posterior' ? depth < -0.02 : depth > 0.02)) ids.push(i);
+  }
+  return ids;
+};
+const skinRegions = {
+  rightBack: surfacePatch('right', 'posterior'),
+  leftBack: surfacePatch('left', 'posterior'),
+  rightFront: surfacePatch('right', 'anterior'),
+  leftFront: surfacePatch('left', 'anterior')
+};
+for (const [name, ids] of Object.entries(skinRegions)) {
+  assert.ok(ids.length > 8, name + ' has enough torso samples (' + ids.length + ')');
+}
+const poseFrames = (next, count = 150) => {
+  joints.setPose(next);
+  for (let i = 0; i < count; i++) joints.update(time += 1 / 60);
+};
+poseFrames({rightShoulder: 0.001});
+const skinRest = skinPosition.array.slice();
+poseFrames({rightShoulder: 90});
+const skinRaised = skinPosition.array.slice();
+const maximumTravel = ids => Math.max(...ids.map(i => {
+  const o = i * 3;
+  return Math.hypot(skinRaised[o] - skinRest[o],
+    skinRaised[o + 1] - skinRest[o + 1], skinRaised[o + 2] - skinRest[o + 2]);
+}));
+const rightBackTravel = maximumTravel(skinRegions.rightBack);
+const leftBackTravel = maximumTravel(skinRegions.leftBack);
+const rightFrontTravel = maximumTravel(skinRegions.rightFront);
+const leftFrontTravel = maximumTravel(skinRegions.leftFront);
+assert.ok(rightBackTravel > upperInfo.stature * 0.0005,
+  'right scapular motion deforms the posterior skin: ' + rightBackTravel);
+assert.ok(rightFrontTravel > upperInfo.stature * 0.0002,
+  'right clavicle motion deforms the anterior skin: ' + rightFrontTravel);
+assert.ok(leftBackTravel < rightBackTravel * 0.25,
+  'raising the right arm leaves the left posterior skin independent');
+assert.ok(leftFrontTravel < rightFrontTravel * 0.25,
+  'raising the right arm leaves the left anterior skin independent');
+joints.setPose();
 joints.setPose();
 const length = (p, a, b) => p[a].distanceTo(p[b]);
 const rest = joints.posedSkeleton();
