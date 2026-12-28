@@ -12,6 +12,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import * as THREE from 'three';
 import {attachUpperBody} from '../src/fabric/upper-body/upper-body.js';
+import {createParametricBody} from '../src/fabric/parametric-body.js';
 import {createHandRig} from '../src/fabric/hand-rig.js';
 import {createJoints} from '../src/fabric/joints.js';
 
@@ -204,3 +205,154 @@ for (let i = 0; i < 300 && joints.active; i++) joints.update(clock += 1 / 60);
 upper.dispose();
 material.dispose();
 torsoGeometry.dispose();
+
+// The application uses a local, ignored body-surface-data.json to construct
+// its measured/parametric torso. Run the same reach sweep against that exact
+// production geometry whenever it is present. CI intentionally has no access
+// to this private runtime asset, so its synthetic baseline remains mandatory.
+const args = process.argv.slice(2);
+const requireReal = args.includes('--require-real');
+const realDataArgument = args.find(arg => arg !== '--require-real');
+const realDataPath = path.resolve(realDataArgument ?? 'body-surface-data.json');
+
+if (!fs.existsSync(realDataPath)) {
+  if (requireReal) {
+    throw new Error('Real body reach was required, but the body data file was not found: '
+      + realDataPath + '. Pass the actual body-surface-data.json path.');
+  }
+  console.log('SKIPPED real-body reach: ' + realDataPath + ' not found. '
+    + 'Use --require-real to make this a hard failure.');
+} else {
+  const bodyData = JSON.parse(fs.readFileSync(realDataPath, 'utf8'));
+  assert.equal(bodyData.schema, 'body-surface-data-v1',
+    'Real reach data must use the production body-surface-data-v1 schema.');
+  const config = bodyData.data?.config ?? bodyData.config;
+  assert.ok(config && Number.isFinite(config.navelHeight)
+      && Number.isFinite(config.lowerAbdomenY),
+    'Real body data must include navelHeight and lowerAbdomenY.');
+
+  const realGroup = new THREE.Group();
+  const realMaterial = new THREE.MeshBasicMaterial();
+  const realBody = createParametricBody({
+    THREE, bodyGroup: realGroup, material: realMaterial, bodyData
+  });
+  const realUpper = attachUpperBody({
+    THREE, body: realBody, bodyGroup: realGroup, material: realMaterial
+  });
+  const realHandRig = createHandRig({
+    geometry: realUpper.mesh.geometry, hands: realUpper.hands
+  });
+  const realJoints = createJoints({
+    THREE,
+    bodyGroup: realGroup,
+    meshes: [...realBody.meshes, ...realUpper.meshes],
+    hands: realUpper.hands,
+    handRig: realHandRig
+  });
+
+  // uv.y on the production torso is (source height - lower abdomen) / 1.72.
+  // Center the belly target on the data's actual navel height, not a synthetic
+  // scene-height fraction. Keep only anterior vertices near the midline.
+  const realTorso = realBody.bodyMesh;
+  const realPosition = realTorso.geometry.getAttribute('position');
+  const realNormal = realTorso.geometry.getAttribute('normal');
+  const realUv = realTorso.geometry.getAttribute('uv');
+  const navelV = (config.navelHeight - config.lowerAbdomenY) / 1.72;
+  const bellyHalfBand = 0.16;
+  const realBellyVertices = [];
+  for (let i = 0; i < realPosition.count; i++) {
+    if (Math.abs(realUv.getY(i) - navelV) > bellyHalfBand) continue;
+    if (Math.abs(realPosition.getX(i)) > 0.14 * 7.68) continue;
+    if (realNormal.getY(i) < 0.48) continue;
+    realBellyVertices.push(i);
+  }
+  const realChestVertices = collectSurfaceVertices(realUpper.mesh, 0.675, 0.765, 0.14);
+  assert.ok(realBellyVertices.length > 40,
+    'Real torso has too few anterior navel/belly samples: ' + realBellyVertices.length
+      + ' (navel uv=' + navelV.toFixed(4) + ')');
+  assert.ok(realChestVertices.length > 40,
+    'Real upper-body mesh has too few anterior chest samples: ' + realChestVertices.length);
+
+  const realReport = {
+    dataSchema: bodyData.schema,
+    dataFile: path.basename(realDataPath),
+    geometrySource: 'production createParametricBody + attachUpperBody + SDF hand rig',
+    bellyDefinition: {
+      source: 'production torso uv.y centered on config.navelHeight',
+      navelV,
+      halfBand: bellyHalfBand,
+      vertices: realBellyVertices.length
+    },
+    chestDefinition: {
+      source: 'profiled upper-body anterior chest surface',
+      vertices: realChestVertices.length
+    },
+    threshold: 0.18,
+    pass: false,
+    sides: {}
+  };
+
+  let realClock = 0;
+  const realElevations = [0, 30, 60, 90];
+  const realSwings = [-40, 0, 40, 90];
+  const realReaches = [-65, -20, 25, 70, 105];
+  const realRotations = [-55, 0, 40, 79];
+  const realElbows = [0, 45, 90, 130];
+
+  for (const side of ['left', 'right']) {
+    const best = {
+      belly: {distance: Infinity, pose: null},
+      chest: {distance: Infinity, pose: null}
+    };
+    for (const elevation of realElevations) {
+      for (const swing of realSwings) {
+        for (const reach of realReaches) {
+          for (const rotation of realRotations) {
+            for (const elbow of realElbows) {
+              const pose = {
+                [side + 'Shoulder']: elevation,
+                [side + 'ShoulderSwing']: swing,
+                [side + 'ShoulderReach']: reach,
+                [side + 'ShoulderRotation']: rotation,
+                [side + 'Elbow']: elbow
+              };
+              realJoints.setPose(pose);
+              realJoints.update(realClock += 1 / 60);
+              const tips = fingertips(realJoints.posedSkeleton(), side);
+              assert.equal(tips.length, 5, side + ' real-data hand exposes five fingertips');
+              const belly = minimumDistance(tips, realTorso, realBellyVertices);
+              const chest = minimumDistance(tips, realUpper.mesh, realChestVertices);
+              if (belly.distance < best.belly.distance) best.belly = {...belly, pose};
+              if (chest.distance < best.chest.distance) best.chest = {...chest, pose};
+            }
+          }
+        }
+      }
+    }
+    realReport.sides[side] = best;
+    console.log(side + ' real-body reach candidates: ' + JSON.stringify(best));
+  }
+
+  realReport.pass = Object.values(realReport.sides).every(result =>
+    result.belly.distance < realReport.threshold && result.chest.distance < realReport.threshold);
+  const realReportPath = path.join(root, 'render-output', 'hand-reach-real-report.json');
+  fs.mkdirSync(path.dirname(realReportPath), {recursive: true});
+  fs.writeFileSync(realReportPath, JSON.stringify(realReport, null, 2) + '\n');
+  console.log('Real-body hand reach report: ' + realReportPath);
+  console.log(JSON.stringify(realReport, null, 2));
+
+  for (const [side, result] of Object.entries(realReport.sides)) {
+    assert.ok(result.belly.distance < realReport.threshold,
+      side + ' hand should reach the real anterior belly; best distance='
+        + result.belly.distance.toFixed(4) + ' pose=' + JSON.stringify(result.belly.pose));
+    assert.ok(result.chest.distance < realReport.threshold,
+      side + ' hand should reach the real anterior chest; best distance='
+        + result.chest.distance.toFixed(4) + ' pose=' + JSON.stringify(result.chest.pose));
+  }
+  console.log('Real-body hand reach regression passed.');
+  realJoints.setPose();
+  for (let i = 0; i < 300 && realJoints.active; i++) realJoints.update(realClock += 1 / 60);
+  realUpper.dispose();
+  realBody.dispose();
+  realMaterial.dispose();
+}
