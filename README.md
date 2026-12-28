@@ -56,12 +56,14 @@ npm run test:hand-rig
 npm run test:sdf-hand
 npm run test:joints
 npm run test:hand-reach
+# Require the real local body data instead of allowing a skip:
+npm run test:hand-reach:real
 npm run test:shoulder-girdle
 npm run test:hand-motion
 npm run test:deformation-audit
 ```
 
-Or run the full local suite with `npm test`. The deterministic hand-reach test builds a synthetic torso and the same generated upper body, shoulder rig and SDF hand rigs used by the app. It checks both hands against anterior belly and chest targets over a fixed pose grid; it does not require the private `body-surface-data.json` file. It always writes `render-output/hand-reach-report.json` before its assertions, including the best pose and fingertip/target coordinates for each side, so failed runs remain diagnosable.
+Or run the full local suite with `npm test`. The deterministic hand-reach test always checks the generated upper body, shoulder rig and SDF hands against a synthetic torso, and automatically adds a second pass against the production `body-surface-data.json` torso when that local file exists. The real-data pass uses the actual `navelHeight` and `lowerAbdomenY` from the body-data configuration to locate the belly target, plus the generated upper-body chest surface. It writes `render-output/hand-reach-report.json` for the synthetic baseline and `render-output/hand-reach-real-report.json` for the real torso, including best poses and fingertip/target coordinates even on failure. CI does not contain the private local body data, so it runs the synthetic baseline unless the data is supplied to that runner.
 
 The browser smoke test needs Chromium and reports a skip when the local `body-surface-data.json` file is absent; it never substitutes a different body. Install and run it with `npx playwright install chromium` and `npm run test:browser`. The body-surface regression also requires that local data file.
 
