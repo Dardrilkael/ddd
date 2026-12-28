@@ -27,6 +27,13 @@ right = hands.snapshot('right');
 assert.ok(right.digits.index[0] < 0.04, 'point gesture keeps the index extended');
 assert.ok(right.digits.ring[0] > 0.8, 'point gesture curls the remaining fingers');
 
+hands.setGesture('right', 'wave');
+run(hands, 0.52, 60);
+const wavePoseA = hands.snapshot('right').digits.index[0];
+run(hands, 0.18, 60);
+const wavePoseB = hands.snapshot('right').digits.index[0];
+assert.ok(Math.abs(wavePoseA - wavePoseB) > 0.015, 'open-wave gesture animates the fingers');
+
 hands.setFinger('left', 'thumb', {mcp: 0.62, pip: 0.43, dip: 0.24});
 run(hands, 0.7, 60);
 left = hands.snapshot('left');
