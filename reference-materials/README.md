@@ -2,7 +2,7 @@
 
 ## Primary reference
 
-<escape>Binary asset status: the README, measurements and verification script are committed; the 4.5 MB GLB itself is not yet in the repository. Use the local upload script below to add the exact file.</escape>
+**Binary asset status:** The README, measurements and verification script are committed; the 4.5 MB GLB itself is not yet in the repository. Use the local upload script below to add the exact file.
 
 Place the uploaded source file at:
 
