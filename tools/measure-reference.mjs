@@ -201,8 +201,8 @@ const stations = [...new Set([
 ].map(value => +value.toFixed(8)))].sort((a, b) => a - b);
 const arm = stations.flatMap(s => {
   const measured = section(Math.min(s, wristS + 0.85 * palm));
-  return measured ? [[s / stature, ...measured.map((v, i) => i === 0 ? v / stature : v / stature)
-    .slice(0, 3), measured[3]]] : [];
+  return measured ? [[s / stature, measured[0] / stature, measured[1] / stature,
+    measured[2] / stature, measured[3]]] : [];
 });
 if (arm.length < 6) throw new Error('Reference produced too few valid arm sections.');
 // The thumb mound is modelled by the thumb itself, so cap the palm breadth.
