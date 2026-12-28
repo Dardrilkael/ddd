@@ -18,7 +18,8 @@ for (const key of ['scapularUpwardRotation', 'scapularPosteriorTilt',
   assert.equal(zero[key], 0, key + ' rests at zero');
 }
 const mid = shoulderGirdleAngles(45), high = shoulderGirdleAngles(90);
-for (const key of Object.keys(zero).filter(key => key !== 'elevation')) {
+for (const key of ['scapularUpwardRotation', 'scapularPosteriorTilt',
+  'scapularExternalRotation', 'clavicleElevation', 'clavicleRetraction']) {
   assert.ok(mid[key] > zero[key] && high[key] > mid[key], key + ' increases smoothly with elevation');
   assert.ok(Number.isFinite(high[key]), key + ' remains finite');
 }
