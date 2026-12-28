@@ -46,7 +46,7 @@ const KEYS = [12, 42, 72, 102], ITERATIONS = 4, STEP = 1 / 120, STIFFNESS = 320,
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const bump = (v, c, h) => Math.max(0, 1 - ((v - c) / h) ** 2) ** 2;
 
-export function createJoints({THREE, bodyGroup, meshes: sources, garments = []}) {
+export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], hands = []}) {
   const V = (...a) => new THREE.Vector3(...a);
   bodyGroup.updateWorldMatrix(true, true);
   const upperMesh = sources.find(m => m.geometry.userData.bodySurface?.kind === 'upper-body');
@@ -344,6 +344,48 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = []})
     }
   }
   const isTied = new Set(tied.map(([i]) => i));
+  report.tied = tied.length;
+
+  // The hands are separate meshes. Each one is carried as a solid piece by the end
+  // of its forearm, so it follows bones and raised shoulder shapes alike, and its
+  // finger rig keeps working on the same mesh.
+  const basis = (a, b) => {
+    const x = a.normalize(), y = b.addScaledVector(x, -b.dot(x)).normalize();
+    return new THREE.Matrix4().makeBasis(x, y, V().crossVectors(x, y));
+  };
+  const carried = hands.map(hand => {
+    const matrix = hand.matrix.clone();
+    const wrist = V(0, 0.42, 0).applyMatrix4(matrix); // the hand's wrist cut
+    const ids = [...armWeld].sort((a, b) => rest[a].distanceToSquared(wrist) - rest[b].distanceToSquared(wrist))
+      .slice(0, 48);
+    const centre = ids.reduce((s, i) => s.add(rest[i]), V()).divideScalar(ids.length);
+    const offsets = ids.map(i => rest[i].clone().sub(centre));
+    const first = offsets.reduce((a, b) => b.lengthSq() > a.lengthSq() ? b : a).clone().normalize();
+    const across = d => d.clone().addScaledVector(first, -d.dot(first));
+    const second = across(offsets.reduce((a, b) => across(b).lengthSq() > across(a).lengthSq() ? b : a)).normalize();
+    const weights = offsets.map(d => [d.dot(first), d.dot(second)]);
+    const frame = points => {
+      const middle = points.reduce((s, p) => s.add(p), V()).divideScalar(points.length);
+      const a = V(), b = V();
+      points.forEach((p, k) => {
+        const d = p.clone().sub(middle);
+        a.addScaledVector(d, weights[k][0]);
+        b.addScaledVector(d, weights[k][1]);
+      });
+      return {middle, rotation: basis(a, b)};
+    };
+    return {hand, matrix, ids, frame, rest: frame(ids.map(i => rest[i]))};
+  });
+  const carry = buffer => {
+    for (const {hand, matrix, ids, frame, rest: from} of carried) {
+      const to = frame(ids.map(i => V().fromArray(buffer, i * 3)));
+      hand.matrix.makeTranslation(to.middle.x, to.middle.y, to.middle.z)
+        .multiply(to.rotation).multiply(from.rotation.clone().transpose())
+        .multiply(new THREE.Matrix4().makeTranslation(-from.middle.x, -from.middle.y, -from.middle.z))
+        .multiply(matrix);
+      hand.matrixWorldNeedsUpdate = true;
+    }
+  };
   const follow = buffer => {
     for (const [i, links, weights] of tied) {
       let x = 0, y = 0, z = 0;
@@ -495,6 +537,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = []})
       else { part.source.visible = part.wasVisible; part.mesh.visible = false; }
     }
     followers.show(on);
+    if (!on) for (const {hand, matrix} of carried) { hand.matrix.copy(matrix); hand.matrixWorldNeedsUpdate = true; }
     if (on) { if (info) KEYS.forEach(shape); updateBones(); lag.set(restFlat); speed.fill(0); last = null; }
   };
 
@@ -520,6 +563,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = []})
       target[i * 3] += t.x; target[i * 3 + 1] += t.y; target[i * 3 + 2] += t.z;
     }
     follow(target);
+    carry(target);
     normals.fill(0);
     const e = V(), f = V();
     for (const list of faces) {

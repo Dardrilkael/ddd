@@ -87,7 +87,7 @@ frameFabric();
 
 let skirtVisible = true;
 const joints = createJoints({THREE, bodyGroup, meshes: [...body.meshes, ...upper.meshes],
-  garments: fabric.hosiery.legs.map(leg => leg.cloth)});
+  garments: fabric.hosiery.legs.map(leg => leg.cloth), hands: upper.hands.map(hand => hand.group)});
 let skeletonShown = false;
 $('skeletonToggle').addEventListener('click', () => joints.showSkeleton(skeletonShown = !skeletonShown));
 let motion = null, motionStart = 0, posed = false;

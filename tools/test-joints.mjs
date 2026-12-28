@@ -2,7 +2,8 @@
 // Runs on the real upper body and stand-in leg tubes, so needs no body data.
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {createUpperBodyGeometry} from '../src/fabric/upper-body/upper-body.js';
+import {attachUpperBody, createUpperBodyGeometry} from '../src/fabric/upper-body/upper-body.js';
+import {createHandRig} from '../src/fabric/hand-rig.js';
 import {createJoints, MOTIONS} from '../src/fabric/joints.js';
 import {createBodyOutline} from '../src/fabric/body-fit.js';
 import {createFollowers} from '../src/fabric/follow.js';
@@ -144,4 +145,59 @@ const ring = x => Float32Array.from({length: 360 * 3}, (_, i) => {
 });
 assert.ok(Math.abs(createBodyOutline([], {points: ring(0.6)}).radiusAt(0, 1, -0.5) - 0.6) < 0.02);
 assert.ok(Math.abs(createBodyOutline([], {points: ring(0.9)}).radiusAt(1, 0, -1) - 0.9) < 0.02, 'carries downwards');
+// The real SDF hands stay on their wrists while posed, and their fingers still move.
+{
+  const torso = new THREE.CylinderGeometry(1, 1, 1, 8).toNonIndexed();
+  const z = -4.54 + 0.643 * 7.68, positions = [], indices = [];
+  for (let row = 0; row <= 100; row++) {
+    for (let c = 0; c <= 168; c++) {
+      const a = c / 168 * Math.PI * 2;
+      positions.push(Math.cos(a) * 0.62, Math.sin(a) * 0.42, z - (100 - row) * 0.01);
+      if (row < 100 && c < 168) {
+        const i = row * 169 + c;
+        indices.push(i, i + 1, i + 170, i, i + 170, i + 169);
+      }
+    }
+  }
+  torso.dispose();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.userData.bodySurface = {angularSegments: 168, verticalSegments: 100};
+  const group = new THREE.Group();
+  const upper = attachUpperBody({body: {geometry, meshes: []}, bodyGroup: group, material: new THREE.MeshBasicMaterial()});
+  const hands = upper.hands.map(hand => hand.group);
+  const fingers = createHandRig({geometry: upper.mesh.geometry, hands: upper.hands});
+  const posing = createJoints({THREE, bodyGroup: group, meshes: upper.meshes, hands});
+  assert.equal(posing.report().mode, 'shapes');
+  const wristOf = hand => new THREE.Vector3(0, 0.42, 0).applyMatrix4(hand.matrix);
+  const home = hands.map(hand => hand.matrix.clone());
+  const source = upper.mesh.geometry.getAttribute('position'), v = new THREE.Vector3();
+  const rings = hands.map(hand => [...Array(source.count).keys()]
+    .filter(i => v.fromBufferAttribute(source, i).distanceTo(wristOf(hand)) < 0.16));
+  const centre = (attribute, ids) => ids.reduce((s, i) => s.add(v.fromBufferAttribute(attribute, i)), new THREE.Vector3())
+    .divideScalar(ids.length);
+  const offsets = hands.map((hand, k) => wristOf(hand).distanceTo(centre(source, rings[k])));
+  let clock = 0;
+  for (const pose of [{rightShoulder: 85, rightElbow: 80}, {leftShoulder: 60, leftShoulderSwing: 40, leftElbow: 90},
+    {rightShoulderSwing: -30, bob: 8}, MOTIONS.walk(0.4), MOTIONS.wave(1)]) {
+    posing.setPose(pose);
+    for (let i = 0; i < 4; i++) posing.update(clock += 1 / 60);
+    const posed = posing.meshes[0].geometry.getAttribute('position');
+    hands.forEach((hand, k) => {
+      const gap = wristOf(hand).distanceTo(centre(posed, rings[k]));
+      assert.ok(rings[k].length > 8 && Math.abs(gap - offsets[k]) < 0.03, 'hand stays on the wrist: ' + gap);
+    });
+  }
+  // Fingers bend during the wave.
+  const skin = upper.hands[0].geometry.getAttribute('position');
+  const open = skin.array.slice();
+  fingers.pose({right: {index: 1, middle: 1, ring: 1, little: 1}});
+  posing.update(clock += 1 / 60);
+  assert.ok(skin.array.some((value, i) => Math.abs(value - open[i]) > 0.2), 'fingers move while posed');
+  posing.setPose();
+  for (let i = 0; i < 300; i++) posing.update(clock += 1 / 60);
+  hands.forEach((hand, k) => assert.ok(hand.matrix.equals(home[k]), 'hand returns to rest'));
+}
 console.log('joints: ok', plain.count, seamed.geometry.getAttribute('position').count, fitted.report());
