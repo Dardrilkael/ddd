@@ -2,7 +2,7 @@
  * Anatomical joint positions and an overlay to check them. Z up, +Y front.
  * Heights are fractions of stature; depth is measured from the body meshes.
  */
-export function createSkeleton({THREE, meshes, stature, floorZ, landmarks}) {
+export function createSkeleton({THREE, meshes, stature, floorZ, landmarks, shoulderGirdle = null}) {
   const H = stature, z = f => floorZ + f * H;
   const legs = meshes.filter(m => m.geometry.userData.bodySurface?.kind !== 'upper-body');
   // Middle of one side's cross-section at a height, so a joint sits inside the limb.
@@ -39,7 +39,17 @@ export function createSkeleton({THREE, meshes, stature, floorZ, landmarks}) {
     origin.x *= side;
     axis.x *= side;
     const along = s => origin.clone().addScaledVector(axis, s * H);
-    add(key + 'Shoulder', 'chest', origin);
+    if (shoulderGirdle) {
+      for (const marker of shoulderGirdle.landmarks(key)) {
+        joints[marker.name] = {
+          parent: marker.parent,
+          position: marker.position,
+          radius: marker.radius
+        };
+      }
+    } else {
+      add(key + 'Shoulder', 'chest', origin);
+    }
     add(key + 'Elbow', key + 'Shoulder', along(0.1463));
     add(key + 'Wrist', key + 'Elbow', along(0.28014));
     add(key + 'Fingertip', key + 'Wrist', along(0.38507));
