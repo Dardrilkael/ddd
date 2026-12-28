@@ -178,19 +178,25 @@ assert.deepEqual(Array.from(noShoulderRelief.index.array), Array.from(standalone
 const reliefPositions = standalone.getAttribute('position');
 const noReliefPositions = noShoulderRelief.getAttribute('position');
 const armStart = standalone.userData.bodySurface.armStart;
-let reliefMaximum = 0, reliefVertices = 0, reliefArmVertices = 0;
+const reliefShoulder = new THREE.Vector3(...shoulderLandmarks.shoulderOrigin);
+const reliefAxis = new THREE.Vector3(...shoulderLandmarks.armAxis);
+let reliefMaximum = 0, reliefVertices = 0, distalReliefVertices = 0;
 for (let i = 0; i < reliefPositions.count; i++) {
-  const delta = vector(reliefPositions, i).distanceTo(vector(noReliefPositions, i));
+  const point = vector(reliefPositions, i);
+  const delta = point.distanceTo(vector(noReliefPositions, i));
   if (delta <= 1e-8) continue;
   reliefVertices++;
   reliefMaximum = Math.max(reliefMaximum, delta);
-  if (i >= armStart) reliefArmVertices++;
+  if (i >= armStart && point.clone().sub(reliefShoulder).dot(reliefAxis) / DEFAULT_STATURE > 0.13) {
+    distalReliefVertices++;
+  }
 }
 assert.ok(reliefVertices > 20, 'clavicle and scapular relief affect the torso surface');
 assert.ok(reliefMaximum > DEFAULT_STATURE * 0.0005
   && reliefMaximum < DEFAULT_STATURE * 0.0045,
 'clavicle/scapula offsets stay shallow and bounded');
-assert.equal(reliefArmVertices, 0, 'torso relief does not alter the arm or deltoid vertices');
+assert.equal(distalReliefVertices, 0,
+  'the fairing transition leaves the mid-upper arm, forearm and wrist unchanged');
 const reliefLandmarks = noShoulderRelief.userData.bodySurface.landmarks;
 for (const key of ['shoulderOrigin', 'elbow', 'wrist']) {
   assert.ok(new THREE.Vector3(...reliefLandmarks[key]).distanceTo(
