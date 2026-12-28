@@ -13,7 +13,7 @@ const DEFAULT_MIDLINE_Y_CM = 0.98;
 const DIAGNOSTIC_NAMES = [
   'surfaceOffset', 'centralBlendOffset', 'localizedFeatureOffset', 'cleftOffset',
   'vulvarFoldOffset', 'outerLabiaOffset', 'innerLabiaOffset', 'interlabialSulcusOffset',
-  'commissureCarryOffset', 'perinealOffset'
+  'commissureCarryOffset'
 ];
 
 function argument(name, fallback) {
