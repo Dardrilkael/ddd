@@ -559,9 +559,11 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
         // Positive reach crosses the arm towards the midline; mirroring the
         // sign keeps left/right controls anatomically symmetric.
         const reach = l.side * a('ShoulderReach');
-        // The same positive slider direction means internal rotation on both sides.
-        // Rotate around the resting humerus long axis, never around a fixed world axis.
-        const internalRotation = a('ShoulderRotation');
+        // The slider is positive internal rotation on both sides. The resting
+        // humeral axis is a mirrored direction vector, so its signed angle must
+        // also mirror (left negative, right positive) to produce the same
+        // anatomical rotation under sagittal reflection.
+        const internalRotation = l.side * a('ShoulderRotation');
         const bend = a('Elbow');
         const reachRotation = about(Z, reach);
         const swingRotation = about(X, swing);
