@@ -21,7 +21,7 @@ const DELTOID_STATION = 0.028;           // H; broad deltoid crown, distal to th
 const SHOULDER_END = 0.078;              // arm station where the shoulder loft ends
 // MakeHuman's CC0 shoulder-muscle target moves existing surface vertices outwards.
 // These normalized values adapt its broad, shallow mass change without its topology.
-const SHOULDER_MUSCLE_PEAK = 0.008;      // H; conservative vs. MakeHuman's ~0.0102 H maximum
+const SHOULDER_MUSCLE_PEAK = 0.008;      // H; peak available to the style control
 const MAX_SHOULDER_MUSCLE = 1.5;
 const CLAVICLE_RELIEF_PEAK = 0.0016;       // H; shallow anterior ridge
 const SCAPULAR_BLADE_PEAK = 0.00125;       // H; broad posterior fullness
@@ -304,9 +304,9 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
     const chord = length(sub(p1, p0));
     const top = smooth(0.5 + 0.8 * Math.cos(fromHole[j]));
     // The armpit is a crease: its lower edge leaves sideways, not along the trunk.
-    const leave = normalize(mix(normalize(sub(p1, p0)), continuation[j], 0.5 * (0.3 + 0.7 * top)));
+    const leave = normalize(mix(normalize(sub(p1, p0)), continuation[j], 0.5 * (0.24 + 0.58 * top)));
     const arrive = normalize(sub(ring(s1 + 1e-4, j), p1));
-    const direct = t => hermite(p0, scale(leave, 0.35 * chord), p1, scale(arrive, chord), t);
+    const direct = t => hermite(p0, scale(leave, 0.30 * chord), p1, scale(arrive, chord), t);
     // Upper and outer paths pass through a deltoid ring centred on the joint.
     const weight = smooth(Math.cos(fromHole[j]) * 1.25);
     if (weight === 0) return direct;
@@ -314,10 +314,10 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
     const first = length(sub(cap, p0)), second = length(sub(p1, cap));
     const split = first / (first + second);
     const through = normalize(sub(p1, p0));
-    const outward = normalize(mix(through, [1, 0, 0], 0.35 * weight));
+    const outward = normalize(mix(through, [1, 0, 0], 0.20 * weight));
     return t => {
       const domed = t < split
-        ? hermite(p0, scale(normalize(mix(leave, [1, 0, 0], 0.5 * weight)), first),
+        ? hermite(p0, scale(normalize(mix(leave, [1, 0, 0], 0.28 * weight)), first),
           cap, scale(outward, first), t / split)
         : hermite(cap, scale(outward, second), p1, scale(arrive, second), (t - split) / (1 - split));
       return mix(direct(t), domed, weight);
@@ -517,12 +517,12 @@ function mirrorArm(mesh, trunkMirror, firstPoint, firstFace) {
  * @param options.seam  optional {points: [168 x [x,y,z]], slopes: [168 x [dx/dz, dy/dz]], z}
  * @param options.stature, options.floorZ  scene units
  * @param options.abductionDegrees  arm angle away from vertical
- * @param options.shoulderMuscle  deltoid mass multiplier, 0..1.5 (default 1)
+ * @param options.shoulderMuscle  deltoid mass multiplier, 0..1.5 (default 0.65)
  * @param options.shoulderRelief  clavicle/scapula surface relief, 0..1.5 (default 1)
  */
 export function createUpperBodyGeometry({
   THREE: Three = THREE, seam = null, stature = DEFAULT_STATURE, floorZ = DEFAULT_FLOOR_Z,
-  abductionDegrees = DEFAULT_ABDUCTION, shoulderMuscle = 1, shoulderRelief = 1
+  abductionDegrees = DEFAULT_ABDUCTION, shoulderMuscle = 0.65, shoulderRelief = 1
 } = {}) {
   if (!Number.isFinite(shoulderMuscle) || shoulderMuscle < 0 || shoulderMuscle > MAX_SHOULDER_MUSCLE) {
     throw new RangeError('shoulderMuscle must be between 0 and ' + MAX_SHOULDER_MUSCLE + '.');
