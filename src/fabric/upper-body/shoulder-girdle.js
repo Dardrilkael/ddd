@@ -49,7 +49,7 @@ export function createShoulderGirdle({THREE, stature, floorZ, landmarks}) {
 
   const V = (...values) => new THREE.Vector3(...values);
   const H = stature;
-  const Y = V(0, 1, 0), Z = V(0, 0, 1);
+  const X = V(1, 0, 0), Y = V(0, 1, 0), Z = V(0, 0, 1);
   const definitions = {};
 
   for (const sideName of ['left', 'right']) {
