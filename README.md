@@ -43,19 +43,29 @@ The page loads Three.js through an import map, so the browser needs internet acc
 
 ## Validate
 
+Run the data-free geometry, posing, shoulder and hand-reach regressions:
+
 ```sh
+npm ci
 npm run check
 npm run check:syntax
 npm run test:geometry
 npm run test:soft-skin
-npm run test:hand-motion
 npm run test:upper-body
-npm run test:body-surface
-npx playwright install chromium
-npm run test:browser
+npm run test:hand-rig
+npm run test:sdf-hand
+npm run test:joints
+npm run test:hand-reach
+npm run test:shoulder-girdle
+npm run test:hand-motion
+npm run test:deformation-audit
 ```
 
-The body-surface regression test requires the local data file. The browser smoke test reports a skip when the local data file is absent; it never substitutes a different body. The soft-skin test runs on synthetic patches and needs no body data.
+Or run the full local suite with `npm test`. The deterministic hand-reach test builds a synthetic torso and the same generated upper body, shoulder rig and SDF hand rigs used by the app. It checks both hands against anterior belly and chest targets over a fixed pose grid; it does not require the private `body-surface-data.json` file. It always writes `render-output/hand-reach-report.json` before its assertions, including the best pose and fingertip/target coordinates for each side, so failed runs remain diagnosable.
+
+The browser smoke test needs Chromium and reports a skip when the local `body-surface-data.json` file is absent; it never substitutes a different body. Install and run it with `npx playwright install chromium` and `npm run test:browser`. The body-surface regression also requires that local data file.
+
+GitHub Actions runs the data-free regression suite on every branch push and pull request. It uploads `render-output/` as the `cloth-form-studio-diagnostics` artifact, including the hand-reach JSON report when that regression fails.
 
 Generated screenshots and metrics are written beneath `render-output/`, which is ignored by Git.
 
