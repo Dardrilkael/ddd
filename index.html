@@ -96,6 +96,41 @@
         <button id="poseReset" type="button">Reset pose</button>
       </div>
       <button id="skeletonToggle" type="button">Show / hide skeleton</button>
+      <details class="hand-controls" open>
+        <summary>Hand articulation</summary>
+        <label class="field">
+          <span>Hand side</span>
+          <select id="handSide">
+            <option value="right">Right hand</option>
+            <option value="left">Left hand</option>
+            <option value="both">Both hands</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Gesture</span>
+          <select id="handGesture">
+            <option value="relaxed">Relaxed</option>
+            <option value="fist">Fist</option>
+            <option value="point">Point</option>
+            <option value="pinch">Pinch</option>
+            <option value="wave">Open wave</option>
+          </select>
+        </label>
+        <div class="button-row">
+          <button id="applyHandGesture" type="button">Apply gesture</button>
+          <button id="relaxHands" type="button">Relax</button>
+        </div>
+        <p class="hand-help">Each slider bends one finger through its three joints. The fingertips follow the base joint with a small delay.</p>
+        <div id="handFingerSliders"></div>
+        <label class="range-field">
+          <span>Wrist roll <output id="handWristRollValue">0.00</output></span>
+          <input id="handWristRoll" type="range" min="-38" max="38" value="0">
+        </label>
+        <label class="range-field">
+          <span>Wrist flex <output id="handWristFlexValue">0.00</output></span>
+          <input id="handWristFlex" type="range" min="-34" max="34" value="0">
+        </label>
+      </details>
       <details>
         <summary>Joints</summary>
         <div id="jointSliders"></div>
