@@ -90,15 +90,21 @@ function fingertips(skeleton, side) {
 }
 function minimumDistance(points, mesh, ids) {
   const position = mesh.geometry.getAttribute('position');
-  let best = Infinity;
+  let bestSquared = Infinity, bestTip = null, bestTarget = null;
   const point = new THREE.Vector3();
-  for (const tip of points) {
+  for (let tipIndex = 0; tipIndex < points.length; tipIndex++) {
+    const tip = points[tipIndex];
     for (const i of ids) {
       point.fromBufferAttribute(position, i);
-      best = Math.min(best, tip.distanceTo(point));
+      const distanceSquared = tip.distanceToSquared(point);
+      if (distanceSquared < bestSquared) {
+        bestSquared = distanceSquared;
+        bestTip = tip.toArray();
+        bestTarget = point.toArray();
+      }
     }
   }
-  return best;
+  return {distance: Math.sqrt(bestSquared), tip: bestTip, target: bestTarget};
 }
 
 const elevations = [0, 25, 45];
@@ -138,8 +144,8 @@ for (const side of ['left', 'right']) {
 
             const belly = minimumDistance(tips, torsoMesh, bellyVertices);
             const chest = minimumDistance(tips, upper.mesh, chestVertices);
-            if (belly < best.belly.distance) best.belly = {distance: belly, pose};
-            if (chest < best.chest.distance) best.chest = {distance: chest, pose};
+            if (belly.distance < best.belly.distance) best.belly = {...belly, pose};
+            if (chest.distance < best.chest.distance) best.chest = {...chest, pose};
           }
         }
       }
@@ -147,6 +153,7 @@ for (const side of ['left', 'right']) {
   }
 
   report.sides[side] = best;
+  console.log(side + ' best reach candidates: ' + JSON.stringify(best));
   assert.ok(best.belly.distance < 0.18,
     side + ' hand should reach the anterior belly region; best distance='
       + best.belly.distance.toFixed(4) + ' pose=' + JSON.stringify(best.belly.pose));
