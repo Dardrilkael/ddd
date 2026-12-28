@@ -21,7 +21,7 @@ const DELTOID_STATION = 0.17 * L.elbow;  // H; cap crown near the proximal humer
 const SHOULDER_END = 0.36 * L.elbow;     // H; end the shoulder loft well before mid-upper-arm
 // MakeHuman's CC0 shoulder-muscle target moves existing surface vertices outwards.
 // These normalized values adapt its broad, shallow mass change without its topology.
-const SHOULDER_MUSCLE_PEAK = 0.008;      // H; peak available to the style control
+const SHOULDER_MUSCLE_PEAK = 0.006;      // H; restrained peak, normalized to stature
 const MAX_SHOULDER_MUSCLE = 1.5;
 const CLAVICLE_RELIEF_PEAK = 0.0016;       // H; shallow anterior ridge
 const SCAPULAR_BLADE_PEAK = 0.00125;       // H; broad posterior fullness
@@ -274,7 +274,7 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
     // The deltoid wraps over the lateral cap with blended anterior, middle
     // and posterior heads. Shallow angular valleys suggest the head transitions
     // without cutting grooves or changing the connected arm topology.
-    const axial = Math.exp(-(((s - 0.036) / 0.048) ** 2));
+    const axial = Math.exp(-(((s - DELTOID_STATION) / 0.036) ** 2));
     const lateral = smooth((Math.cos(a) + 0.08) / 1.08);
     const anteriorHead = Math.exp(-(((n - 0.58) / 0.55) ** 2));
     const middleHead = Math.exp(-((n / 0.72) ** 2));
