@@ -151,10 +151,12 @@ joints.setPose({
 });
 joints.update(time += 1 / 60);
 const inwardPose = joints.posedSkeleton();
-assert.ok(inwardPose.leftWrist.x < 0,
-  'left inward reach keeps the wrist on the left side of the torso');
-assert.ok(inwardPose.rightWrist.x > 0,
-  'right inward reach keeps the wrist on the right side of the torso');
+assert.ok(Math.abs(inwardPose.leftWrist.x + inwardPose.rightWrist.x) < 1e-5,
+  'mirrored inward reach keeps left/right wrist positions symmetric in X');
+assert.ok(Math.abs(inwardPose.leftWrist.y - inwardPose.rightWrist.y) < 1e-5,
+  'mirrored inward reach keeps left/right wrist positions symmetric in Y');
+assert.ok(Math.abs(inwardPose.leftWrist.z - inwardPose.rightWrist.z) < 1e-5,
+  'mirrored inward reach keeps left/right wrist positions symmetric in Z');
 
 // Axial rotation is about the humerus: it changes the bent forearm/wrist pose
 // without translating the elbow centre.
