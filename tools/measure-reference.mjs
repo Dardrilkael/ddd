@@ -270,7 +270,7 @@ const shoulderProfile = shoulderStations.flatMap(s => {
     .filter(segment => Math.min(...segment.map(point => Math.hypot(...point))) < 0.11);
   const near = segments.flat().filter(point => Math.hypot(...point) < 0.09);
   if (segments.length < 12 || near.length < 24) {
-    console.log('SHOULDER_SKIP=' + JSON.stringify({station: n(s / stature), segments: segments.length, near: near.length}));
+    console.log('SHOULDER_SKIP=' + JSON.stringify({station: +(s / stature).toFixed(5), segments: segments.length, near: near.length}));
     return [];
   }
   const x0 = Math.min(...near.map(point => point[0]));
@@ -306,7 +306,7 @@ const shoulderProfile = shoulderStations.flatMap(s => {
     radii[i] = a + (b - a) * before / (before + after);
   }
   if (radii.some(value => !Number.isFinite(value) || value <= 0)) return [];
-  console.log('SHOULDER_OK=' + JSON.stringify({station: n(s / stature), segments: segments.length, near: near.length, validRays: valid, centreX: n(centreX), centreY: n(centreY)}));
+  console.log('SHOULDER_OK=' + JSON.stringify({station: n(s / stature), segments: segments.length, near: near.length, validRays: valid, centreX: +centreX.toFixed(5), centreY: +centreY.toFixed(5)}));
   return [[s / stature, centreX, centreY, ...radii.map(value => value)]];
 });
 if (shoulderProfile.length < 8) {
