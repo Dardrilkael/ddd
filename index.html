@@ -93,12 +93,31 @@
         <span>Skin texture</span>
         <select id="skinSource">
           <option value="procedural">Generated</option>
-          <option value="full">Full-body image</option>
+          <option value="full">Unwrapped image</option>
           <option value="image">Tiled image</option>
         </select>
       </label>
       <input id="skinFile" type="file" accept="image/*" aria-label="Skin image file">
-      <button type="button" id="skinTemplate">Download full-body template</button>
+      <button type="button" id="skinTemplate">Download UV template</button>
+      <button type="button" id="markMode" aria-pressed="false">Mark mode: off</button>
+      <label class="field">
+        <span>Mark colour</span>
+        <select id="markColor">
+          <option value="#ff2020">Red</option>
+          <option value="#2060ff">Blue</option>
+          <option value="#20c040">Green</option>
+          <option value="#ffe020">Yellow</option>
+        </select>
+      </label>
+      <label class="range-field">
+        <span>Mark size</span>
+        <input id="markSize" type="range" min="0.02" max="0.2" step="0.01" value="0.05">
+      </label>
+      <div class="button-row three">
+        <button type="button" id="markUndo">Undo mark</button>
+        <button type="button" id="markClear">Clear marks</button>
+        <button type="button" id="markSave">Save marks</button>
+      </div>
       <label class="range-field">
         <span>Image scale</span>
         <input id="skinScale" type="range" min="0.25" max="4" step="0.25" value="1">

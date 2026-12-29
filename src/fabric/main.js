@@ -95,6 +95,19 @@ document.getElementById('skinTemplate').addEventListener('click', () => {
   link.download = 'skin-template.png';
   link.click();
 });
+$('markMode').addEventListener('click', () => {
+  marking = !marking;
+  $('markMode').textContent = 'Mark mode: ' + (marking ? 'on' : 'off');
+  $('markMode').setAttribute('aria-pressed', String(marking));
+});
+$('markUndo').addEventListener('click', () => skin.undoMark());
+$('markClear').addEventListener('click', () => skin.clearMarks());
+$('markSave').addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.href = 'data:application/json,' + encodeURIComponent(JSON.stringify(skin.listMarks(), null, 2));
+  link.download = 'skin-marks.json';
+  link.click();
+});
 document.getElementById('skinScale').addEventListener('input', event => skin.setScale(Number(event.target.value)));
 document.getElementById('bounceBody').addEventListener('click', () => fabric.softSkin?.bounce());
 for (const leg of fabric.hosiery.legs) leg.skin.visible = false;
@@ -297,9 +310,32 @@ function updatePointer(event) {
   pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
 }
+// Mark mode paints on the skin, including under garments, instead of pressing it.
+let marking = false;
+let lastMark = null;
+function addMarkAtPointer() {
+  const found = raycaster.intersectObjects(skinMeshes(), false)[0];
+  const hit = found && joints.toRestHit(found);
+  if (!hit) return false;
+  const point = bodyGroup.worldToLocal(hit.point.clone());
+  const radius = Number($('markSize').value);
+  if (lastMark && point.distanceTo(lastMark) < radius * 0.7) return true;
+  if (!skin.addMark(point, radius, $('markColor').value)) setStatus('No marks left · clear or undo some');
+  lastMark = point;
+  return true;
+}
 function beginPointer(event) {
   if (event.button !== 0 || activeDrag) return;
   updatePointer(event);
+  if (marking) {
+    lastMark = null;
+    if (addMarkAtPointer()) {
+      activeDrag = {kind: 'mark'};
+      controls.enabled = false;
+      event.preventDefault();
+    }
+    return;
+  }
   const hits = raycaster.intersectObjects([...skirtTarget(), ...legwearTarget(), ...skinMeshes()], false);
   if (!hits.length) return;
   const hit = joints.toRestHit(hits[0]);
@@ -348,6 +384,10 @@ function movePointer(event) {
     return;
   }
   updatePointer(event);
+  if (activeDrag.kind === 'mark') {
+    addMarkAtPointer();
+    return;
+  }
   if (!raycaster.ray.intersectPlane(dragPlane, dragWorld)) return;
   if (activeDrag.kind === 'drape') {
     activeDrag.drape.move(activeDrag.object.worldToLocal(dragWorld.clone()));
@@ -357,6 +397,11 @@ function movePointer(event) {
 }
 function releasePointer() {
   if (!activeDrag) return;
+  if (activeDrag.kind === 'mark') {
+    activeDrag = null;
+    controls.enabled = true;
+    return;
+  }
   if (activeDrag.kind === 'drape') activeDrag.drape.release();
   else if (activeDrag.kind === 'skin') {
     fabric.softSkin.endPress(activeDrag.press);

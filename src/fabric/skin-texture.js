@@ -1,3 +1,5 @@
+import {buildAtlas, drawTemplate, PARTS, SIZE} from './uv-atlas.js';
+
 // Procedural skin texture. It is sampled at each vertex's rest position, so it
 // needs no UVs or image files and does not swim when the body is posed.
 
@@ -46,54 +48,34 @@ vec3 skinImage() {
 }
 `;
 
-// One image for the whole body: front view on the left half, back on the right.
-const LAYOUT = {halfWidth: 1.7, floor: -4.6, height: 6.8, size: 2048};
-const glsl = (v) => v.toFixed(2);
+// One painted image, mapped through the islands in uv-atlas.js.
 const FULL = `
 uniform sampler2D skinMap;
+uniform vec4 islandRect[${PARTS}];
+uniform vec4 islandCentre[${PARTS}]; // w: flat
+uniform vec4 islandAxis[${PARTS}];   // w: tMin
+uniform vec4 islandSide[${PARTS}];   // w: uMin
+uniform vec4 islandFront[${PARTS}];  // w: width
+uniform float islandTall[${PARTS}];  // height in scene units
+flat varying float vPart;
 vec3 skinImage() {
-  vec3 n = normalize(cross(dFdx(vRest), dFdy(vRest)));
-  float u = clamp((vRest.x + ${glsl(LAYOUT.halfWidth)}) / ${glsl(2 * LAYOUT.halfWidth)}, 0.0, 1.0);
-  float v = (vRest.z - (${glsl(LAYOUT.floor)})) / ${glsl(LAYOUT.height)};
-  vec3 front = texture2D(skinMap, vec2(0.5 * (1.0 - u), v)).rgb;
-  vec3 back = texture2D(skinMap, vec2(0.5 + 0.5 * u, v)).rgb;
-  return mix(back, front, smoothstep(-0.25, 0.25, n.y));
+  int i = int(vPart + 0.5);
+  vec3 d = vRest - islandCentre[i].xyz;
+  float u = islandCentre[i].w > 0.5
+    ? (dot(d, islandSide[i].xyz) - islandSide[i].w) / islandFront[i].w
+    : atan(dot(d, islandSide[i].xyz), dot(d, islandFront[i].xyz)) / 6.2831853 + 0.5;
+  float v = (dot(d, islandAxis[i].xyz) - islandAxis[i].w) / islandTall[i];
+  vec4 r = islandRect[i];
+  return texture2D(skinMap, vec2(r.x + clamp(u, 0.0, 1.0) * r.z, 1.0 - r.y - (1.0 - clamp(v, 0.0, 1.0)) * r.w)).rgb;
 }
 `;
 
-/** Draws the body's outline in the full-image layout, ready to paint over. */
-function drawTemplate(root, material) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = LAYOUT.size;
-  const paint = canvas.getContext('2d');
-  paint.fillStyle = '#a97c66';
-  paint.fillRect(0, 0, LAYOUT.size, LAYOUT.size);
-  paint.fillStyle = paint.strokeStyle = '#c89478';
-  paint.lineWidth = 6;
-  paint.lineJoin = 'round';
-  const half = LAYOUT.size / 2;
-  root.traverse((object) => {
-    const rest = object.material === material && object.geometry.getAttribute('restPosition');
-    if (!rest) return;
-    const index = object.geometry.index;
-    const count = index ? index.count : rest.count;
-    for (let i = 0; i < count; i += 3) {
-      for (const back of [false, true]) {
-        paint.beginPath();
-        for (let k = 0; k < 3; k++) {
-          const v = index ? index.getX(i + k) : i + k;
-          const u = (rest.getX(v) + LAYOUT.halfWidth) / (2 * LAYOUT.halfWidth);
-          const y = LAYOUT.size * (1 - (rest.getZ(v) - LAYOUT.floor) / LAYOUT.height);
-          paint.lineTo(half * (back ? 1 + u : 1 - u), y);
-        }
-        paint.closePath();
-        paint.fill();
-        paint.stroke();
-      }
-    }
-  });
-  return canvas;
-}
+const MAX_MARKS = 128;
+const MARKS = `
+uniform vec4 marks[${MAX_MARKS}];
+uniform vec3 markColors[${MAX_MARKS}];
+uniform int markCount;
+`;
 
 export function applySkinTexture(Three, material, root) {
   material.color.set(0xc89478);
@@ -101,22 +83,38 @@ export function applySkinTexture(Three, material, root) {
   // Only the selected variant is compiled, so the other one costs nothing per frame.
   let image = null, full = false;
   const scale = {value: 1};
+  // Marks are points in body space, so they never stretch and stay put when posed.
+  const marks = {value: Array.from({length: MAX_MARKS}, () => new Three.Vector4())};
+  const markColors = {value: Array.from({length: MAX_MARKS}, () => new Three.Color())};
+  const markCount = {value: 0};
   material.customProgramCacheKey = () => image ? (full ? 'skin-full' : 'skin-image') : 'skin-procedural';
   material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, {marks, markColors, markCount});
     if (image) {
       shader.uniforms.skinMap = {value: image};
       shader.uniforms.skinScale = scale;
+    }
+    if (image && full) {
+      Object.assign(shader.uniforms, atlasUniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float skinPart;\nflat varying float vPart;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = skinPart;');
     }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 restPosition;\nattribute vec4 skinTone;\nvarying vec3 vRest;\nvarying vec4 vTone;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = restPosition;\nvTone = skinTone;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${NOISE}${image ? (full ? FULL : IMAGE) : ''}`)
+      .replace('#include <common>', `#include <common>\n${NOISE}${MARKS}${image ? (full ? FULL : IMAGE) : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${image ? 'diffuseColor.rgb *= skinImage();' : GENERATED}
         ${image && full ? '' : `diffuseColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.76, 0.74), vTone.x);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.76, 0.68), vTone.z);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(1.09, 1.08, 1.07), vTone.w);`}`)
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        for (int i = 0; i < ${MAX_MARKS}; i++) {
+          if (i >= markCount) break;
+          if (distance(vRest, marks[i].xyz) < marks[i].w) gl_FragColor.rgb = markColors[i];
+        }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = clamp(roughnessFactor + skinPores() * 0.3 + vTone.y * 0.25 - vTone.w * 0.08, 0.0, 1.0);`);
   };
@@ -146,7 +144,34 @@ export function applySkinTexture(Three, material, root) {
     geometry.setAttribute('skinTone', new Three.BufferAttribute(tone, 4));
   });
 
+  const meshes = [];
+  root.traverse(o => { if (o.material === material && o.geometry.getAttribute('restPosition')) meshes.push(o); });
+  const islands = buildAtlas(Three, meshes);
+  const vec = (v, w) => new Three.Vector4(v.x, v.y, v.z, w);
+  const atlasUniforms = {
+    islandRect: {value: islands.map(i => new Three.Vector4(...i.rect.map(v => v / SIZE)))},
+    islandCentre: {value: islands.map(i => vec(i.centre, i.flat ? 1 : 0))},
+    islandAxis: {value: islands.map(i => vec(i.axis, i.tMin))},
+    islandSide: {value: islands.map(i => vec(i.side, i.uMin))},
+    islandFront: {value: islands.map(i => vec(i.front, i.width))},
+    islandTall: {value: islands.map(i => i.height)}
+  };
+
   return {
+    /** Point is in body space. Returns false when all marks are used. */
+    addMark(point, radius, color) {
+      if (markCount.value >= MAX_MARKS) return false;
+      marks.value[markCount.value].set(point.x, point.y, point.z, radius);
+      markColors.value[markCount.value].set(color);
+      markCount.value++;
+      return true;
+    },
+    undoMark() { markCount.value = Math.max(0, markCount.value - 1); },
+    clearMarks() { markCount.value = 0; },
+    listMarks: () => marks.value.slice(0, markCount.value).map((m, i) => ({
+      x: +m.x.toFixed(3), y: +m.y.toFixed(3), z: +m.z.toFixed(3),
+      radius: m.w, color: '#' + markColors.value[i].getHexString()
+    })),
     /** Pass a loaded texture to use it, or null for the generated skin. */
     setImage(texture, wholeBody = false) {
       image?.dispose();
@@ -155,12 +180,16 @@ export function applySkinTexture(Three, material, root) {
       if (image) {
         image.wrapS = image.wrapT = full ? Three.ClampToEdgeWrapping : Three.RepeatWrapping;
         image.colorSpace = Three.SRGBColorSpace;
+        if (full) {
+          image.generateMipmaps = false;
+          image.minFilter = Three.LinearFilter;
+        }
         image.needsUpdate = true;
       }
       material.color.set(image ? 0xffffff : 0xc89478);
       material.needsUpdate = true;
     },
-    template: () => drawTemplate(root, material),
+    template: () => drawTemplate(Three, meshes, islands),
     /** Image repeats per scene unit. */
     setScale(value) { scale.value = value; }
   };
