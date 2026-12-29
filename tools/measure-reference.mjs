@@ -263,14 +263,14 @@ const shoulderProfile = shoulderStations.flatMap(s => {
       dot(sub(point, origin), out) / stature,
       dot(sub(point, origin), front) / stature
     ]))
-    .filter(segment => {
-      const radii = segment.map(point => Math.hypot(...point));
-      return Math.min(...radii) < 0.085 && Math.max(...radii) < 0.11;
-    });
+    .filter(segment => Math.min(...segment.map(point => Math.hypot(...point))) < 0.085);
   if (segments.length < 12) return [];
   const radii = Array.from({length: SHOULDER_ANGLES}, (_, i) => {
     const angle = Math.PI * 2 * i / SHOULDER_ANGLES;
-    return ray(segments, Math.cos(angle), Math.sin(angle));
+    const radius = ray(segments, Math.cos(angle), Math.sin(angle));
+    // Shoulder sections should stay close to the humeral axis. Reject rays
+    // that escape into a remote torso contour or a disconnected section.
+    return radius !== null && radius <= 0.085 ? radius : null;
   });
   const valid = radii.reduce((sum, value) => sum + (value !== null && Number.isFinite(value) ? 1 : 0), 0);
   if (valid < SHOULDER_ANGLES - 8) return [];
