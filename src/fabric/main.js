@@ -68,10 +68,10 @@ let skinImage = null;
 const skinSource = document.getElementById('skinSource');
 const skinFile = document.getElementById('skinFile');
 function showSkin() {
-  skin.setImage(skinSource.value === 'image' && skinImage ? skinImage.clone() : null);
+  skin.setImage(skinSource.value !== 'procedural' && skinImage ? skinImage.clone() : null, skinSource.value === 'full');
 }
 skinSource.addEventListener('change', () => {
-  if (skinSource.value === 'image' && !skinImage) skinFile.click();
+  if (skinSource.value !== 'procedural' && !skinImage) skinFile.click();
   showSkin();
 });
 skinFile.addEventListener('change', async () => {
@@ -80,7 +80,7 @@ skinFile.addEventListener('change', async () => {
   const url = URL.createObjectURL(file);
   try {
     skinImage = await new THREE.TextureLoader().loadAsync(url);
-    skinSource.value = 'image';
+    if (skinSource.value === 'procedural') skinSource.value = 'full';
   } catch {
     skinSource.value = 'procedural';
     alert('Could not read that image.');
@@ -88,6 +88,12 @@ skinFile.addEventListener('change', async () => {
     URL.revokeObjectURL(url);
   }
   showSkin();
+});
+document.getElementById('skinTemplate').addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.href = skin.template().toDataURL('image/png');
+  link.download = 'skin-template.png';
+  link.click();
 });
 document.getElementById('skinScale').addEventListener('input', event => skin.setScale(Number(event.target.value)));
 document.getElementById('bounceBody').addEventListener('click', () => fabric.softSkin?.bounce());

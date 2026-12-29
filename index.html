@@ -93,10 +93,12 @@
         <span>Skin texture</span>
         <select id="skinSource">
           <option value="procedural">Generated</option>
-          <option value="image">Image file</option>
+          <option value="full">Full-body image</option>
+          <option value="image">Tiled image</option>
         </select>
       </label>
       <input id="skinFile" type="file" accept="image/*" aria-label="Skin image file">
+      <button type="button" id="skinTemplate">Download full-body template</button>
       <label class="range-field">
         <span>Image scale</span>
         <input id="skinScale" type="range" min="0.25" max="4" step="0.25" value="1">

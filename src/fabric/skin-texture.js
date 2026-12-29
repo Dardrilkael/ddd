@@ -46,13 +46,62 @@ vec3 skinImage() {
 }
 `;
 
+// One image for the whole body: front view on the left half, back on the right.
+const LAYOUT = {halfWidth: 1.7, floor: -4.6, height: 6.8, size: 2048};
+const glsl = (v) => v.toFixed(2);
+const FULL = `
+uniform sampler2D skinMap;
+vec3 skinImage() {
+  vec3 n = normalize(cross(dFdx(vRest), dFdy(vRest)));
+  float u = clamp((vRest.x + ${glsl(LAYOUT.halfWidth)}) / ${glsl(2 * LAYOUT.halfWidth)}, 0.0, 1.0);
+  float v = (vRest.z - (${glsl(LAYOUT.floor)})) / ${glsl(LAYOUT.height)};
+  vec3 front = texture2D(skinMap, vec2(0.5 * (1.0 - u), v)).rgb;
+  vec3 back = texture2D(skinMap, vec2(0.5 + 0.5 * u, v)).rgb;
+  return mix(back, front, smoothstep(-0.25, 0.25, n.y));
+}
+`;
+
+/** Draws the body's outline in the full-image layout, ready to paint over. */
+function drawTemplate(root, material) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = LAYOUT.size;
+  const paint = canvas.getContext('2d');
+  paint.fillStyle = '#a97c66';
+  paint.fillRect(0, 0, LAYOUT.size, LAYOUT.size);
+  paint.fillStyle = paint.strokeStyle = '#c89478';
+  paint.lineWidth = 6;
+  paint.lineJoin = 'round';
+  const half = LAYOUT.size / 2;
+  root.traverse((object) => {
+    const rest = object.material === material && object.geometry.getAttribute('restPosition');
+    if (!rest) return;
+    const index = object.geometry.index;
+    const count = index ? index.count : rest.count;
+    for (let i = 0; i < count; i += 3) {
+      for (const back of [false, true]) {
+        paint.beginPath();
+        for (let k = 0; k < 3; k++) {
+          const v = index ? index.getX(i + k) : i + k;
+          const u = (rest.getX(v) + LAYOUT.halfWidth) / (2 * LAYOUT.halfWidth);
+          const y = LAYOUT.size * (1 - (rest.getZ(v) - LAYOUT.floor) / LAYOUT.height);
+          paint.lineTo(half * (back ? 1 + u : 1 - u), y);
+        }
+        paint.closePath();
+        paint.fill();
+        paint.stroke();
+      }
+    }
+  });
+  return canvas;
+}
+
 export function applySkinTexture(Three, material, root) {
   material.color.set(0xc89478);
   material.roughness = 0.62;
   // Only the selected variant is compiled, so the other one costs nothing per frame.
-  let image = null;
+  let image = null, full = false;
   const scale = {value: 1};
-  material.customProgramCacheKey = () => image ? 'skin-image' : 'skin-procedural';
+  material.customProgramCacheKey = () => image ? (full ? 'skin-full' : 'skin-image') : 'skin-procedural';
   material.onBeforeCompile = (shader) => {
     if (image) {
       shader.uniforms.skinMap = {value: image};
@@ -62,12 +111,12 @@ export function applySkinTexture(Three, material, root) {
       .replace('#include <common>', '#include <common>\nattribute vec3 restPosition;\nattribute vec4 skinTone;\nvarying vec3 vRest;\nvarying vec4 vTone;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = restPosition;\nvTone = skinTone;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${NOISE}${image ? IMAGE : ''}`)
+      .replace('#include <common>', `#include <common>\n${NOISE}${image ? (full ? FULL : IMAGE) : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${image ? 'diffuseColor.rgb *= skinImage();' : GENERATED}
-        diffuseColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.76, 0.74), vTone.x);
+        ${image && full ? '' : `diffuseColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.76, 0.74), vTone.x);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.76, 0.68), vTone.z);
-        diffuseColor.rgb *= mix(vec3(1.0), vec3(1.09, 1.08, 1.07), vTone.w);`)
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(1.09, 1.08, 1.07), vTone.w);`}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = clamp(roughnessFactor + skinPores() * 0.3 + vTone.y * 0.25 - vTone.w * 0.08, 0.0, 1.0);`);
   };
@@ -99,17 +148,19 @@ export function applySkinTexture(Three, material, root) {
 
   return {
     /** Pass a loaded texture to use it, or null for the generated skin. */
-    setImage(texture) {
+    setImage(texture, wholeBody = false) {
       image?.dispose();
       image = texture;
+      full = wholeBody;
       if (image) {
-        image.wrapS = image.wrapT = Three.RepeatWrapping;
+        image.wrapS = image.wrapT = full ? Three.ClampToEdgeWrapping : Three.RepeatWrapping;
         image.colorSpace = Three.SRGBColorSpace;
         image.needsUpdate = true;
       }
       material.color.set(image ? 0xffffff : 0xc89478);
       material.needsUpdate = true;
     },
+    template: () => drawTemplate(root, material),
     /** Image repeats per scene unit. */
     setScale(value) { scale.value = value; }
   };
