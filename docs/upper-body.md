@@ -54,13 +54,10 @@ Adjusted by hand, so they differ from the reference:
 - The side of the trunk is eased inward below the armpit, because the arms were
   lowered from ~43° to 12° (`FLANK_GAP`, `FLANK_SOFTNESS`).
 - The upper arm near the shoulder is slimmed laterally by up to 12%.
- - The shoulder opening is parameterized in the arm's local lateral/front
-  cross-section plane before the Hermite bridge is lofted; this avoids mixing
-  the torso's vertical axis into the arm-ring phase. The shoulder is then a
-  Hermite blend through the dense, measured proximal-arm profile with local
-  bi-Laplacian fairing. Its deltoid cap has anterior, middle and posterior
-  influence lobes; clavicle, acromion and trapezius remain blended into the
-  same continuous torso surface.
+- The shoulder is a Hermite blend through a dense, measured proximal-arm
+  profile, then local bi-Laplacian fairing. Its deltoid cap has separate anterior,
+  middle and posterior influence lobes; the clavicle, acromion and trapezius are
+  blended into the same continuous torso surface.
 - Finger radius is capped to 46% of its knuckle slot and thumb radius to 0.0075 H.
 - Palm breadth comes from knuckle joint spacing.
 - The bust is a smooth forward offset (`BUST`) fitted to a second reference
