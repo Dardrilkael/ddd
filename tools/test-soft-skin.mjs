@@ -497,6 +497,28 @@ assert.ok(bouncyKnee.crossings > kneeOnBody.crossings || bouncyKnee.visible > kn
   'A bouncier knee wobbles for longer');
 body.setTissue('knee', SKIN_TISSUE.knee);
 
+// The global elasticity multiplier scales every region proportionally,
+// keeps the relative regional differences, and does not compound on updates.
+{
+  const bellyIndex = vertexNear(bodyFront, 0.3);
+  const kneeIndex = vertexNear(bodyFront, -2.07);
+  const bellyBase = body.tissueAt(bodyFront, bellyIndex).elasticity;
+  const kneeBase = body.tissueAt(bodyFront, kneeIndex).elasticity;
+  assert.ok(bellyBase > kneeBase, 'The belly starts more yielding than the knee');
+  assert.equal(body.metrics.elasticityMultiplier, 1);
+  assert.equal(body.setElasticityMultiplier(1.5), 1.5);
+  const bellyScaled = body.tissueAt(bodyFront, bellyIndex).elasticity;
+  const kneeScaled = body.tissueAt(bodyFront, kneeIndex).elasticity;
+  assert.ok(Math.abs(bellyScaled - Math.min(1, bellyBase * 1.5)) < 1e-5);
+  assert.ok(Math.abs(kneeScaled - Math.min(1, kneeBase * 1.5)) < 1e-5);
+  assert.ok(bellyScaled > kneeScaled, 'Regional softness differences survive the global multiplier');
+  body.setElasticityMultiplier(1);
+  assert.ok(Math.abs(body.tissueAt(bodyFront, bellyIndex).elasticity - bellyBase) < 1e-5,
+    'Returning to 100% restores the original regional values without compounding');
+  assert.equal(body.setElasticityMultiplier(9), 2, 'The global multiplier stays within its stable range');
+  body.setElasticityMultiplier(1);
+}
+
 // The firmness slider moves every part together but keeps them apart.
 body.setFirmness(95);
 const firmBelly = releaseFrom(body, bodyFront, vertexNear(bodyFront, 0.3), new THREE.Vector3(0, 0, 0.3), forward);

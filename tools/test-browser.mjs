@@ -142,12 +142,48 @@ try {
   assert.ok(metrics.softSkin.linkCount > metrics.softSkin.vertexCount, 'Soft skin should couple neighbouring vertices');
 
   assert.ok(await page.locator('#materialPanel').isHidden(), 'Material panel should start closed');
+  for (const id of ['tissueModal', 'structuresModal', 'poseModal']) {
+    assert.ok(await page.locator('#' + id).isHidden(), id + ' should start closed');
+  }
+
+  await page.locator('#tissueOpen').click();
+  assert.ok(await page.locator('#tissueModal').isVisible(), 'Tissue control opens its own modal');
+  await page.locator('#globalElasticity').evaluate(input => {
+    input.value = '150';
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+  });
+  assert.equal(await page.locator('#globalElasticityValue').textContent(), '150%');
+  assert.equal(await page.evaluate(() => window.__FABRIC_APP__.softSkin.metrics.elasticityMultiplier), 1.5,
+    'Global elasticity multiplier reaches every tissue region');
+  await page.locator('#skinFirmness').evaluate(input => {
+    input.value = '20';
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+  });
+  assert.equal(await page.locator('#skinFirmnessValue').textContent(), '20');
+  await page.locator('[data-dialog-close="tissueModal"]').click();
+  assert.ok(await page.locator('#tissueModal').isHidden());
+
+  await page.locator('#structuresOpen').click();
+  assert.ok(await page.locator('#structuresModal').isVisible(), 'Structure diagnostics open separately');
+  await page.waitForFunction(() => document.querySelector('#fasciaLinksValue').textContent !== '—');
+  const structureReadout = await page.locator('#structuresModal').textContent();
+  assert.match(structureReadout, /Fascia links/);
+  assert.match(structureReadout, /Ligament links/);
+  assert.match(structureReadout, /Internal masses/);
+  await page.locator('[data-dialog-close="structuresModal"]').click();
+
+  await page.locator('#poseOpen').click();
+  assert.ok(await page.locator('#poseModal').isVisible(), 'Pose and hand controls open in a separate modal');
+  assert.ok(await page.locator('#motionWalk').isVisible());
+  assert.ok(await page.locator('#handFingerSliders').isVisible());
+  await page.locator('[data-dialog-close="poseModal"]').click();
+
   await page.locator('#materials').click();
   assert.ok(await page.locator('#materialPanel').isVisible(), 'Materials control should open the panel');
 
   await page.selectOption('#skirtCut', 'aLine');
   await page.selectOption('#skirtMaterial', 'satin');
-  for (const [id, value] of [['wind', '82'], ['denier', '38'], ['elasticity', '78'], ['skinFirmness', '20']]) {
+  for (const [id, value] of [['wind', '82'], ['denier', '38'], ['elasticity', '78']]) {
     await page.locator('#' + id).evaluate((input, nextValue) => {
       input.value = nextValue;
       input.dispatchEvent(new Event('input', {bubbles: true}));
@@ -163,6 +199,8 @@ try {
   assert.equal(await page.locator('#skinFirmnessValue').textContent(), '20', 'Skin firmness readout should follow the slider');
   assert.equal(await page.evaluate(() => window.__FABRIC_APP__.softSkin.metrics.firmness), 20,
     'Skin firmness slider should reach the soft skin');
+  assert.equal(await page.evaluate(() => window.__FABRIC_APP__.softSkin.metrics.elasticityMultiplier), 1.5,
+    'Global elasticity persists while other dialogs and the fabric panel are used');
 
   // Soft-body skin: a real pointer press and drag on the bare torso, then recovery.
   await page.locator('#skirtToggle').click();

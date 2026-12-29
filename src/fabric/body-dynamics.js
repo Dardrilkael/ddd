@@ -84,6 +84,7 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
   const links = [];
   // The vertex nearest each particle reports how the skeleton moves it.
   const anchor = new Int32Array(size);
+  let linkCompliance = 1;
   for (const node of nodes) {
     for (let k = 0; k < 3; k++) home[node.id * 3 + k] = node.sum[k] / node.members.length;
     let best = Infinity;
@@ -93,7 +94,11 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
     }
   }
   /** Re-read the tissue of every particle; firmness scales the stiffness. */
-  function tune(stiffnessScale = 1) {
+  function tune(stiffnessScale = 1, elasticityScale = 1) {
+    const elasticity = Math.max(0.25, Math.min(2, Number(elasticityScale) || 1));
+    const frequencyScale = Math.sqrt(stiffnessScale / elasticity);
+    const amplitudeScale = Math.sqrt(elasticity);
+    linkCompliance = elasticity;
     for (const node of nodes) {
       let hz = 0, ratio = 0, most = 0;
       for (const i of node.members) {
@@ -101,9 +106,9 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
         hz += tissue.hz; ratio += tissue.damping; most += tissue.limit;
       }
       const n = node.members.length;
-      omega[node.id] = 2 * Math.PI * hz / n * Math.sqrt(stiffnessScale);
+      omega[node.id] = 2 * Math.PI * hz / n * frequencyScale;
       zeta[node.id] = ratio / n;
-      limit[node.id] = most / n;
+      limit[node.id] = most / n * amplitudeScale;
     }
   }
   tune();
@@ -218,7 +223,7 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
       v[o + 2] += (sag[o + 2] + az - spring * u[o + 2] - drag * v[o + 2]) * h;
       u[o] += v[o] * h; u[o + 1] += v[o + 1] * h; u[o + 2] += v[o + 2] * h;
     }
-    const alpha = 0.0008 / (h * h);
+    const alpha = 0.0008 * linkCompliance / (h * h);
     for (let l = 0; l < links.length; l += 3) {
       const a = links[l] * 3, b = links[l + 1] * 3;
       const x = home[b] + u[b] - home[a] - u[a], y = home[b + 1] + u[b + 1] - home[a + 1] - u[a + 1];
