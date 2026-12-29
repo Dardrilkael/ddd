@@ -621,7 +621,8 @@ export function createUpperBodyGeometry({
   geometry.computeBoundingSphere();
   geometry.name = 'Parametric upper body';
   geometry.userData.bodySurface = {
-    kind: 'upper-body', columns: COLUMNS, stature, floorZ, seamHeightH: f0, shoulderMuscle, shoulderRelief,\n    shoulderPoseTrim,
+    kind: 'upper-body', columns: COLUMNS, stature, floorZ, seamHeightH: f0, shoulderMuscle, shoulderRelief,
+    shoulderPoseTrim,
     shoulderLoftEndH: right.shoulderEnd, deltoidStationH: right.deltoidStation,
     // Kept so that other arm angles can be generated with the same layout.
     seam,
