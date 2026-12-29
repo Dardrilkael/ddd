@@ -334,7 +334,10 @@ assert.throws(() => createUpperBodyGeometry({seam: readTorsoSeam(syntheticTorso(
   cap.geometry.name = 'Parametric waist cap';
   const body = {geometry: syntheticTorso(0.643), meshes: [cap]};
   const upper = attachUpperBody({body, bodyGroup: group, material: new THREE.MeshBasicMaterial()});
-  assert.equal(group.children.length, 4, 'upper body also attaches two SDF hand groups');
+  assert.equal(group.children.length, 5, 'upper body attaches its surface, neck cap, head and two SDF hand groups');
+  assert.ok(upper.head && upper.head.parent === group, 'measured head loft is attached to the body group');
+  assert.equal(upper.head.geometry.userData.bodySurface.kind, 'head-reference-loft',
+    'attached head uses the reference-driven radial loft');
   assert.equal(upper.hands.length, 2);
   assert.deepEqual(upper.hands.map(hand => hand.side), ['right', 'left']);
   assert.ok(upper.hands.every(hand => hand.plates.length === 5
