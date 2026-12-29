@@ -217,7 +217,8 @@ export function applySkinTexture(Three, material, root) {
       material.color.set(image ? 0xffffff : 0xc89478);
       material.needsUpdate = true;
     },
-    template: () => drawTemplate(Three, meshes, islands),
+    // Export the current painted atlas; fall back to a clean UV layout before painting starts.
+    template: () => canvas ?? drawTemplate(Three, meshes, islands),
     /** Image repeats per scene unit. */
     setScale(value) { scale.value = value; }
   };
