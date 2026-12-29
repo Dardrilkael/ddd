@@ -48,7 +48,7 @@ function polarRadius(c, s, a, front, back, n) {
 
 /**
  * Trunk section point from the measured radial profile; angle 0 faces front,
- * positive turns toward +X. Catmull-Rom between the 15-degree samples,
+ * positive turns toward +X. Catmull-Rom between the 7.5-degree samples,
  * mirrored at the front and back so the midline stays smooth.
  */
 function trunkPoint(f, angle, H) {
