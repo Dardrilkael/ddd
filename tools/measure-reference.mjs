@@ -207,8 +207,8 @@ function section(s) {
   const k = diagonal.reduce((m, v) => m + v, 0) / diagonal.length;
   const n = Math.max(2, Math.min(3.5, Math.log(2) / -Math.log(Math.min(0.99, k))));
   const lateral = Math.max(Math.abs(x0), Math.abs(x1));
-  const front = Math.max(y1, 1e-5), back = Math.max(-y0, 1e-5);
-  return [lateral, front, back, n];
+  const frontRadius = Math.max(y1, 1e-5), backRadius = Math.max(-y0, 1e-5);
+  return [lateral, frontRadius, backRadius, n];
 }
 
 const wristS = upper + fore, knuckleS = wristS + palm;
