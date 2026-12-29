@@ -5,6 +5,16 @@ on:
   pull_request:
   workflow_dispatch:
 jobs:
+  analyze-reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Analyze reference GLB shoulder
+        run: node tools/analyze-shoulder-reference.mjs reference-materials/female-base-mesh-base_female.glb
+      - name: Extract dense reference shoulder contours
+        run: node tools/measure-reference.mjs reference-materials/female-base-mesh-base_female.glb /tmp/reference-profiles.mjs
+      - name: Compare regenerated profiles to checked-in data
+        run: node tools/compare-reference-profiles.mjs /tmp/reference-profiles.mjs src/fabric/upper-body/profiles.js
   validate:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -28,6 +38,8 @@ jobs:
       - run: npm run test:hand-motion
       - run: npm run test:deformation-audit
       - run: npx playwright install --with-deps chromium
+      - name: Render GLB shoulder comparison
+        run: node tools/render-shoulder-reference.mjs
       - run: npm run test:browser
       - name: Upload diagnostic renders
         if: always()

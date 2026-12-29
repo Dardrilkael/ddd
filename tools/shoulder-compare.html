@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GLB shoulder comparison</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #f4f5f7; }
+    canvas { display: block; width: 100%; height: 100%; }
+    #label { position: fixed; left: 16px; top: 12px; padding: 8px 12px; font: 14px sans-serif;
+      color: #172033; background: rgba(255,255,255,.88); border: 1px solid #c9cfda; border-radius: 6px; }
+  </style>
+  <script type="importmap">
+    {"imports":{"three":"/node_modules/three/build/three.module.js"}}
+  </script>
+</head>
+<body>
+  <div id="label">DDD generated surface: warm solid · GLB reference: blue wireframe</div>
+  <script type="module">
+    import * as THREE from 'three';
+    import {GLTFLoader} from '/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
+    import {createUpperBodyGeometry, DEFAULT_FLOOR_Z, DEFAULT_STATURE} from '/src/fabric/upper-body/upper-body.js';
+
+    const H = DEFAULT_STATURE, floorZ = DEFAULT_FLOOR_Z, depthOffset = -0.026 * H;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xf4f5f7);
+    const camera = new THREE.OrthographicCamera(-1.7, 1.7, 1.275, -1.275, 0.01, 100);
+    camera.up.set(0, 0, 1);
+    const renderer = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true});
+    renderer.setPixelRatio(1);
+    renderer.setSize(1200, 900);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    document.body.appendChild(renderer.domElement);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x596273, 1.7));
+    const key = new THREE.DirectionalLight(0xffffff, 2.0);
+    key.position.set(-4, 6, 8);
+    scene.add(key);
+
+    const generatedGeometry = createUpperBodyGeometry({
+      THREE, stature: H, floorZ, abductionDegrees: 43, shoulderMuscle: 1, shoulderRelief: 1
+    });
+    generatedGeometry.computeVertexNormals();
+    const generated = new THREE.Mesh(generatedGeometry, new THREE.MeshStandardMaterial({
+      color: 0xd9a58a, roughness: 0.86, metalness: 0, side: THREE.DoubleSide
+    }));
+    generated.frustumCulled = false;
+    scene.add(generated);
+
+    const loader = new GLTFLoader();
+    const gltf = await loader.loadAsync('/reference-materials/female-base-mesh-base_female.glb');
+    const candidates = [];
+    gltf.scene.traverse(object => {
+      if (object.isSkinnedMesh) candidates.push(object);
+    });
+    candidates.sort((a, b) => b.geometry.getAttribute('position').count - a.geometry.getAttribute('position').count);
+    if (!candidates.length) throw new Error('Reference GLB contains no skinned body mesh.');
+    const body = candidates[0];
+    const sourcePosition = body.geometry.getAttribute('position');
+    // The reference profile extractor measures the raw GLB surface, not the
+    // evaluated SkinnedMesh pose. Use the same source coordinates here; using
+    // getVertexPosition() applies the bind-pose skin transform a second time
+    // for this asset and collapses its apparent stature to about 0.33 m.
+    body.updateWorldMatrix(true, false);
+    const bodyWorld = body.matrixWorld.clone();
+    const sourceBounds = new THREE.Box3();
+    const point = new THREE.Vector3();
+    for (let i = 0; i < sourcePosition.count; i++) {
+      point.fromBufferAttribute(sourcePosition, i).applyMatrix4(bodyWorld);
+      sourceBounds.expandByPoint(point);
+    }
+    const floor = sourceBounds.min.y, stature = sourceBounds.max.y - floor;
+    if (!(stature > 0)) throw new Error('Reference GLB has an invalid raw-surface stature.');
+    const scale = H / stature;
+
+    // GLB: +Y up, +Z front, +X anatomical left.
+    // DDD: +Z up, +Y front, -X body-left. This proper rotation maps the
+    // reference left shoulder onto DDD's mirrored left shoulder.
+    const referenceTransform = new THREE.Matrix4().set(
+      -scale, 0, 0, 0,
+      0, 0, scale, depthOffset,
+      0, scale, 0, floorZ - floor * scale,
+      0, 0, 0, 1
+    );
+    const referenceRoot = new THREE.Group();
+    referenceRoot.matrixAutoUpdate = false;
+    referenceRoot.matrix.copy(referenceTransform);
+    const referenceGeometry = body.geometry.clone();
+    const referenceMaterial = new THREE.MeshBasicMaterial({
+      color: 0x2456b8,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.62,
+      side: THREE.DoubleSide,
+      depthTest: false,
+      depthWrite: false
+    });
+    const referenceMesh = new THREE.Mesh(referenceGeometry, referenceMaterial);
+    referenceMesh.matrixAutoUpdate = false;
+    referenceMesh.matrix.copy(bodyWorld);
+    referenceMesh.frustumCulled = false;
+    referenceMesh.renderOrder = 10;
+    referenceRoot.add(referenceMesh);
+    scene.add(referenceRoot);
+    scene.updateMatrixWorld(true);
+
+    const target = new THREE.Vector3(0, depthOffset, floorZ + 0.795 * H);
+    const views = {
+      front: [0, 1, 0],
+      rear: [0, -1, 0],
+      side: [-1, 0, 0],
+      threeQuarter: [-0.70710678, 0.70710678, 0]
+    };
+    window.setShoulderView = name => {
+      const direction = views[name];
+      if (!direction) throw new Error('Unknown shoulder view: ' + name);
+      camera.position.set(target.x + direction[0] * 14,
+        target.y + direction[1] * 14, target.z + direction[2] * 14);
+      camera.lookAt(target);
+      camera.updateProjectionMatrix();
+      renderer.render(scene, camera);
+      document.getElementById('label').textContent =
+        name + ' · DDD generated surface (warm solid) · GLB reference (blue wireframe)';
+    };
+    window.__SHOULDER_COMPARE_INFO__ = {
+      referenceStature: stature,
+      scale,
+      sourceVertices: sourcePosition.count,
+      sourceBounds: {min: sourceBounds.min.toArray(), max: sourceBounds.max.toArray()},
+      sourceNodeMatrixWorld: bodyWorld.toArray(),
+      generatedVertices: generatedGeometry.getAttribute('position').count,
+      generatedTriangles: generatedGeometry.index.count / 3,
+      shoulderPoseTrim: generatedGeometry.userData.bodySurface.shoulderPoseTrim,
+      abductionDegrees: 43,
+      views: Object.keys(views)
+    };
+    window.setShoulderView('front');
+    window.__SHOULDER_COMPARE_READY__ = true;
+  </script>
+</body>
+</html>

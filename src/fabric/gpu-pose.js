@@ -30,8 +30,13 @@ void blendBones() {
     poseD += s * uBoneD[bone];
   }
   float size = length(poseQ);
-  poseQ /= size;
-  poseD /= size;
+  if (size > 1e-8) {
+    poseQ /= size;
+    poseD /= size;
+  } else {
+    poseQ = vec4(0.0, 0.0, 0.0, 1.0);
+    poseD = vec4(0.0);
+  }
 }
 vec3 turned(vec3 p) {
   vec3 t = 2.0 * cross(poseQ.xyz, p);

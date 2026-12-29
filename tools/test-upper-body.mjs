@@ -4,19 +4,46 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
 import {createUpperBodyGeometry, createNeckCapGeometry, attachUpperBody, readTorsoSeam,
-  COLUMNS, DEFAULT_FLOOR_Z, DEFAULT_STATURE} from '../src/fabric/upper-body/upper-body.js';
-import {ARM, LANDMARKS as L, TRUNK} from '../src/fabric/upper-body/profiles.js';
+  COLUMNS, DEFAULT_FLOOR_Z, DEFAULT_STATURE, createHeadGeometry} from '../src/fabric/upper-body/upper-body.js';
+import {ARM, HEAD, LANDMARKS as L, SHOULDER, TRUNK} from '../src/fabric/upper-body/profiles.js';
 import {createCurve} from '../src/fabric/upper-body/spline.js';
 import {findSelfIntersections} from './surface-checks.mjs';
 
 const vector = (attribute, i) => new THREE.Vector3().fromBufferAttribute(attribute, i);
 
-// The supplied female-base reference has measured proximal shoulder-root rings.
-// These stations must precede the traditional 20%-upper-arm sample, so the
-// shoulder crown no longer clamps to a single distal profile section.
-assert.ok(ARM[0][0] > 0.011 && ARM[0][0] < 0.012, 'first shoulder-root sample is near 8% upper-arm length');
-assert.ok(ARM[1][0] > ARM[0][0] && ARM[2][0] > ARM[1][0], 'proximal arm stations are ordered');
-assert.ok(ARM[0][2] > ARM[3][2], 'measured proximal shoulder breadth tapers into the upper arm');
+// The supplied GLB provides proximal humeral, clavicle and acromion landmarks.
+assert.ok(L.clavicleX < L.acromionX && L.acromionX < L.shoulderJointX,
+  'clavicle, acromion and humeral landmarks remain in anatomical order');
+assert.ok(L.clavicle < L.acromion && L.acromion > L.shoulderJoint,
+  'measured clavicle/acromion heights define the shoulder roof');
+
+// Dense reference sections carry the shoulder-root taper into the arm profile.
+assert.ok(ARM[0][0] > 0.0028 && ARM[0][0] < 0.0031,
+  'first shoulder-root sample is near 2% upper-arm length');
+assert.ok(ARM[1][0] > ARM[0][0] && ARM[5][0] > ARM[4][0], 'proximal arm stations are ordered');
+assert.ok(ARM[0][2] > ARM[0][3] * 1.2,
+  'measured shoulder profile preserves anterior fullness over the posterior radius');
+assert.ok(ARM.length >= 25, 'dense proximal shoulder and arm stations are retained');
+assert.equal(SHOULDER.length, 26, 'combined shoulder surface has 26 measured axial stations');
+assert.ok(SHOULDER.every(row => row.length === 75 && row.every(Number.isFinite)
+  && row.slice(3).every(radius => radius > 0)),
+'combined shoulder profile stores 72 finite positive radial samples and centre offsets');
+assert.ok(SHOULDER.every((row, i) => i === 0 || row[0] > SHOULDER[i - 1][0]),
+'shoulder surface axial stations are strictly increasing');
+assert.ok(SHOULDER[0][1] < -0.008 && SHOULDER[0][2] > 0,
+'proximal shoulder profile preserves its measured medial/anterior centre offset');
+assert.ok(SHOULDER[8].slice(3).some(radius => radius > 0.055),
+'proximal shoulder contour retains the measured outer deltoid reach');
+assert.equal(TRUNK.length, 23, 'trunk profile has dense shoulder/neck height stations');
+assert.ok(TRUNK.every(row => row.length === 27 && row.every(Number.isFinite)
+  && row.slice(2).every(radius => radius > 0)),
+'trunk profile contains 25 measured half-ring radii at 7.5-degree intervals');
+assert.equal(HEAD.length, 31, 'head profile has dense height stations');
+assert.ok(HEAD.every(row => row.length === 27 && row.every(Number.isFinite)
+  && row.slice(2).every(radius => radius > 0)),
+'head profiles contain a centreline offset and 25 positive radial samples');
+assert.ok(HEAD[0][1] > 0 && HEAD[0][1] > HEAD.at(-1)[1],
+  'head centreline follows the measured forward jaw lean and posterior return');
 
 
 function checkTopology(geometry, label) {
@@ -73,7 +100,11 @@ function checkTopology(geometry, label) {
   }
   const H = geometry.userData.bodySurface.stature;
   assert.ok(volume > 0.0015 * H ** 3 && volume < 0.03 * H ** 3, label + ': surface is inside out or collapsed (' + volume + ')');
-  assert.equal(findSelfIntersections(p, index).length, 0, label + ': self-intersection');
+  const intersections = findSelfIntersections(p, index);
+  if (intersections.length) {
+    console.log(label + ' self-intersection samples: ' + JSON.stringify(intersections.slice(0, 12)));
+  }
+  assert.equal(intersections.length, 0, label + ': self-intersection');
 }
 
 function checkShape(geometry) {
@@ -95,13 +126,13 @@ function checkShape(geometry) {
   assert.equal(landmarks.armTermination, 'capped-at-wrist');
   assert.equal(landmarks.handGeometry, 'separate-sdf');
   assert.equal(landmarks.hands, undefined, 'old rendered palm/finger mesh is absent');
-  // The reduced deltoid cap adds restrained lateral mass over the measured base shoulder.
+  // The measured shoulder section blends into the humeral head without a generic radial bump.
   within(2 * Math.max(...points.filter(q => q[2] > 0.74).map(q => q[0])), 0.215, 0.29, 'shoulder breadth including deltoid mass (H)');
   const {shoulderLoftEndH, deltoidStationH} = geometry.userData.bodySurface;
-  within(shoulderLoftEndH, L.elbow * 0.34, L.elbow * 0.38,
-    'shoulder loft ends in the proximal upper arm (H)');
-  within(deltoidStationH, L.elbow * 0.15, L.elbow * 0.19,
-    'deltoid crown remains close to the shoulder joint (H)');
+  within(shoulderLoftEndH, L.elbow * 0.40, L.elbow * 0.44,
+    'rounded shoulder loft continues into the proximal upper arm (H)');
+  within(deltoidStationH, ARM[4][0] - 1e-6, ARM[4][0] + 1e-6,
+    'shoulder bridge crown uses the first measured humeral-head section (H)');
   within(Math.max(...points.map(q => q[2])), L.neckTop - 1e-6, L.neckTop + 1e-6, 'neck height (H)');
   // Waist-to-shoulder midline must follow the measured front and back radii.
   for (const [f, centre, front, ...rest] of TRUNK.filter(r => r[0] >= 0.62 && r[0] <= 0.745)) {
@@ -136,10 +167,33 @@ for (const table of [TRUNK, ARM]) {
 }
 
 const standalone = createUpperBodyGeometry();
+const headGeometry = createHeadGeometry(standalone);
+const headPosition = headGeometry.getAttribute('position');
+assert.ok([...headPosition.array].every(Number.isFinite), 'head loft contains only finite positions');
+assert.equal(headGeometry.userData.bodySurface.kind, 'head-reference-loft');
+assert.equal(headGeometry.userData.bodySurface.radialSamples, 25);
+assert.ok(headGeometry.boundingBox.max.z - headGeometry.boundingBox.min.z
+  > DEFAULT_STATURE * 0.12, 'head loft retains the reference cranium height');
+assert.ok(headGeometry.boundingBox.max.x - headGeometry.boundingBox.min.x
+  > DEFAULT_STATURE * 0.07, 'head loft retains measured jaw/cranium breadth');
+assert.ok(headGeometry.index.count > COLUMNS * 31 * 6,
+  'head loft includes the measured ring stack and crown');
+for (let i = 0; i < headGeometry.index.count; i += 3) {
+  const [a, b, c] = [0, 1, 2].map(k => vector(headPosition, headGeometry.index.getX(i + k)));
+  assert.ok(b.clone().sub(a).cross(c.clone().sub(a)).length() > 1e-9,
+    'head loft has no degenerate triangles');
+}
+headGeometry.dispose();
 checkTopology(standalone, 'standalone');
 checkShape(standalone);
-assert.equal(standalone.userData.bodySurface.shoulderMuscle, 0.65,
-  'the default shoulder cap uses a reduced, naturalistic muscle volume');
+assert.ok(Math.abs(standalone.userData.bodySurface.shoulderPoseTrim - 0.12) < 1e-8,
+  '12-degree rest pose retains the full 12% proximal lateral clearance trim');
+const referencePose = createUpperBodyGeometry({abductionDegrees: 43});
+assert.ok(Math.abs(referencePose.userData.bodySurface.shoulderPoseTrim) < 1e-8,
+  '43-degree GLB comparison pose disables the low-abduction clearance trim');
+referencePose.dispose();
+assert.equal(standalone.userData.bodySurface.shoulderMuscle, 1,
+  'the default shoulder cap uses the full reference-calibrated mass');
 
 // The shoulder morph changes only the surface shape, never the mesh topology.
 // A zero value is useful for A/B comparison and leaves the hand registration intact.
@@ -163,27 +217,27 @@ for (let i = 0; i < shoulderPositions.count; i++) {
     maximumDeltaStation = point.clone().sub(shoulderOrigin).dot(shoulderAxis) / DEFAULT_STATURE;
   }
 }
-assert.ok(changedShoulderVertices > 10, 'deltoid morph affects a connected shoulder patch');
-assert.ok(maximumShoulderDelta > DEFAULT_STATURE * 0.0025
-  && maximumShoulderDelta < DEFAULT_STATURE * 0.0045,
-'deltoid displacement remains meaningful after loft sampling and fairing ('
+assert.ok(changedShoulderVertices > 10, 'GLB profile blend affects a connected shoulder patch');
+assert.ok(maximumShoulderDelta > DEFAULT_STATURE * 0.0005
+  && maximumShoulderDelta < DEFAULT_STATURE * 0.0140,
+'measured shoulder correction remains meaningful after loft sampling and fairing ('
   + (maximumShoulderDelta / DEFAULT_STATURE).toFixed(5) + ' H)');
-assert.ok(maximumDeltaStation > -0.03 && maximumDeltaStation < 0.13,
-  'deltoid crown stays around the shoulder and proximal upper arm');
+assert.ok(maximumDeltaStation > -0.04 && maximumDeltaStation < 0.08,
+  'shoulder correction stays around the humeral head');
 const flatLandmarks = flatShoulders.userData.bodySurface.landmarks;
 assert.ok(new THREE.Vector3(...flatLandmarks.wrist).distanceTo(
   new THREE.Vector3(...shoulderLandmarks.wrist)) < 1e-8,
-'wrist registration is independent of shoulder muscle mass');
+'wrist registration is independent of the shoulder profile blend');
 assert.ok(new THREE.Vector3(...flatLandmarks.digits[1].tip).distanceTo(
   new THREE.Vector3(...shoulderLandmarks.digits[1].tip)) < 1e-8,
-'finger landmarks are independent of shoulder muscle mass');
+'finger landmarks are independent of the shoulder profile blend');
 assert.throws(() => createUpperBodyGeometry({shoulderMuscle: -0.1}), RangeError,
   'negative shoulder muscle factors are rejected');
 flatShoulders.dispose();
 
-// Compare the revised default against the former full-volume shoulder setting.
+// Compare the reference-matched shoulder profile against a stronger correction blend.
 // Both variants retain identical topology and all distal registration landmarks.
-const fullShoulders = createUpperBodyGeometry({shoulderMuscle: 1});
+const fullShoulders = createUpperBodyGeometry({shoulderMuscle: 1.5});
 assert.equal(fullShoulders.getAttribute('position').count, standalone.getAttribute('position').count);
 assert.deepEqual(Array.from(fullShoulders.index.array), Array.from(standalone.index.array),
   'shoulder proportion correction must preserve topology');
@@ -193,8 +247,8 @@ for (let i = 0; i < shoulderPositions.count; i++) {
   defaultVsFull = Math.max(defaultVsFull,
     vector(shoulderPositions, i).distanceTo(vector(fullPositions, i)));
 }
-assert.ok(defaultVsFull > DEFAULT_STATURE * 0.001,
-  'reduced default visibly removes deltoid volume compared with the previous full setting');
+assert.ok(defaultVsFull > DEFAULT_STATURE * 0.00015,
+  'the 1.5x shoulder control visibly increases the measured profile correction');
 const fullLandmarks = fullShoulders.userData.bodySurface.landmarks;
 for (const key of ['shoulderOrigin', 'elbow', 'wrist']) {
   assert.ok(new THREE.Vector3(...fullLandmarks[key]).distanceTo(
@@ -308,7 +362,10 @@ assert.throws(() => createUpperBodyGeometry({seam: readTorsoSeam(syntheticTorso(
   cap.geometry.name = 'Parametric waist cap';
   const body = {geometry: syntheticTorso(0.643), meshes: [cap]};
   const upper = attachUpperBody({body, bodyGroup: group, material: new THREE.MeshBasicMaterial()});
-  assert.equal(group.children.length, 4, 'upper body also attaches two SDF hand groups');
+  assert.equal(group.children.length, 5, 'upper body attaches its surface, neck cap, head and two SDF hand groups');
+  assert.ok(upper.head && upper.head.parent === group, 'measured head loft is attached to the body group');
+  assert.equal(upper.head.geometry.userData.bodySurface.kind, 'head-reference-loft',
+    'attached head uses the reference-driven radial loft');
   assert.equal(upper.hands.length, 2);
   assert.deepEqual(upper.hands.map(hand => hand.side), ['right', 'left']);
   assert.ok(upper.hands.every(hand => hand.plates.length === 5

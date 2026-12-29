@@ -4,8 +4,9 @@
  * The forearms terminate in buried wrist caps; visible palms and fingers are
  * supplied exclusively by the separately attached SDF hand surfaces.
  */
+import {applyNailTexture} from '../nail-texture.js';
 import * as THREE from 'three';
-import {ARM, DIGIT, FINGERS, LANDMARKS as L, THUMB, TRUNK} from './profiles.js';
+import {ARM, DIGIT, FINGERS, HEAD, LANDMARKS as L, SHOULDER, THUMB, TRUNK} from './profiles.js';
 import {createCurve} from './spline.js';
 import {add, sub, scale, mix, length, normalize, cross, smooth, hermite,
   createBuilder, holeLoop} from './mesh.js';
@@ -17,16 +18,15 @@ const HOLE_COLUMNS = 26, HOLE_ROWS = 10; // loop = 72 = 8 * 8 + 2 * 4
 const FINGER_SEGMENTS = 8, WEB_SEGMENTS = 4;
 const FINGER_ROWS = 18;
 const FLANK_GAP = 0.002, FLANK_SOFTNESS = 0.006; // H
-const DELTOID_STATION = 0.17 * L.elbow;  // H; cap crown near the proximal humerus
-const SHOULDER_END = 0.36 * L.elbow;     // H; end the shoulder loft well before mid-upper-arm
-// MakeHuman's CC0 shoulder-muscle target moves existing surface vertices outwards.
-// These normalized values adapt its broad, shallow mass change without its topology.
-const SHOULDER_MUSCLE_PEAK = 0.006;      // H; restrained peak, normalized to stature
+const DELTOID_STATION = ARM[4][0];      // H; proximal section with a stable shoulder contour
+const SHOULDER_END = 0.42 * L.elbow;      // H; carry the rounded cap into the proximal arm
 const MAX_SHOULDER_MUSCLE = 1.5;
-const CLAVICLE_RELIEF_PEAK = 0.0016;       // H; shallow anterior ridge
-const SCAPULAR_BLADE_PEAK = 0.00125;       // H; broad posterior fullness
-const SCAPULAR_SPINE_PEAK = 0.00105;       // H; subtle ridge beneath the trapezius
-const FAIR_RINGS = 9, FAIR_ITERATIONS = 300, FAIR_STEP = 0.35;
+const CLAVICLE_RELIEF_PEAK = 0.0021;      // H; measured anterior clavicle sweep
+const ACROMION_RELIEF_PEAK = 0.0030;      // H; small lateral shoulder-roof fullness
+const SCAPULAR_BLADE_PEAK = 0.0018;       // H; broad posterior fullness
+const SCAPULAR_SPINE_PEAK = 0.0014;       // H; subtle ridge beneath the trapezius
+const TRAPEZIUS_RELIEF_PEAK = 0.0022;     // H; blended neck-to-acromion transition
+const FAIR_RINGS = 9, FAIR_ITERATIONS = 220, FAIR_STEP = 0.30;
 
 // Scene floor is FOOT_BASELINE - 4. Stature and depth alignment were fitted by
 // matching reference hip and waist sections to the existing body (4.82 units/m).
@@ -38,6 +38,7 @@ export const SEAM_RANGE = Object.freeze([0.60, 0.68]);
 
 const trunk = createCurve(TRUNK);
 const arm = createCurve(ARM);
+const shoulderSurface = createCurve(SHOULDER);
 const digit = createCurve(DIGIT);
 
 /** Radius of an asymmetric superellipse along a direction (cos, sin). */
@@ -48,7 +49,7 @@ function polarRadius(c, s, a, front, back, n) {
 
 /**
  * Trunk section point from the measured radial profile; angle 0 faces front,
- * positive turns toward +X. Catmull-Rom between the 15-degree samples,
+ * positive turns toward +X. Catmull-Rom between the 7.5-degree samples,
  * mirrored at the front and back so the midline stays smooth.
  */
 function trunkPoint(f, angle, H) {
@@ -93,33 +94,59 @@ function bust(x, f, angle) {
   return BUST.depth * sum * smooth(Math.abs(x) / BUST.midline) * height * facing;
 }
 
-/** Shallow paired clavicle ridges, visible only on the anterior surface. */
+/** Clavicle sweep interpolated between the reference's clavicle and AC landmarks. */
 function clavicleRelief(x, f, angle) {
   const lateral = Math.abs(x);
-  const start = smooth((lateral - 0.010) / 0.016);
-  const end = 1 - smooth((lateral - 0.086) / 0.017);
+  const span = Math.max(1e-5, L.acromionX - L.clavicleX);
+  const t = Math.max(0, Math.min(1, (lateral - L.clavicleX) / span));
+  const start = smooth((lateral - (L.clavicleX - 0.008)) / 0.014);
+  const end = 1 - smooth((lateral - (L.acromionX + 0.014)) / 0.016);
   if (start * end < 1e-5) return 0;
-  const t = smooth((lateral - 0.015) / 0.074);
-  const centre = 0.8035 + 0.0132 * t + 0.0012 * Math.sin(Math.PI * t);
-  const ridge = Math.exp(-(((f - centre) / 0.0032) ** 2));
+  const centre = L.clavicle + (L.acromion - L.clavicle) * t
+    + 0.0010 * Math.sin(Math.PI * t);
+  const ridge = Math.exp(-(((f - centre) / 0.0042) ** 2));
   const anterior = smooth((Math.cos(angle) - 0.05) / 0.65);
   return CLAVICLE_RELIEF_PEAK * start * end * ridge * anterior;
 }
 
-/** Broad scapular blade and a low spine ridge, both restrained under the back surface. */
+/** Lateral acromial roof blending into the measured deltoid cap. */
+function acromionRelief(x, f, angle) {
+  const lateral = Math.abs(x);
+  const sideFacing = smooth((Math.abs(Math.sin(angle)) - 0.42) / 0.42);
+  const across = Math.exp(-(((lateral - (L.acromionX + 0.004)) / 0.020) ** 2));
+  const height = Math.exp(-(((f - (L.acromion + 0.002)) / 0.012) ** 2));
+  return ACROMION_RELIEF_PEAK * sideFacing * across * height;
+}
+
+/** Posterior trapezius sweep from the neck base toward the acromion. */
+function trapeziusRelief(x, f, angle) {
+  const lateral = Math.abs(x);
+  const posterior = smooth((-Math.cos(angle) - 0.08) / 0.62);
+  const envelope = smooth((lateral - 0.010) / 0.018)
+    * (1 - smooth((lateral - (L.shoulderJointX + 0.012)) / 0.020));
+  if (posterior * envelope < 1e-5) return 0;
+  const t = Math.max(0, Math.min(1,
+    (lateral - 0.012) / Math.max(1e-5, L.shoulderJointX - 0.012)));
+  const centre = L.neckTop - (L.neckTop - L.acromion) * t;
+  const width = 0.012 + 0.004 * t;
+  return TRAPEZIUS_RELIEF_PEAK * posterior * envelope
+    * Math.exp(-(((f - centre) / width) ** 2));
+}
+
+/** Broad scapular blade and a low spine ridge under the posterior surface. */
 function scapularRelief(x, f, angle) {
   const lateral = Math.abs(x);
   const posterior = smooth((-Math.cos(angle) - 0.10) / 0.65);
   if (posterior === 0) return 0;
-  const envelope = smooth((lateral - 0.013) / 0.016)
-    * (1 - smooth((lateral - 0.091) / 0.020));
-  const dx = (lateral - 0.052) / 0.036;
-  const dz = (f - 0.773) / 0.041;
+  const envelope = smooth((lateral - 0.012) / 0.018)
+    * (1 - smooth((lateral - 0.103) / 0.022));
+  const dx = (lateral - 0.058) / 0.043;
+  const dz = (f - 0.779) / 0.044;
   const blade = Math.exp(-(dx ** 4 + dz ** 4));
-  const spineEnvelope = smooth((lateral - 0.012) / 0.016)
-    * (1 - smooth((lateral - 0.091) / 0.018));
-  const spineHeight = 0.787 + 0.014 * smooth((lateral - 0.020) / 0.070);
-  const spine = Math.exp(-(((f - spineHeight) / 0.0036) ** 2));
+  const spineEnvelope = smooth((lateral - 0.012) / 0.018)
+    * (1 - smooth((lateral - 0.102) / 0.020));
+  const spineHeight = 0.791 + 0.014 * smooth((lateral - 0.020) / 0.078);
+  const spine = Math.exp(-(((f - spineHeight) / 0.0042) ** 2));
   return posterior * (SCAPULAR_BLADE_PEAK * envelope * blade
     + SCAPULAR_SPINE_PEAK * spineEnvelope * spine);
 }
@@ -183,10 +210,12 @@ function buildTrunk(mesh, {H, floorZ, offsetY, seam, abduction, shoulderRelief})
           p[k] += delta * (2 * t3 - 3 * t2 + 1) + slope * span * (t3 - 2 * t2 + t);
         }
       }
-      p[1] += (bust(p[0] / H, f, a)
-        + (Math.cos(a) > 0 ? nipple(p[0] / H, f) : 0)
-        + shoulderRelief * clavicleRelief(p[0] / H, f, a)
-        - shoulderRelief * scapularRelief(p[0] / H, f, a)) * H;
+      const xH = p[0] / H;
+      p[0] += Math.sign(p[0]) * shoulderRelief * acromionRelief(xH, f, a) * H;
+      p[1] += (bust(xH, f, a)
+        + (Math.cos(a) > 0 ? nipple(xH, f) : 0)
+        + shoulderRelief * clavicleRelief(xH, f, a)
+        - shoulderRelief * (scapularRelief(xH, f, a) + trapeziusRelief(xH, f, a))) * H;
       return mesh.vertex(p);
     });
   });
@@ -225,8 +254,30 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
   const axis = [Math.sin(alpha), 0, -Math.cos(alpha)];
   const out = [Math.cos(alpha), 0, Math.sin(alpha)];
   const front = [0, 1, 0];
+  // The source GLB is an approximately 43-degree A-pose. Apply the proximal
+  // lateral clearance only as the arm is lowered toward DDD's 12-degree rest pose.
+  const shoulderPoseTrim = 0.12 * (1 - smooth((abduction - 12) / (43 - 12)));
   const origin = [L.shoulderJointX * H, offsetY + L.shoulderJointDepth * H, floorZ + L.shoulderJoint * H];
   const at = (s, x, y) => add(add(add(origin, scale(axis, s * H)), scale(out, x)), scale(front, y));
+
+  // A section is cached because every vertex in one loft ring uses the same s.
+  // The measured profile stores a centre offset plus a full 72-angle contour.
+  let cachedS = NaN, cachedShoulderSection = null;
+  const shoulderSectionAt = s => {
+    const first = SHOULDER[0][0], last = SHOULDER.at(-1)[0], fade = 0.010;
+    if (s < first || s > last + fade) return null;
+    if (cachedS !== s) {
+      const sample = Math.min(s, last);
+      cachedShoulderSection = {
+        centreX: shoulderSurface(sample, 1),
+        centreY: shoulderSurface(sample, 2),
+        radii: Array.from({length: 72}, (_, i) => shoulderSurface(sample, i + 3)),
+        blend: smooth((s - first) / 0.006) * (1 - smooth((s - last) / fade))
+      };
+      cachedS = s;
+    }
+    return cachedShoulderSection;
+  };
 
   let loop = holeLoop(mesh.faces, hole);
   const K = loop.length;
@@ -268,24 +319,24 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
     let a = uniform[j] + (knuckle[j] - uniform[j]) * shape;
     a = fromHole[j] + (a - fromHole[j]) * smooth((s - 0.05) / 0.08);
     const c = Math.cos(a), n = Math.sin(a);
-    const baseRadius = polarRadius(c, n,
-      arm(s, 1) * (1 - 0.12 * (1 - smooth((s - 0.05) / 0.06))),
-      arm(s, 2), arm(s, 3), arm(s, 4)) * H;
-    // The deltoid wraps over the lateral cap with blended anterior, middle
-    // and posterior heads. Shallow angular valleys suggest the head transitions
-    // without cutting grooves or changing the connected arm topology.
-    const axial = Math.exp(-(((s - DELTOID_STATION) / 0.036) ** 2));
-    const lateral = smooth((Math.cos(a) + 0.08) / 1.08);
-    const anteriorHead = Math.exp(-(((n - 0.58) / 0.55) ** 2));
-    const middleHead = Math.exp(-((n / 0.72) ** 2));
-    const posteriorHead = Math.exp(-(((n + 0.58) / 0.55) ** 2));
-    const headBlend = 0.92 + 0.035 * anteriorHead + 0.08 * middleHead + 0.035 * posteriorHead;
-    const headValleys = 1 - 0.035 * (
-      Math.exp(-(((n - 0.32) / 0.13) ** 2)) + Math.exp(-(((n + 0.32) / 0.13) ** 2)));
-    const deltoid = H * SHOULDER_MUSCLE_PEAK * shoulderMuscle * axial * lateral
-      * headBlend * headValleys;
-    const r = baseRadius + deltoid;
-    return at(s, r * c, r * n);
+    const baseRadius = polarRadius(c, n, arm(s, 1), arm(s, 2), arm(s, 3), arm(s, 4));
+    const measured = shoulderSectionAt(s);
+    const lateralTrim = 1 - shoulderPoseTrim * (1 - smooth((s - 0.05) / 0.06));
+    if (!measured || measured.blend <= 0) return at(s, baseRadius * c * lateralTrim * H, baseRadius * n * H);
+
+    // Interpolate the actual 72-angle GLB contour, rather than fitting an ellipse.
+    // Profile angle 0 is lateral, 90 anterior, 180 medial and 270 posterior.
+    const anglePosition = ((a % TAU) + TAU) % TAU * 72 / TAU;
+    const angleIndex = Math.floor(anglePosition), angleT = anglePosition - angleIndex;
+    const r0 = measured.radii[angleIndex];
+    const r1 = measured.radii[(angleIndex + 1) % 72];
+    const targetRadius = r0 + (r1 - r0) * angleT;
+    const blend = shoulderMuscle * measured.blend;
+    const radius = baseRadius + (targetRadius - baseRadius) * blend;
+    const centreX = measured.centreX * blend;
+    const centreY = measured.centreY * blend;
+    return at(s, centreX * H + radius * c * lateralTrim * H,
+      centreY * H + radius * n * H);
   };
 
   // Shoulder: Hermite from the trunk surface into the first free arm ring.
@@ -307,8 +358,8 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
     const leave = normalize(mix(normalize(sub(p1, p0)), continuation[j], 0.5 * (0.24 + 0.58 * top)));
     const arrive = normalize(sub(ring(s1 + 1e-4, j), p1));
     const direct = t => hermite(p0, scale(leave, 0.30 * chord), p1, scale(arrive, chord), t);
-    // Upper and outer paths pass through a deltoid ring centred on the joint.
-    const weight = smooth(Math.cos(fromHole[j]) * 1.25);
+    // Upper and outer paths pass through the GLB-calibrated shoulder section.
+    const weight = smooth((Math.cos(fromHole[j]) + 0.12) / 1.12);
     if (weight === 0) return direct;
     const cap = ring(DELTOID_STATION, j);
     const first = length(sub(cap, p0)), second = length(sub(p1, cap));
@@ -323,7 +374,7 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
       return mix(direct(t), domed, weight);
     };
   });
-  const shoulderRows = 20;
+  const shoulderRows = 28;
   let rows = mesh.loft(loop, shoulderRows, (r, j) => shoulder[j](r / shoulderRows));
 
   fair(mesh, rows.slice(0, 1).flat(), rows.slice(1, -1).flat());
@@ -399,11 +450,15 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
   // occupying the same space while keeping the parametric body manifold.
   mesh.faces.splice(legacyHandFaceStart);
   mesh.points.splice(legacyHandPointStart);
-  mesh.close(wristLoop, at(palmStart, 0, 0));
+  // Cap through a hair-thin rim. Its area is tiny, so the flat cap no longer
+  // bends the normals of the forearm's last ring into a dark groove.
+  const capCentre = at(palmStart, 0, 0);
+  const rim = mesh.loft(wristLoop, 1, (r, j) => mix(mesh.points[wristLoop[j]], capCentre, 0.004)).at(-1);
+  mesh.close(rim, capCentre);
   const wrist = at(palmStart, 0, 0);
   const wristBoundary = wristLoop.map(v => mesh.points[v].slice());
   return {origin, axis, out, front, digits, elbow: at(L.elbow, 0, 0), wrist, wristBoundary,
-    shoulderEnd: s1, deltoidStation: DELTOID_STATION};
+    shoulderEnd: s1, deltoidStation: DELTOID_STATION, shoulderPoseTrim};
 }
 
 /**
@@ -518,12 +573,12 @@ function mirrorArm(mesh, trunkMirror, firstPoint, firstFace) {
  * @param options.seam  optional {points: [168 x [x,y,z]], slopes: [168 x [dx/dz, dy/dz]], z}
  * @param options.stature, options.floorZ  scene units
  * @param options.abductionDegrees  arm angle away from vertical
- * @param options.shoulderMuscle  deltoid mass multiplier, 0..1.5 (default 0.65)
+ * @param options.shoulderMuscle  GLB shoulder-section blend, 0..1.5 (default 1)
  * @param options.shoulderRelief  clavicle/scapula surface relief, 0..1.5 (default 1)
  */
 export function createUpperBodyGeometry({
   THREE: Three = THREE, seam = null, stature = DEFAULT_STATURE, floorZ = DEFAULT_FLOOR_Z,
-  abductionDegrees = DEFAULT_ABDUCTION, shoulderMuscle = 0.65, shoulderRelief = 1
+  abductionDegrees = DEFAULT_ABDUCTION, shoulderMuscle = 1, shoulderRelief = 1
 } = {}) {
   if (!Number.isFinite(shoulderMuscle) || shoulderMuscle < 0 || shoulderMuscle > MAX_SHOULDER_MUSCLE) {
     throw new RangeError('shoulderMuscle must be between 0 and ' + MAX_SHOULDER_MUSCLE + '.');
@@ -572,6 +627,7 @@ export function createUpperBodyGeometry({
   geometry.name = 'Parametric upper body';
   geometry.userData.bodySurface = {
     kind: 'upper-body', columns: COLUMNS, stature, floorZ, seamHeightH: f0, shoulderMuscle, shoulderRelief,
+    shoulderPoseTrim: right.shoulderPoseTrim,
     shoulderLoftEndH: right.shoulderEnd, deltoidStationH: right.deltoidStation,
     // Kept so that other arm angles can be generated with the same layout.
     seam,
@@ -625,6 +681,98 @@ export function createNeckCapGeometry(upper, Three = THREE) {
   return geometry;
 }
 
+/**
+ * Faceless head blockout lofted from the upper body's neck opening.
+ * Studio coordinates are Z-up and +Y-forward. The copied base ring keeps
+ * the head seated on the neck; the remaining rings shape the jaw, cheeks,
+ * cranium, subtle ear relief and a small nose bridge/tip.
+ */
+/**
+ * Head loft driven by measured horizontal contours from the reference mesh.
+ * Each ring is sampled radially, rather than approximated by a hand-authored
+ * ellipsoid. The centreline offset preserves the jaw's forward lean and the
+ * posterior return through the upper cranium.
+ */
+export function createHeadGeometry(upper, Three = THREE) {
+  const attribute = upper.getAttribute('position');
+  const ring = upper.userData.bodySurface.neckRing;
+  const H = upper.userData.bodySurface.stature;
+  if (!attribute || !ring || ring.length !== COLUMNS || !(H > 0)) {
+    throw new Error('Head generation needs an upper body with a valid neck ring.');
+  }
+  if (!Array.isArray(HEAD) || HEAD.length < 12 || HEAD.some(row =>
+      row.length !== 27 || !row.every(Number.isFinite) || row.slice(2).some(radius => radius <= 0))) {
+    throw new Error('Head profile data is incomplete or invalid.');
+  }
+
+  const base = ring.map(i => [attribute.getX(i), attribute.getY(i), attribute.getZ(i)]);
+  const baseZ = base.reduce((sum, point) => sum + point[2], 0) / base.length;
+  const centerY = base.reduce((sum, point) => sum + point[1], 0) / base.length;
+  const positions = base.flat();
+  const rows = [Array.from({length: COLUMNS}, (_, i) => i)];
+  const profiles = HEAD.map(row => ({
+    height: row[0], centerOffset: row[1], radii: row.slice(2)
+  }));
+  const radiusAt = (profile, angle) => {
+    const values = profile.radii;
+    const position = Math.abs(angle) / Math.PI * (values.length - 1);
+    const i = Math.min(values.length - 2, Math.floor(position));
+    const t = position - i;
+    return values[i] + (values[i + 1] - values[i]) * t;
+  };
+
+  for (const profile of profiles) {
+    const row = [];
+    for (let c = 0; c < COLUMNS; c++) {
+      const angle = -Math.PI + TAU * c / COLUMNS;
+      const lateral = Math.sin(angle), forward = Math.cos(angle);
+      const radius = radiusAt(profile, angle);
+      // Eye sockets are not part of the convex silhouette; retain only a
+      // small, controlled recess. Nose and ear projection come from the GLB.
+      const eyeSocket = 0.0011 * Math.exp(-0.5 * ((Math.abs(angle) - 0.39) / 0.12) ** 2)
+        * Math.exp(-0.5 * ((profile.height - 0.078) / 0.011) ** 2);
+      const x = lateral * radius * H;
+      const y = centerY + (profile.centerOffset + forward * radius - eyeSocket) * H;
+      const z = baseZ + profile.height * H;
+      row.push(positions.length / 3);
+      positions.push(x, y, z);
+    }
+    rows.push(row);
+  }
+
+  const indices = [];
+  for (let r = 0; r + 1 < rows.length; r++) {
+    for (let c = 0; c < COLUMNS; c++) {
+      const d = (c + 1) % COLUMNS;
+      const a = rows[r][c];
+      indices.push(a, rows[r + 1][d], rows[r][d],
+        a, rows[r + 1][c], rows[r + 1][d]);
+    }
+  }
+  const crown = positions.length / 3;
+  const topProfile = profiles.at(-1);
+  positions.push(0, centerY + topProfile.centerOffset * H, baseZ + 0.128 * H);
+  const top = rows.at(-1);
+  for (let c = 0; c < COLUMNS; c++) {
+    const d = (c + 1) % COLUMNS;
+    indices.push(crown, top[d], top[c]);
+  }
+
+  const geometry = new Three.BufferGeometry();
+  geometry.setAttribute('position', new Three.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  geometry.name = 'Parametric head · measured radial loft';
+  geometry.userData.bodySurface = {
+    kind: 'head-reference-loft', stature: H, neckBaseZ: baseZ,
+    faceDirection: [0, 1, 0], radialSamples: 25,
+    profileSource: 'reference-mesh outer hull with Laplacian smoothing',
+    facialDetail: 'measured silhouette with subtle eye-socket relief'
+  };
+  return geometry;
+}
 
 const SDF_DIGIT_NAMES = ['index', 'middle', 'ring', 'little', 'thumb'];
 
@@ -746,6 +894,7 @@ function attachSdfHands(Three, bodyGroup, bodyGeometry, material) {
     color: 0xc9aaa3, roughness: 0.43, metalness: 0,
     clearcoat: 0.14, clearcoatRoughness: 0.34, side: Three.DoubleSide
   });
+  applyNailTexture(nailMaterial);
   const hands = [];
   try {
     for (const side of ['right', 'left']) {
@@ -804,14 +953,21 @@ export function attachUpperBody({THREE: Three = THREE, body, bodyGroup, material
     bodyGroup.add(mesh);
     return mesh;
   });
+  const head = new Three.Mesh(createHeadGeometry(geometry, Three), material);
+  head.name = head.geometry.name;
+  head.castShadow = true;
+  head.receiveShadow = true;
+  bodyGroup.add(head);
   const cap = body.meshes.find(mesh => mesh.geometry.name === 'Parametric waist cap');
   const wasVisible = cap?.visible;
   if (cap) cap.visible = false;
   const {hands, nailMaterial} = attachSdfHands(Three, bodyGroup, geometry, material);
   return {
-    mesh: meshes[0], meshes, hands,
+    mesh: meshes[0], meshes, head, hands,
     dispose() {
       for (const mesh of meshes) { mesh.removeFromParent(); mesh.geometry.dispose(); }
+      head.removeFromParent();
+      head.geometry.dispose();
       for (const hand of hands) {
         hand.group.removeFromParent();
         hand.geometry.dispose();

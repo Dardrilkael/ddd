@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {MODELS, selectedModel} from './models.js';
 import {createScene} from '../core/scene.js';
+import {applySkinTexture} from './skin-texture.js';
 import {createBody, loadBodySurfaceData} from './body.js';
 import {createFabricStudio} from './studio.js';
 import {attachUpperBody} from './upper-body/upper-body.js';
@@ -61,6 +62,76 @@ const bodySource = 'parametric-surface';
 const rig = body.rig;
 const pelvis = body.pelvis;
 const fabric = createFabricStudio({THREE, bodyGroup, rig, limbMaterial: limbMat, pelvis, body, extraSkin: upper.meshes});
+const skin = applySkinTexture(THREE, limbMat, bodyGroup);
+// The loaded image is kept while the generated skin is shown, to switch back.
+let skinImage = null;
+const skinSource = document.getElementById('skinSource');
+const skinFile = document.getElementById('skinFile');
+function showSkin() {
+  skin.setImage(skinSource.value !== 'procedural' && skinImage ? skinImage.clone() : null, skinSource.value === 'full');
+}
+skinSource.addEventListener('change', () => {
+  if (skinSource.value !== 'procedural' && !skinImage) skinFile.click();
+  showSkin();
+});
+skinFile.addEventListener('change', async () => {
+  const file = skinFile.files[0];
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  try {
+    skinImage = await new THREE.TextureLoader().loadAsync(url);
+    if (skinSource.value === 'procedural') skinSource.value = 'full';
+  } catch {
+    skinSource.value = 'procedural';
+    alert('Could not read that image.');
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  showSkin();
+});
+document.getElementById('skinTemplate').addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.href = skin.template().toDataURL('image/png');
+  link.download = 'skin-template.png';
+  link.click();
+});
+$('paintMode').addEventListener('click', () => {
+  painting = !painting;
+  $('paintMode').textContent = 'Paint mode: ' + (painting ? 'on' : 'off');
+  $('paintMode').setAttribute('aria-pressed', String(painting));
+  if (!painting) return;
+  skin.startPaint(skinSource.value === 'full' ? skinImage?.image : null);
+  paintTexture = new THREE.CanvasTexture(skin.canvas());
+  skin.setImage(paintTexture, true);
+  // Keeps the painting when the texture choice is changed and changed back.
+  skinImage = paintTexture;
+  skinSource.value = 'full';
+});
+$('paintSave').addEventListener('click', () => {
+  if (!skin.canvas()) return setStatus('Nothing painted yet');
+  skin.canvas().toBlob(blob => {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'skin-' + model.id + '.png';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  });
+});
+$('markMode').addEventListener('click', () => {
+  marking = !marking;
+  $('markMode').textContent = 'Mark mode: ' + (marking ? 'on' : 'off');
+  $('markMode').setAttribute('aria-pressed', String(marking));
+});
+$('markUndo').addEventListener('click', () => skin.undoMark());
+$('markClear').addEventListener('click', () => skin.clearMarks());
+$('markSave').addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.href = 'data:application/json,' + encodeURIComponent(JSON.stringify(skin.listMarks(), null, 2));
+  link.download = 'skin-marks.json';
+  link.click();
+});
+document.getElementById('skinScale').addEventListener('input', event => skin.setScale(Number(event.target.value)));
+document.getElementById('skinCreases').addEventListener('input', event => skin.setCreases(Number(event.target.value)));
 document.getElementById('bounceBody').addEventListener('click', () => fabric.softSkin?.bounce());
 for (const leg of fabric.hosiery.legs) leg.skin.visible = false;
 
@@ -269,9 +340,51 @@ function updatePointer(event) {
   pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
 }
+// Mark mode paints on the skin, including under garments, instead of pressing it.
+let marking = false;
+let lastMark = null;
+let painting = false;
+let paintTexture = null;
+function paintAtPointer() {
+  const found = raycaster.intersectObjects(skinMeshes(), false)[0];
+  const hit = found && joints.toRestHit(found);
+  if (!hit) return false;
+  const part = found.object.geometry.getAttribute('skinPart').getX(found.face.c);
+  skin.paintAt(bodyGroup.worldToLocal(hit.point.clone()), part, Number($('paintSize').value), $('paintColor').value);
+  paintTexture.needsUpdate = true;
+  return true;
+}
+function addMarkAtPointer() {
+  const found = raycaster.intersectObjects(skinMeshes(), false)[0];
+  const hit = found && joints.toRestHit(found);
+  if (!hit) return false;
+  const point = bodyGroup.worldToLocal(hit.point.clone());
+  const radius = Number($('markSize').value);
+  if (lastMark && point.distanceTo(lastMark) < radius * 0.7) return true;
+  if (!skin.addMark(point, radius, $('markColor').value)) setStatus('No marks left · clear or undo some');
+  lastMark = point;
+  return true;
+}
 function beginPointer(event) {
   if (event.button !== 0 || activeDrag) return;
   updatePointer(event);
+  if (painting) {
+    if (paintAtPointer()) {
+      activeDrag = {kind: 'paint'};
+      controls.enabled = false;
+      event.preventDefault();
+    }
+    return;
+  }
+  if (marking) {
+    lastMark = null;
+    if (addMarkAtPointer()) {
+      activeDrag = {kind: 'mark'};
+      controls.enabled = false;
+      event.preventDefault();
+    }
+    return;
+  }
   joints.sync();
   const hits = raycaster.intersectObjects([...skirtTarget(), ...legwearTarget(), ...skinMeshes()], false);
   if (!hits.length) return;
@@ -321,6 +434,14 @@ function movePointer(event) {
     return;
   }
   updatePointer(event);
+  if (activeDrag.kind === 'paint') {
+    paintAtPointer();
+    return;
+  }
+  if (activeDrag.kind === 'mark') {
+    addMarkAtPointer();
+    return;
+  }
   if (!raycaster.ray.intersectPlane(dragPlane, dragWorld)) return;
   if (activeDrag.kind === 'drape') {
     activeDrag.drape.move(activeDrag.object.worldToLocal(dragWorld.clone()));
@@ -330,6 +451,11 @@ function movePointer(event) {
 }
 function releasePointer() {
   if (!activeDrag) return;
+  if (activeDrag.kind === 'mark' || activeDrag.kind === 'paint') {
+    activeDrag = null;
+    controls.enabled = true;
+    return;
+  }
   if (activeDrag.kind === 'drape') activeDrag.drape.release();
   else if (activeDrag.kind === 'skin') {
     fabric.softSkin.endPress(activeDrag.press);
