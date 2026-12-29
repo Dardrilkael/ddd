@@ -58,6 +58,10 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,ca
   display:flex;align-items:center;gap:11px;color:#effbf7;text-decoration:none;
   text-shadow:0 1px 9px #1b303666;
 }
+.fps {
+  padding:6px 11px;border:1px solid #d1e1db30;border-radius:99px;background:#203334a6;
+  color:#e1eef0;font-size:12px;font-variant-numeric:tabular-nums;backdrop-filter:blur(10px);
+}
 .brand-symbol {
   display:grid;place-items:center;width:34px;height:34px;border-radius:11px;
   color:#122d35;font-size:19px;background:var(--lumen);

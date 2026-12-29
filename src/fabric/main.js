@@ -414,8 +414,20 @@ window.__FABRIC_APP__ = {
   exportScene: () => scene.toJSON()
 };
 
+// Frames drawn per second, averaged over half a second.
+let fpsFrames = 0, fpsSince = 0;
+function countFrame(time) {
+  fpsFrames++;
+  const elapsed = time - fpsSince;
+  if (elapsed < 500) return;
+  $('fps').textContent = Math.round(fpsFrames * 1000 / elapsed) + ' FPS';
+  fpsFrames = 0;
+  fpsSince = time;
+}
+
 let previousTime = 0;
 renderer.setAnimationLoop(time => {
+  countFrame(time);
   const dt = previousTime ? Math.min((time - previousTime) / 1000, 0.055) : 1 / 60;
   previousTime = time;
   controls.update();
