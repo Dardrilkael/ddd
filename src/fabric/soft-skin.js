@@ -456,6 +456,7 @@ export function createSoftSkin({
   const grid = buildPointGrid(rest, vertexCount, GRID_CELL);
 
   let tissue = softSkinTissue(firmness);
+  let elasticityMultiplier = 1;
   let awakeCount = 0;
   let accumulator = 0;
   let pressSerial = 0;
@@ -530,10 +531,11 @@ export function createSoftSkin({
     for (let i = 0; i < vertexCount; i++) {
       const restore = lerp(...RESTORE_RANGE, scales[1][i]) * tissue.stiffnessScale;
       restoreOf[i] = restore;
-      tensionOf[i] = lerp(...TENSION_RANGE, scales[0][i]) * coupling;
-      depthScaleOf[i] = lerp(...DEPTH_RANGE, scales[0][i]) * tissue.depthScale;
-      radiusScaleOf[i] = lerp(0.8, 1.35, scales[0][i]);
-      bulgeOf[i] = lerp(0.08, 0.34, scales[0][i]);
+      const elasticity = clamp(scales[0][i] * elasticityMultiplier, 0, 1);
+      tensionOf[i] = lerp(...TENSION_RANGE, elasticity) * coupling;
+      depthScaleOf[i] = lerp(...DEPTH_RANGE, elasticity) * tissue.depthScale;
+      radiusScaleOf[i] = lerp(0.8, 1.35, elasticity);
+      bulgeOf[i] = lerp(0.08, 0.34, elasticity);
       // Damping per fixed step: firm tissue settles at once, bouncy tissue rings.
       const ratio = lerp(...DAMPING_RANGE, scales[2][i]);
       dampingOf[i] = Math.exp(-2 * ratio * Math.sqrt(restore) * FIXED_STEP);
@@ -578,7 +580,7 @@ export function createSoftSkin({
     for (let i = 0; i < TISSUE_NAMES.length; i++) {
       structureStiffness[i] = tissueTable[TISSUE_NAMES[i]].stiffness;
     }
-    structures.tune(structureStiffness, tissue.stiffnessScale);
+    structures.tune(structureStiffness, tissue.stiffnessScale, elasticityMultiplier);
   }
   tuneStructures();
 
@@ -1214,6 +1216,16 @@ export function createSoftSkin({
     return tissue.firmness;
   }
 
+  /** Scale the yield/compliance of every region without flattening their relative values. */
+  function setElasticityMultiplier(value) {
+    const next = Number.isFinite(Number(value)) ? clamp(Number(value), 0.25, 2) : 1;
+    if (Math.abs(next - elasticityMultiplier) < 1e-6) return elasticityMultiplier;
+    elasticityMultiplier = next;
+    rebuildTissue();
+    tuneStructures();
+    return elasticityMultiplier;
+  }
+
   /** Change the tissue of one body part; see SKIN_TISSUE for the scales. */
   function setTissue(region, patch = {}) {
     const entry = tissueTable[region];
@@ -1245,7 +1257,7 @@ export function createSoftSkin({
     }
     const index = slot.base + localIndex;
     return {
-      elasticity: scales[0][index],
+      elasticity: clamp(scales[0][index] * elasticityMultiplier, 0, 1),
       stiffness: scales[1][index],
       bounce: scales[2][index]
     };
@@ -1279,6 +1291,7 @@ export function createSoftSkin({
     flush,
     reset,
     setFirmness,
+    setElasticityMultiplier,
     setTissue,
     bounce: () => dynamics.bounce(),
     drive,
@@ -1311,7 +1324,8 @@ export function createSoftSkin({
         pressCount: presses.length,
         loadedVertexCount: loadTouched.length,
         maxDisplacement,
-        firmness: tissue.firmness
+        firmness: tissue.firmness,
+        elasticityMultiplier
       };
     }
   };
