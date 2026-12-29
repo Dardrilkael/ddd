@@ -94,6 +94,12 @@ export const SKIN_TISSUE = {
   back: {elasticity: 0.35, stiffness: 0.7, bounce: 0.2},
   chest: {elasticity: 0.3, stiffness: 0.72, bounce: 0.15},
   arm: {elasticity: 0.45, stiffness: 0.55, bounce: 0.35},
+  shoulder: {elasticity: 0.34, stiffness: 0.72, bounce: 0.16},
+  upperArm: {elasticity: 0.46, stiffness: 0.58, bounce: 0.3},
+  elbow: {elasticity: 0.2, stiffness: 0.88, bounce: 0.08},
+  forearm: {elasticity: 0.28, stiffness: 0.78, bounce: 0.14},
+  wrist: {elasticity: 0.14, stiffness: 0.92, bounce: 0.05},
+  neck: {elasticity: 0.22, stiffness: 0.82, bounce: 0.08},
   knee: {elasticity: 0.15, stiffness: 0.9, bounce: 0.08},
   ankle: {elasticity: 0.18, stiffness: 0.88, bounce: 0.1},
   foot: {elasticity: 0.1, stiffness: 0.95, bounce: 0.04}
@@ -132,17 +138,67 @@ export function softSkinTissue(firmness = DEFAULT_FIRMNESS) {
 }
 
 /**
- * Name the body part a skin vertex belongs to. Parts are bands in height
- * (z, up) split at the front (+y), the sides and the back: foot, ankle,
- * calf, knee and thigh on the legs; seat and thigh below the waistband; and
- * waist, abdomen, bust, back and chest above it.
+ * Convert upper-body rig landmarks into a one-dimensional arm coordinate.
+ * The upper-body mesh mirrors its left arm around X, so the profile uses
+ * absolute X while retaining the right-arm reference frame.
  */
-function classifyTissue(z, front, landmarks, footMesh) {
+function buildArmProfile(surface) {
+  const landmarks = surface?.landmarks;
+  const origin = landmarks?.shoulderOrigin;
+  const axis = landmarks?.armAxis;
+  const elbow = landmarks?.elbow;
+  const wrist = landmarks?.wrist;
+  const vectors = [origin, axis, elbow, wrist];
+  if (!vectors.every(value => Array.isArray(value) && value.length >= 3
+      && value.slice(0, 3).every(Number.isFinite))) return null;
+  const axisLength = Math.hypot(axis[0], axis[1], axis[2]);
+  if (axisLength < 1e-8) return null;
+  const direction = [Math.abs(axis[0]) / axisLength, axis[1] / axisLength, axis[2] / axisLength];
+  const start = [Math.abs(origin[0]), origin[1], origin[2]];
+  const along = point => (Math.abs(point[0]) - start[0]) * direction[0]
+    + (point[1] - start[1]) * direction[1] + (point[2] - start[2]) * direction[2];
+  const elbowDistance = along(elbow);
+  const wristDistance = along(wrist);
+  if (!(elbowDistance > 0) || !(wristDistance > elbowDistance)) return null;
+  return {start, direction, elbowDistance, wristDistance};
+}
+
+/** Assign different mechanics along the shoulder-to-wrist rig chain. */
+function classifyArmTissue(x, y, z, profile) {
+  if (!profile) return 'arm';
+  const along = (Math.abs(x) - profile.start[0]) * profile.direction[0]
+    + (y - profile.start[1]) * profile.direction[1]
+    + (z - profile.start[2]) * profile.direction[2];
+  const shoulderEnd = profile.elbowDistance * 0.18;
+  const elbowHalfWidth = Math.min(0.05, profile.elbowDistance * 0.12);
+  if (along < shoulderEnd) return 'shoulder';
+  if (along < profile.elbowDistance - elbowHalfWidth) return 'upperArm';
+  if (along <= profile.elbowDistance + elbowHalfWidth) return 'elbow';
+  if (along < profile.wristDistance - 0.035) return 'forearm';
+  return 'wrist';
+}
+
+/**
+ * Name the body part a skin vertex belongs to. Legs use rig landmarks;
+ * the upper torso uses its shoulder origin to separate the shoulder girdle
+ * and neck; the front/back split distinguishes abdominal, chest and back tissue.
+ */
+function classifyTissue(x, y, z, front, landmarks, footMesh, surface) {
+  if (surface?.kind === 'neck-cap') return 'neck';
   const {ankleZ, kneeZ, bandZ, topZ} = landmarks;
   if (footMesh || z < ankleZ - 0.06) return 'foot';
   if (z < ankleZ + 0.14) return 'ankle';
   if (z < kneeZ - 0.17) return 'calf';
   if (z < kneeZ + 0.17) return 'knee';
+  const shoulder = surface?.kind === 'upper-body' ? surface.landmarks?.shoulderOrigin : null;
+  if (Array.isArray(shoulder) && shoulder.length >= 3 && shoulder.every(Number.isFinite)) {
+    const lateral = Math.abs(x);
+    const shoulderLateral = Math.abs(shoulder[0]);
+    if (Math.abs(z - shoulder[2]) < 0.11
+        && lateral > shoulderLateral * 0.62 && lateral < shoulderLateral * 1.55) return 'shoulder';
+    if (z > shoulder[2] + 0.045 && z <= topZ + 0.015
+        && lateral < shoulderLateral * 0.48) return 'neck';
+  }
   const back = front < -0.3;
   const forward = front > 0.3;
   if (z < bandZ) return back && z > bandZ - SEAT_DEPTH ? 'hips' : 'thigh';
@@ -338,7 +394,10 @@ export function createSoftSkin({
       throw new Error('The soft skin requires indexed skin meshes with positions and normals: '
         + (mesh?.name ?? 'unnamed mesh'));
     }
-    slots.push({mesh, geometry, position, normal, base: vertexCount, count: position.count});
+    slots.push({
+      mesh, geometry, position, normal, base: vertexCount, count: position.count,
+      armProfile: buildArmProfile(geometry.userData?.bodySurface)
+    });
     slotIndex.fill(slots.length - 1, vertexCount, vertexCount + position.count);
     vertexCount += position.count;
   }
@@ -449,7 +508,10 @@ export function createSoftSkin({
         const index = slot.base + local;
         const o = index * 3;
         const name = regionOf ? regionOf(slot.mesh, local)
-          : armMask[index] ? 'arm' : classifyTissue(rest[o + 2], restNormal[o + 1], landmarks, footMesh);
+          : armMask[index]
+            ? classifyArmTissue(rest[o], rest[o + 1], rest[o + 2], slot.armProfile)
+            : classifyTissue(rest[o], rest[o + 1], rest[o + 2], restNormal[o + 1],
+              landmarks, footMesh, slot.geometry.userData?.bodySurface);
         const id = TISSUE_NAMES.indexOf(name);
         if (id < 0) throw new RangeError('Unknown skin tissue region: ' + name);
         regionOfVertex[index] = id;
@@ -1132,6 +1194,21 @@ export function createSoftSkin({
     return TISSUE_NAMES[regionOfVertex[slot.base + localIndex]];
   }
 
+  /** Effective tissue values after anatomical assignment and boundary blending. */
+  function tissueAt(mesh, localIndex) {
+    const slot = slotOf.get(mesh);
+    if (!slot) throw new RangeError('tissueAt needs one of the registered skin meshes.');
+    if (!Number.isInteger(localIndex) || localIndex < 0 || localIndex >= slot.count) {
+      throw new RangeError('tissueAt vertex index is outside the registered mesh.');
+    }
+    const index = slot.base + localIndex;
+    return {
+      elasticity: scales[0][index],
+      stiffness: scales[1][index],
+      bounce: scales[2][index]
+    };
+  }
+
   /** Inward displacement along the rest normal of one vertex; positive is a dent. */
   function depthAt(mesh, localIndex) {
     const slot = slotOf.get(mesh);
@@ -1170,6 +1247,7 @@ export function createSoftSkin({
     zoneAt: (mesh, local) => zones.at(slotOf.get(mesh).base + local),
     get zones() { return zones.sizes; },
     regionAt,
+    tissueAt,
     depthAt,
     displacementAt,
     dispose() {
