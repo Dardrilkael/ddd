@@ -485,7 +485,7 @@ assert.ok(softKnee.held > kneeOnBody.held * 3 && softKnee.crossings >= 3, 'A kne
 body.setTissue('knee', SKIN_TISSUE.knee);
 const firmKnee = releaseFrom(body, bodyFront, vertexNear(bodyFront, -2.07), new THREE.Vector3(0, 0, -2.07), forward);
 assert.ok(Math.abs(firmKnee.held - kneeOnBody.held) < 1e-6, 'Restoring the scales restores the response');
-assert.throws(() => body.setTissue('elbow', {stiffness: 1}), /Unknown skin tissue region/);
+assert.throws(() => body.setTissue('unknown', {stiffness: 1}), /Unknown skin tissue region/);
 assert.throws(() => body.setTissue('knee', {elasticity: 1.5}), /0\.\.1/);
 assert.throws(() => body.setTissue('knee', {bounce: -0.1}), /0\.\.1/);
 assert.throws(() => body.setTissue('knee', {stiffness: 'firm'}), /0\.\.1/);
@@ -549,7 +549,7 @@ const loose = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMate
 loose.geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
 assert.throws(() => createSoftSkin({THREE, meshes: [loose]}), /indexed/);
 assert.throws(() => createSoftSkin({THREE, meshes: [front], maxDepth: 0}), /positive/);
-assert.throws(() => createSoftSkin({THREE, meshes: [front], regionOf: () => 'elbow'}), /Unknown skin tissue region/);
+assert.throws(() => createSoftSkin({THREE, meshes: [front], regionOf: () => 'unknown'}), /Unknown skin tissue region/);
 skin.dispose();
 
 // --- A full-size skin mesh builds its adjacency in place -------------------------
