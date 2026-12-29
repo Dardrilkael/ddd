@@ -172,8 +172,12 @@ const proximal = norm(sub(joint('finger3-2.L'), mcp[1]));
 const palm = norm(sub(mcp[1], wrist)) + 0.25 * proximal; // to the finger webs
 const armFaces = select(name => armBone(name) && name.endsWith('.L') && !name.startsWith('finger'));
 const shoulderBone = name => /^(clavicle|shoulder|upperarm)/.test(name) && name.endsWith('.L');
-// Use the combined girdle and upper-arm surface, not only arm-dominant faces.
-const shoulderFaces = faces.filter(face => face.some(i => shoulderBone(bone[i])));
+const shoulderSlots = new Set(names.map((name, i) => shoulderBone(name) ? i : -1).filter(i => i >= 0));
+const shoulderWeight = joints.map((slots, i) => slots.reduce((sum, jointId, k) =>
+  sum + (shoulderSlots.has(jointId) ? weights[i][k] : 0), 0));
+// A vertex may belong to the girdle through a blended influence even when
+// another bone is its single strongest weight. Keep those transition faces.
+const shoulderFaces = faces.filter(face => face.some(i => shoulderWeight[i] >= 0.08));
 const broadHand = orth(sub(mcp[0], mcp[3]), handAxis);
 
 /** Point and local frame at arc length s (metres) from the shoulder joint. */
@@ -265,7 +269,10 @@ const shoulderProfile = shoulderStations.flatMap(s => {
     ]))
     .filter(segment => Math.min(...segment.map(point => Math.hypot(...point))) < 0.11);
   const near = segments.flat().filter(point => Math.hypot(...point) < 0.09);
-  if (segments.length < 12 || near.length < 24) return [];
+  if (segments.length < 12 || near.length < 24) {
+    console.log('SHOULDER_SKIP=' + JSON.stringify({station: n(s / stature), segments: segments.length, near: near.length}));
+    return [];
+  }
   const x0 = Math.min(...near.map(point => point[0]));
   const x1 = Math.max(...near.map(point => point[0]));
   const y0 = Math.min(...near.map(point => point[1]));
@@ -282,7 +289,10 @@ const shoulderProfile = shoulderStations.flatMap(s => {
     return radius !== null && Number.isFinite(radius) ? radius : null;
   });
   const valid = radii.reduce((sum, value) => sum + (value !== null ? 1 : 0), 0);
-  if (valid < SHOULDER_ANGLES - 8) return [];
+  if (valid < SHOULDER_ANGLES - 8) {
+    console.log('SHOULDER_SKIP=' + JSON.stringify({station: n(s / stature), segments: segments.length, near: near.length, validRays: valid}));
+    return [];
+  }
   // Fill only small angular gaps. Large holes reject the section rather than
   // silently inventing a contour across disconnected geometry.
   for (let i = 0; i < SHOULDER_ANGLES; i++) {
@@ -296,6 +306,7 @@ const shoulderProfile = shoulderStations.flatMap(s => {
     radii[i] = a + (b - a) * before / (before + after);
   }
   if (radii.some(value => !Number.isFinite(value) || value <= 0)) return [];
+  console.log('SHOULDER_OK=' + JSON.stringify({station: n(s / stature), segments: segments.length, near: near.length, validRays: valid, centreX: n(centreX), centreY: n(centreY)}));
   return [[s / stature, centreX, centreY, ...radii.map(value => value)]];
 });
 if (shoulderProfile.length < 8) {
