@@ -170,7 +170,9 @@ export function applySkinTexture(Three, material, root) {
     for (let i = 0; i < position.count; i++) {
       p.fromBufferAttribute(position, i).applyMatrix4(matrix).toArray(rest, i * 3);
       n.fromBufferAttribute(normal, i).applyMatrix3(normalMatrix).normalize();
-      tone.set(regionTone(p, n, hand), i * 4);
+      // Hand colour fades in below the wrist, so it meets the forearm's tone.
+      const fade = hand ? step(0.42, -1.6, position.getY(i)) : 1;
+      tone.set(regionTone(p, n, hand).map(value => value * fade), i * 4);
     }
     geometry.setAttribute('restPosition', new Three.BufferAttribute(rest, 3));
     geometry.setAttribute('skinTone', new Three.BufferAttribute(tone, 4));

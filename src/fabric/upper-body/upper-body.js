@@ -888,9 +888,25 @@ function fitSdfHandTransform(Three, landmarks, side) {
   };
 }
 
+/**
+ * The hand's flat end cap sits inside the forearm but bends the shading at the
+ * seam. Drop it and carry the open rim just past the cut, so no gap shows.
+ */
+function openCuff(geometry) {
+  const position = geometry.getAttribute('position'), index = geometry.index.array, kept = [];
+  for (let i = 0; i < index.length; i += 3) {
+    const face = [index[i], index[i + 1], index[i + 2]];
+    if (!face.every(v => position.getY(v) > 0.405)) kept.push(...face);
+  }
+  for (let v = 0; v < position.count; v++) if (position.getY(v) > 0.37) position.setY(v, 0.43);
+  geometry.setIndex(kept);
+  geometry.computeVertexNormals();
+}
+
 function attachSdfHands(Three, bodyGroup, bodyGeometry, material) {
   const landmarks = bodyGeometry.userData.bodySurface.landmarks;
   const template = createSdfHandGeometry();
+  openCuff(template);
   const nailMaterial = new Three.MeshPhysicalMaterial({
     color: 0xc9aaa3, roughness: 0.43, metalness: 0,
     clearcoat: 0.14, clearcoatRoughness: 0.34, side: Three.DoubleSide
