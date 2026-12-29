@@ -11,9 +11,13 @@ import {findSelfIntersections} from './surface-checks.mjs';
 
 const vector = (attribute, i) => new THREE.Vector3().fromBufferAttribute(attribute, i);
 
-// The supplied female-base reference has measured proximal shoulder-root rings.
-// These stations must precede the traditional 20%-upper-arm sample, so the
-// shoulder crown no longer clamps to a single distal profile section.
+// The supplied GLB provides proximal humeral, clavicle and acromion landmarks.
+assert.ok(L.clavicleX < L.acromionX && L.acromionX < L.shoulderJointX,
+  'clavicle, acromion and humeral landmarks remain in anatomical order');
+assert.ok(L.clavicle < L.acromion && L.acromion > L.shoulderJoint,
+  'measured clavicle/acromion heights define the shoulder roof');
+
+// Dense reference sections carry the shoulder-root taper into the arm profile.
 assert.ok(ARM[0][0] > 0.0028 && ARM[0][0] < 0.0031,
   'first shoulder-root sample is near 2% upper-arm length');
 assert.ok(ARM[1][0] > ARM[0][0] && ARM[5][0] > ARM[4][0], 'proximal arm stations are ordered');
@@ -107,10 +111,10 @@ function checkShape(geometry) {
   // The reduced deltoid cap adds restrained lateral mass over the measured base shoulder.
   within(2 * Math.max(...points.filter(q => q[2] > 0.74).map(q => q[0])), 0.215, 0.29, 'shoulder breadth including deltoid mass (H)');
   const {shoulderLoftEndH, deltoidStationH} = geometry.userData.bodySurface;
-  within(shoulderLoftEndH, L.elbow * 0.34, L.elbow * 0.38,
-    'shoulder loft ends in the proximal upper arm (H)');
-  within(deltoidStationH, L.elbow * 0.15, L.elbow * 0.19,
-    'deltoid crown remains close to the shoulder joint (H)');
+  within(shoulderLoftEndH, L.elbow * 0.40, L.elbow * 0.44,
+    'rounded shoulder loft continues into the proximal upper arm (H)');
+  within(deltoidStationH, L.elbow * 0.18, L.elbow * 0.22,
+    'deltoid crown remains over the humeral head (H)');
   within(Math.max(...points.map(q => q[2])), L.neckTop - 1e-6, L.neckTop + 1e-6, 'neck height (H)');
   // Waist-to-shoulder midline must follow the measured front and back radii.
   for (const [f, centre, front, ...rest] of TRUNK.filter(r => r[0] >= 0.62 && r[0] <= 0.745)) {
@@ -164,8 +168,8 @@ for (let i = 0; i < headGeometry.index.count; i += 3) {
 headGeometry.dispose();
 checkTopology(standalone, 'standalone');
 checkShape(standalone);
-assert.equal(standalone.userData.bodySurface.shoulderMuscle, 0.65,
-  'the default shoulder cap uses a reduced, naturalistic muscle volume');
+assert.equal(standalone.userData.bodySurface.shoulderMuscle, 1,
+  'the default shoulder cap uses the full reference-calibrated mass');
 
 // The shoulder morph changes only the surface shape, never the mesh topology.
 // A zero value is useful for A/B comparison and leaves the hand registration intact.
@@ -190,8 +194,8 @@ for (let i = 0; i < shoulderPositions.count; i++) {
   }
 }
 assert.ok(changedShoulderVertices > 10, 'deltoid morph affects a connected shoulder patch');
-assert.ok(maximumShoulderDelta > DEFAULT_STATURE * 0.0025
-  && maximumShoulderDelta < DEFAULT_STATURE * 0.0045,
+assert.ok(maximumShoulderDelta > DEFAULT_STATURE * 0.0048
+  && maximumShoulderDelta < DEFAULT_STATURE * 0.0095,
 'deltoid displacement remains meaningful after loft sampling and fairing ('
   + (maximumShoulderDelta / DEFAULT_STATURE).toFixed(5) + ' H)');
 assert.ok(maximumDeltaStation > -0.03 && maximumDeltaStation < 0.13,
@@ -209,7 +213,7 @@ flatShoulders.dispose();
 
 // Compare the revised default against the former full-volume shoulder setting.
 // Both variants retain identical topology and all distal registration landmarks.
-const fullShoulders = createUpperBodyGeometry({shoulderMuscle: 1});
+const fullShoulders = createUpperBodyGeometry({shoulderMuscle: 1.5});
 assert.equal(fullShoulders.getAttribute('position').count, standalone.getAttribute('position').count);
 assert.deepEqual(Array.from(fullShoulders.index.array), Array.from(standalone.index.array),
   'shoulder proportion correction must preserve topology');
@@ -220,7 +224,7 @@ for (let i = 0; i < shoulderPositions.count; i++) {
     vector(shoulderPositions, i).distanceTo(vector(fullPositions, i)));
 }
 assert.ok(defaultVsFull > DEFAULT_STATURE * 0.001,
-  'reduced default visibly removes deltoid volume compared with the previous full setting');
+  'the 1.5x shoulder control visibly adds volume above the new default');
 const fullLandmarks = fullShoulders.userData.bodySurface.landmarks;
 for (const key of ['shoulderOrigin', 'elbow', 'wrist']) {
   assert.ok(new THREE.Vector3(...fullLandmarks[key]).distanceTo(
