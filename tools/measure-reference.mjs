@@ -290,7 +290,7 @@ const shoulderProfile = shoulderStations.flatMap(s => {
   });
   const valid = radii.reduce((sum, value) => sum + (value !== null ? 1 : 0), 0);
   if (valid < SHOULDER_ANGLES - 8) {
-    console.log('SHOULDER_SKIP=' + JSON.stringify({station: n(s / stature), segments: segments.length, near: near.length, validRays: valid}));
+    console.log('SHOULDER_SKIP=' + JSON.stringify({station: +(s / stature).toFixed(5), segments: segments.length, near: near.length, validRays: valid}));
     return [];
   }
   // Fill only small angular gaps. Large holes reject the section rather than
@@ -306,7 +306,7 @@ const shoulderProfile = shoulderStations.flatMap(s => {
     radii[i] = a + (b - a) * before / (before + after);
   }
   if (radii.some(value => !Number.isFinite(value) || value <= 0)) return [];
-  console.log('SHOULDER_OK=' + JSON.stringify({station: n(s / stature), segments: segments.length, near: near.length, validRays: valid, centreX: +centreX.toFixed(5), centreY: +centreY.toFixed(5)}));
+  console.log('SHOULDER_OK=' + JSON.stringify({station: +(s / stature).toFixed(5), segments: segments.length, near: near.length, validRays: valid, centreX: +centreX.toFixed(5), centreY: +centreY.toFixed(5)}));
   return [[s / stature, centreX, centreY, ...radii.map(value => value)]];
 });
 if (shoulderProfile.length < 8) {
