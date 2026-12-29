@@ -267,10 +267,7 @@ const shoulderProfile = shoulderStations.flatMap(s => {
     ]))
     .filter(segment => Math.min(...segment.map(point => Math.hypot(...point))) < 0.11);
   const near = segments.flat().filter(point => Math.hypot(...point) < 0.09);
-  if (segments.length < 12 || near.length < 24) {
-    console.log('SHOULDER_SKIP=' + JSON.stringify({station: +(s / stature).toFixed(5), segments: segments.length, near: near.length}));
-    return [];
-  }
+  if (segments.length < 12 || near.length < 24) return [];
   // A section can be open where shoulder-girdle faces blend into the torso.
   // Build a local convex envelope, then measure from its area centroid. This
   // gives a stable closed boundary without forcing the centre onto the humerus.
@@ -295,10 +292,7 @@ const shoulderProfile = shoulderStations.flatMap(s => {
     return radius !== null && Number.isFinite(radius) ? radius : null;
   });
   const valid = radii.reduce((sum, value) => sum + (value !== null ? 1 : 0), 0);
-  if (valid < SHOULDER_ANGLES - 8) {
-    console.log('SHOULDER_SKIP=' + JSON.stringify({station: +(s / stature).toFixed(5), segments: segments.length, near: near.length, validRays: valid}));
-    return [];
-  }
+  if (valid < SHOULDER_ANGLES - 8) return [];
   // Fill only small angular gaps. Large holes reject the section rather than
   // silently inventing a contour across disconnected geometry.
   for (let i = 0; i < SHOULDER_ANGLES; i++) {
@@ -312,7 +306,6 @@ const shoulderProfile = shoulderStations.flatMap(s => {
     radii[i] = a + (b - a) * before / (before + after);
   }
   if (radii.some(value => !Number.isFinite(value) || value <= 0)) return [];
-  console.log('SHOULDER_OK=' + JSON.stringify({station: +(s / stature).toFixed(5), segments: segments.length, near: near.length, validRays: valid, centreX: +centreX.toFixed(5), centreY: +centreY.toFixed(5)}));
   return [[s / stature, centreX, centreY, ...radii.map(value => value)]];
 });
 if (shoulderProfile.length < 8) {
@@ -502,5 +495,4 @@ console.log('Proximal shoulder/upper-arm samples (fraction of stature): '
   + JSON.stringify(arm.filter(row => row[0] <= 0.20 * upper / stature + 1e-8)
     .map(row => row.map(n))));
 console.log('Combined shoulder angular profile: ' + shoulderProfile.length + ' stations x ' + SHOULDER_ANGLES + ' angles');
-console.log('SHOULDER=' + JSON.stringify(shoulderProfile.map(row => row.map(n))));
 console.log(JSON.stringify(Object.fromEntries(Object.entries(landmarks).map(([k, v]) => [k, n(v)]))));
