@@ -86,7 +86,11 @@ function checkTopology(geometry, label) {
   }
   const H = geometry.userData.bodySurface.stature;
   assert.ok(volume > 0.0015 * H ** 3 && volume < 0.03 * H ** 3, label + ': surface is inside out or collapsed (' + volume + ')');
-  assert.equal(findSelfIntersections(p, index).length, 0, label + ': self-intersection');
+  const intersections = findSelfIntersections(p, index);
+  if (intersections.length) {
+    console.log(label + ' self-intersection samples: ' + JSON.stringify(intersections.slice(0, 12)));
+  }
+  assert.equal(intersections.length, 0, label + ': self-intersection');
 }
 
 function checkShape(geometry) {
