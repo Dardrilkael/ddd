@@ -273,19 +273,27 @@ const shoulderProfile = shoulderStations.flatMap(s => {
     console.log('SHOULDER_SKIP=' + JSON.stringify({station: +(s / stature).toFixed(5), segments: segments.length, near: near.length}));
     return [];
   }
-  const x0 = Math.min(...near.map(point => point[0]));
-  const x1 = Math.max(...near.map(point => point[0]));
-  const y0 = Math.min(...near.map(point => point[1]));
-  const y1 = Math.max(...near.map(point => point[1]));
-  // The outer shoulder section is not centred on the bone axis. Preserve that
-  // measured offset rather than forcing its contour into a centred ellipse.
-  const centreX = (x0 + x1) / 2, centreY = (y0 + y1) / 2;
-  const centred = segments.map(segment => segment.map(point => [
-    point[0] - centreX, point[1] - centreY
-  ]));
+  // A section can be open where shoulder-girdle faces blend into the torso.
+  // Build a local convex envelope, then measure from its area centroid. This
+  // gives a stable closed boundary without forcing the centre onto the humerus.
+  const hull = convexHull2d(near);
+  if (hull.length < 8) return [];
+  let twiceArea = 0, centroidX = 0, centroidY = 0;
+  for (let i = 0; i < hull.length; i++) {
+    const a = hull[i], b = hull[(i + 1) % hull.length];
+    const cross2 = a[0] * b[1] - b[0] * a[1];
+    twiceArea += cross2;
+    centroidX += (a[0] + b[0]) * cross2;
+    centroidY += (a[1] + b[1]) * cross2;
+  }
+  if (Math.abs(twiceArea) < 1e-10) return [];
+  const centreX = centroidX / (3 * twiceArea), centreY = centroidY / (3 * twiceArea);
+  const boundary = hull.map((point, i) => [point, hull[(i + 1) % hull.length]]);
   const radii = Array.from({length: SHOULDER_ANGLES}, (_, i) => {
     const angle = Math.PI * 2 * i / SHOULDER_ANGLES;
-    const radius = ray(centred, Math.cos(angle), Math.sin(angle), 0.10);
+    const radius = ray(boundary.map(edge => edge.map(point => [
+      point[0] - centreX, point[1] - centreY
+    ])), Math.cos(angle), Math.sin(angle), 0.11);
     return radius !== null && Number.isFinite(radius) ? radius : null;
   });
   const valid = radii.reduce((sum, value) => sum + (value !== null ? 1 : 0), 0);
