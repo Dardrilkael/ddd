@@ -38,6 +38,8 @@ jobs:
       - run: npm run test:hand-motion
       - run: npm run test:deformation-audit
       - run: npx playwright install --with-deps chromium
+      - name: Render GLB shoulder comparison
+        run: node tools/render-shoulder-reference.mjs
       - run: npm run test:browser
       - name: Upload diagnostic renders
         if: always()
