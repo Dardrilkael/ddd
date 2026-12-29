@@ -54,6 +54,7 @@ const server = http.createServer((request, response) => {
 
 let browser;
 const errors = [];
+const consoleErrors = [];
 try {
   const {chromium} = await import('playwright');
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
