@@ -268,8 +268,11 @@ export function createBodyStructures({
   const internalBase = Float32Array.from({length: internalLinks.count}, (_, i) => internalLinks.stiffness[i]);
   const ligamentBase = Float32Array.from({length: ligaments.count}, (_, i) => ligaments.stiffness[i]);
 
-  function tune(regionStiffness = baseRegionStiffness, firmnessScale = 1) {
-    const scale = Math.sqrt(clamp(Number(firmnessScale) || 1, 0.1, 4));
+  function tune(regionStiffness = baseRegionStiffness, firmnessScale = 1, elasticityScale = 1) {
+    // Greater global elasticity means a more compliant connective network.
+    const firmness = clamp(Number(firmnessScale) || 1, 0.1, 4);
+    const elasticity = clamp(Number(elasticityScale) || 1, 0.25, 2);
+    const scale = Math.sqrt(firmness / elasticity);
     for (let i = 0; i < fascia.count; i++) {
       const tissue = regionStiffness[fascia.region?.[i] ?? 0] ?? 0.5;
       fascia.stiffness[i] = fasciaBase[i] * (0.75 + 0.55 * tissue) * scale;
