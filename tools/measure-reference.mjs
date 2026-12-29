@@ -303,14 +303,16 @@ const landmarks = {
 // without editing or smoothing the reference GLB itself.
 const HEAD_ANGLES = 25;
 const headBaseY = floor + landmarks.neckTop * stature;
-const headBaseSegments = slice(faces, [0, headBaseY, 0], [0, 1, 0]);
+const headBaseSegments = slice(faces, [0, headBaseY, 0], [0, 1, 0])
+  .map(segment => segment.map(point => [point[0], point[2]]));
 if (headBaseSegments.length < 12) throw new Error('Reference has no stable neck-top contour.');
 const headBaseHull = convexHull2d(headBaseSegments.flat());
 const headBaseDepth = (Math.max(...headBaseHull.map(p => p[1]))
   + Math.min(...headBaseHull.map(p => p[1]))) / 2;
 const headHeights = Array.from({length: 31}, (_, i) => 0.004 + i * 0.004);
 const head = headHeights.map(height => {
-  const segments = slice(faces, [0, headBaseY + height * stature, 0], [0, 1, 0]);
+  const segments = slice(faces, [0, headBaseY + height * stature, 0], [0, 1, 0])
+    .map(segment => segment.map(point => [point[0], point[2]]));
   if (segments.length < 12) throw new Error('Head contour is missing at ' + height.toFixed(3) + ' H.');
   const hull = convexHull2d(segments.flat());
   if (hull.length < 8) throw new Error('Head contour is unstable at ' + height.toFixed(3) + ' H.');
