@@ -92,7 +92,7 @@ function slice(list, origin, normal) {
   return segments;
 }
 /** Farthest crossing of a 2D ray from the origin with the section segments. */
-function ray(segments, dx, dy) {
+function ray(segments, dx, dy, maximum = Infinity) {
   let best = null;
   for (const [a, b] of segments) {
     const ex = b[0] - a[0], ey = b[1] - a[1], det = ex * dy - ey * dx;
@@ -100,7 +100,7 @@ function ray(segments, dx, dy) {
     const u = (dx * a[1] - dy * a[0]) / det;
     if (u < -1e-9 || u > 1 + 1e-9) continue;
     const t = (ex * a[1] - ey * a[0]) / det;
-    if (t > 0 && (best === null || t > best)) best = t;
+    if (t > 0 && t <= maximum && (best === null || t > best)) best = t;
   }
   return best;
 }
@@ -263,33 +263,40 @@ const shoulderProfile = shoulderStations.flatMap(s => {
       dot(sub(point, origin), out) / stature,
       dot(sub(point, origin), front) / stature
     ]))
-    .filter(segment => Math.min(...segment.map(point => Math.hypot(...point))) < 0.085);
-  if (segments.length < 12) return [];
+    .filter(segment => Math.min(...segment.map(point => Math.hypot(...point))) < 0.11);
+  const near = segments.flat().filter(point => Math.hypot(...point) < 0.09);
+  if (segments.length < 12 || near.length < 24) return [];
+  const x0 = Math.min(...near.map(point => point[0]));
+  const x1 = Math.max(...near.map(point => point[0]));
+  const y0 = Math.min(...near.map(point => point[1]));
+  const y1 = Math.max(...near.map(point => point[1]));
+  // The outer shoulder section is not centred on the bone axis. Preserve that
+  // measured offset rather than forcing its contour into a centred ellipse.
+  const centreX = (x0 + x1) / 2, centreY = (y0 + y1) / 2;
+  const centred = segments.map(segment => segment.map(point => [
+    point[0] - centreX, point[1] - centreY
+  ]));
   const radii = Array.from({length: SHOULDER_ANGLES}, (_, i) => {
     const angle = Math.PI * 2 * i / SHOULDER_ANGLES;
-    const radius = ray(segments, Math.cos(angle), Math.sin(angle));
-    // Shoulder sections should stay close to the humeral axis. Reject rays
-    // that escape into a remote torso contour or a disconnected section.
-    return radius !== null && radius <= 0.085 ? radius : null;
+    const radius = ray(centred, Math.cos(angle), Math.sin(angle), 0.10);
+    return radius !== null && Number.isFinite(radius) ? radius : null;
   });
-  const valid = radii.reduce((sum, value) => sum + (value !== null && Number.isFinite(value) ? 1 : 0), 0);
+  const valid = radii.reduce((sum, value) => sum + (value !== null ? 1 : 0), 0);
   if (valid < SHOULDER_ANGLES - 8) return [];
   // Fill only small angular gaps. Large holes reject the section rather than
   // silently inventing a contour across disconnected geometry.
   for (let i = 0; i < SHOULDER_ANGLES; i++) {
-    if (radii[i] !== null && Number.isFinite(radii[i])) continue;
+    if (radii[i] !== null) continue;
     let before = 1, after = 1;
-    while (before <= SHOULDER_ANGLES && (radii[(i - before + SHOULDER_ANGLES) % SHOULDER_ANGLES] === null
-      || !Number.isFinite(radii[(i - before + SHOULDER_ANGLES) % SHOULDER_ANGLES]))) before++;
-    while (after <= SHOULDER_ANGLES && (radii[(i + after) % SHOULDER_ANGLES] === null
-      || !Number.isFinite(radii[(i + after) % SHOULDER_ANGLES]))) after++;
-    if (before + after - 1 > 9) throw new Error('Shoulder section has a large angular gap at ' + (s / stature).toFixed(4) + ' H.');
+    while (before <= SHOULDER_ANGLES && radii[(i - before + SHOULDER_ANGLES) % SHOULDER_ANGLES] === null) before++;
+    while (after <= SHOULDER_ANGLES && radii[(i + after) % SHOULDER_ANGLES] === null) after++;
+    if (before + after - 1 > 9) return [];
     const a = radii[(i - before + SHOULDER_ANGLES) % SHOULDER_ANGLES];
     const b = radii[(i + after) % SHOULDER_ANGLES];
     radii[i] = a + (b - a) * before / (before + after);
   }
   if (radii.some(value => !Number.isFinite(value) || value <= 0)) return [];
-  return [[s / stature, ...radii.map(value => value / stature)]];
+  return [[s / stature, centreX, centreY, ...radii.map(value => value)]];
 });
 if (shoulderProfile.length < 8) {
   throw new Error('Reference produced too few closed combined-shoulder sections (' + shoulderProfile.length + ').');
@@ -299,9 +306,9 @@ smoothColumns(shoulderProfile, 1);
 for (let pass = 0; pass < 1; pass++) {
   const previous = shoulderProfile.map(row => [...row]);
   for (let r = 0; r < shoulderProfile.length; r++) {
-    for (let a = 1; a <= SHOULDER_ANGLES; a++) {
-      const before = 1 + ((a - 2 + SHOULDER_ANGLES) % SHOULDER_ANGLES);
-      const after = 1 + (a % SHOULDER_ANGLES);
+    for (let a = 3; a < 3 + SHOULDER_ANGLES; a++) {
+      const before = 3 + ((a - 4 + SHOULDER_ANGLES) % SHOULDER_ANGLES);
+      const after = 3 + ((a - 2) % SHOULDER_ANGLES);
       shoulderProfile[r][a] = (previous[r][before] + 2 * previous[r][a] + previous[r][after]) / 4;
     }
   }
@@ -451,7 +458,7 @@ export const ARM = Object.freeze([
 ${table(arm)}
 ]);
 
-// [s, 72 radial surface samples at 5-degree increments around the humeral axis]
+// [s, centre-lateral, centre-anterior, 72 radial samples at 5-degree increments]
 // Angle 0 is lateral, 90 anterior, 180 medial, 270 posterior.
 export const SHOULDER = Object.freeze([
 ${table(shoulderProfile)}
