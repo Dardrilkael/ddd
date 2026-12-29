@@ -340,11 +340,20 @@ for (let pass = 0; pass < 2; pass++) {
   const previous = head.map(row => [...row]);
   for (let r = 0; r < head.length; r++) {
     for (let c = 3; c + 1 < head[r].length; c++) {
-      head[r][c] = (previous[r][c - 1] + 2 * previous[r][c] + previous[r][c + 1]) / 4;
+      head[r][c] = previous[r][c]
+        + 0.16 * ((previous[r][c - 1] + previous[r][c + 1]) / 2 - previous[r][c]);
     }
   }
 }
-smoothColumns(head, 2);
+for (let pass = 0; pass < 2; pass++) {
+  const previous = head.map(row => [...row]);
+  for (let r = 1; r + 1 < head.length; r++) {
+    for (let c = 1; c < head[r].length; c++) {
+      head[r][c] = previous[r][c]
+        + 0.14 * ((previous[r - 1][c] + previous[r + 1][c]) / 2 - previous[r][c]);
+    }
+  }
+}
 
 const n = v => +v.toFixed(5);
 const table = rows => rows.map(r => '  [' + r.map(n).join(', ') + ']').join(',\n');
