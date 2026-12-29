@@ -177,6 +177,7 @@ joints.setPose({bob: 10});
 joints.update(time += 1 / 60);
 assert.ok(Math.abs(head.matrix.elements[14] - headRestMatrix.elements[14] - 0.1) < 1e-6,
   'the separate head mesh follows the torso root bob');
+assert.ok(Math.abs(joints.posedSkeleton().head.z - rest.head.z - 0.1) < 1e-6, 'body bobs');
 joints.setPose({headPitch: 8});
 joints.update(time += 1 / 60);
 const headTurn = new THREE.Quaternion().setFromRotationMatrix(head.matrix);
@@ -186,7 +187,7 @@ joints.update(time += 1 / 60);
 joints.update(time += 1 / 60);
 assert.ok(Math.abs(head.matrix.elements[14] - headRestMatrix.elements[14]) < 1e-6,
   'the head mesh returns to its rest transform');
-assert.ok(Math.abs(joints.posedSkeleton().head.z - rest.head.z - 0.1) < 1e-6, 'body bobs');
+
 // The hand on screen must stay with the skeleton wrist when the shoulder is raised.
 for (const pose of [{rightShoulder: 85}, {rightShoulder: 60, rightShoulderSwing: 30, rightElbow: 45}]) {
   joints.setPose(pose);
