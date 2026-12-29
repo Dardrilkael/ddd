@@ -5,7 +5,7 @@
  * supplied exclusively by the separately attached SDF hand surfaces.
  */
 import * as THREE from 'three';
-import {ARM, DIGIT, FINGERS, HEAD, LANDMARKS as L, THUMB, TRUNK} from './profiles.js';
+import {ARM, DIGIT, FINGERS, HEAD, LANDMARKS as L, SHOULDER, THUMB, TRUNK} from './profiles.js';
 import {createCurve} from './spline.js';
 import {add, sub, scale, mix, length, normalize, cross, smooth, hermite,
   createBuilder, holeLoop} from './mesh.js';
@@ -19,17 +19,6 @@ const FINGER_ROWS = 18;
 const FLANK_GAP = 0.002, FLANK_SOFTNESS = 0.006; // H
 const DELTOID_STATION = ARM[4][0];      // H; proximal section with a stable shoulder contour
 const SHOULDER_END = 0.42 * L.elbow;      // H; carry the rounded cap into the proximal arm
-// Combined shoulder-girdle sections measured directly from the GLB,
-// in fractions of stature. Columns: humeral-axis station, lateral half-width,
-// anterior radius, posterior radius. Positive n in ring() faces anterior.
-const SHOULDER_SECTION = Object.freeze([
-  [0.00293, 0.0312, 0.0527, 0.0359],
-  [0.01500, 0.0311, 0.0463, 0.0377],
-  [0.03000, 0.0295, 0.0282, 0.0324],
-  [0.04500, 0.0272, 0.0265, 0.0283],
-  [0.06000, 0.0247, 0.0249, 0.0262],
-  [0.07500, 0.0239, 0.0237, 0.0261]
-]);
 const MAX_SHOULDER_MUSCLE = 1.5;
 const CLAVICLE_RELIEF_PEAK = 0.0021;      // H; measured anterior clavicle sweep
 const ACROMION_RELIEF_PEAK = 0.0030;      // H; small lateral shoulder-roof fullness
@@ -48,15 +37,8 @@ export const SEAM_RANGE = Object.freeze([0.60, 0.68]);
 
 const trunk = createCurve(TRUNK);
 const arm = createCurve(ARM);
-const shoulderSection = createCurve(SHOULDER_SECTION);
+const shoulderSurface = createCurve(SHOULDER);
 const digit = createCurve(DIGIT);
-
-/** Blend the arm-only section toward the complete GLB shoulder section. */
-function shoulderRadius(s, column, blend) {
-  const base = arm(s, column);
-  if (s < SHOULDER_SECTION[0][0] || s > SHOULDER_SECTION.at(-1)[0]) return base;
-  return base + (shoulderSection(s, column) - base) * blend;
-}
 
 /** Radius of an asymmetric superellipse along a direction (cos, sin). */
 function polarRadius(c, s, a, front, back, n) {
@@ -274,6 +256,25 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
   const origin = [L.shoulderJointX * H, offsetY + L.shoulderJointDepth * H, floorZ + L.shoulderJoint * H];
   const at = (s, x, y) => add(add(add(origin, scale(axis, s * H)), scale(out, x)), scale(front, y));
 
+  // A section is cached because every vertex in one loft ring uses the same s.
+  // The measured profile stores a centre offset plus a full 72-angle contour.
+  let cachedS = NaN, cachedShoulderSection = null;
+  const shoulderSectionAt = s => {
+    const first = SHOULDER[0][0], last = SHOULDER.at(-1)[0], fade = 0.010;
+    if (s < first || s > last + fade) return null;
+    if (cachedS !== s) {
+      const sample = Math.min(s, last);
+      cachedShoulderSection = {
+        centreX: shoulderSurface(sample, 1),
+        centreY: shoulderSurface(sample, 2),
+        radii: Array.from({length: 72}, (_, i) => shoulderSurface(sample, i + 3)),
+        blend: smooth((s - first) / 0.006) * (1 - smooth((s - last) / fade))
+      };
+      cachedS = s;
+    }
+    return cachedShoulderSection;
+  };
+
   let loop = holeLoop(mesh.faces, hole);
   const K = loop.length;
   if (K !== 2 * (HOLE_COLUMNS + HOLE_ROWS)) throw new Error('Unexpected arm opening size ' + K + '.');
@@ -314,19 +315,25 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
     let a = uniform[j] + (knuckle[j] - uniform[j]) * shape;
     a = fromHole[j] + (a - fromHole[j]) * smooth((s - 0.05) / 0.08);
     const c = Math.cos(a), n = Math.sin(a);
-    // The arm-only profile already captures the deltoid taper well. Blend
-    // only the measured residual between it and the full GLB shoulder section:
-    // a little more anterior reach at the joint, less posterior reach there,
-    // then a rapid convergence to the arm profile farther down the humerus.
-    // Keep the lower-abduction collision trim on lateral width only. The GLB
-    // was measured in an A-pose; the 12-degree DDD pose needs this clearance
-    // where the upper arm passes close to the trunk. Front/back radii stay measured.
-    const halfWidth = shoulderRadius(s, 1, shoulderMuscle)
-      * (1 - 0.12 * (1 - smooth((s - 0.05) / 0.06)));
-    const anterior = shoulderRadius(s, 2, shoulderMuscle);
-    const posterior = shoulderRadius(s, 3, shoulderMuscle);
-    const radius = polarRadius(c, n, halfWidth, anterior, posterior, arm(s, 4)) * H;
-    return at(s, radius * c, radius * n);
+    const baseRadius = polarRadius(c, n, arm(s, 1), arm(s, 2), arm(s, 3), arm(s, 4));
+    const measured = shoulderSectionAt(s);
+    if (!measured || measured.blend <= 0) return at(s, baseRadius * c * (1 - 0.12
+      * (1 - smooth((s - 0.05) / 0.06))) * H, baseRadius * n * H);
+
+    // Interpolate the actual 72-angle GLB contour, rather than fitting an ellipse.
+    // Profile angle 0 is lateral, 90 anterior, 180 medial and 270 posterior.
+    const anglePosition = ((a % TAU) + TAU) % TAU * 72 / TAU;
+    const angleIndex = Math.floor(anglePosition), angleT = anglePosition - angleIndex;
+    const r0 = measured.radii[angleIndex];
+    const r1 = measured.radii[(angleIndex + 1) % 72];
+    const targetRadius = r0 + (r1 - r0) * angleT;
+    const blend = shoulderMuscle * measured.blend;
+    const radius = baseRadius + (targetRadius - baseRadius) * blend;
+    const lateralTrim = 1 - 0.12 * (1 - smooth((s - 0.05) / 0.06));
+    const centreX = measured.centreX * blend;
+    const centreY = measured.centreY * blend;
+    return at(s, centreX * H + radius * c * lateralTrim * H,
+      centreY * H + radius * n * H);
   };
 
   // Shoulder: Hermite from the trunk surface into the first free arm ring.
