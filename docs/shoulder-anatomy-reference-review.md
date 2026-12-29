@@ -108,14 +108,15 @@ MakeHuman's root [LICENSE.md](https://github.com/makehumancommunity/makehuman/bl
 
 ### DDD adaptation
 
-DDD retains its connected torso/arm manifold and adds the shoulder-mass change directly to the existing arm-ring radius:
-- The deltoid crown station moves from `0.004 H` to `0.028 H`, putting the cap over the proximal humeral head rather than directly at the joint centre.
-- The radial offset is a smooth Gaussian along the proximal arm, centred at `0.032 H` with a `0.046 H` width.
-- Its maximum default amplitude is `0.008 H`, below MakeHuman's measured 1.02% stature peak.
-- Angular weighting concentrates the volume on the lateral shoulder and wraps it softly toward the anterior side.
-- The field fades before the middle upper arm; wrist, fingers, and their registration landmarks remain unchanged.
-- `createUpperBodyGeometry({shoulderMuscle: 0})` disables the change for A/B comparison; the default is `1`, with supported range `0..1.5`.
+DDD retains its connected torso/arm manifold and applies shoulder shaping directly to the existing torso and arm-ring vertices:
+- The deltoid crown is centred at `0.20 * LANDMARKS.elbow` (about `0.029 H`), over the proximal humeral head.
+- The shoulder loft continues to `0.42 * LANDMARKS.elbow` (about `0.061 H`) and uses 28 rows, giving the cap more room to round into the proximal arm.
+- The default deltoid displacement peak is `0.009 H` at `shoulderMuscle: 1`. The control accepts `0..1.5`; zero remains useful for A/B comparison.
+- Angular weighting now blends anterior, middle and posterior deltoid lobes into one connected cap. It wraps beyond the purely lateral quadrant rather than forming a narrow side ridge.
+- The GLB clavicle root and `shoulder01.L` (lateral AC/acromion) joint are now explicit profile landmarks. They drive the anterior clavicle sweep and lateral acromial roof.
+- A broad posterior trapezius field connects the neck base to the acromion; the scapular blade and spine remain shallow surface reliefs.
+- Local fairing is reduced so it removes loft noise without washing out the added deltoid volume. Wrist, finger and hand-registration landmarks remain unchanged.
 
-The implementation changes the existing surface only. It introduces no independent shoulder mesh, extra shell, or new material boundary. Topology and wrist/digit landmarks are covered by regression assertions in `tools/test-upper-body.mjs`.
+The implementation changes the existing surface only. It introduces no independent shoulder mesh, extra shell or material boundary. Topology, shoulder-mass controls and wrist/digit landmarks are covered by regression assertions in `tools/test-upper-body.mjs`.
 
-This is a geometry-inspired adaptation, not a vertex-for-vertex port of MakeHuman's morph. Its final appearance still requires visual inspection in the studio, particularly from lateral and three-quarter views.
+This is a geometry-inspired adaptation, not a vertex-for-vertex port of MakeHuman's morph. The default peak remains below the measured 1.02% MakeHuman displacement; the 1.5 control is available for a deliberately fuller silhouette. Final appearance should still be checked in front, lateral and three-quarter studio views.
