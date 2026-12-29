@@ -636,21 +636,33 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       const len = Math.sqrt(x * x + y * y + z * z + w * w);
       x /= len; y /= len; z /= len; w /= len; ex /= len; ey /= len; ez /= len; ew /= len;
       rotation[i * 4] = x; rotation[i * 4 + 1] = y; rotation[i * 4 + 2] = z; rotation[i * 4 + 3] = w;
-      v.fromArray(restFlat, i * 3).add(d.fromArray(bulge, i * 3)).applyQuaternion(q.set(x, y, z, w));
-      target[i * 3] = v.x + 2 * (w * ex - ew * x + y * ez - z * ey);
-      target[i * 3 + 1] = v.y + 2 * (w * ey - ew * y + z * ex - x * ez);
-      target[i * 3 + 2] = v.z + 2 * (w * ez - ew * z + x * ey - y * ex);
+      const px = restFlat[i * 3] + bulge[i * 3], py = restFlat[i * 3 + 1] + bulge[i * 3 + 1];
+      const pz = restFlat[i * 3 + 2] + bulge[i * 3 + 2];
+      const tx = 2 * (y * pz - z * py), ty = 2 * (z * px - x * pz), tz = 2 * (x * py - y * px);
+      target[i * 3] = px + w * tx + y * tz - z * ty + 2 * (w * ex - ew * x + y * ez - z * ey);
+      target[i * 3 + 1] = py + w * ty + z * tx - x * tz + 2 * (w * ey - ew * y + z * ex - x * ez);
+      target[i * 3 + 2] = pz + w * tz + x * ty - y * tx + 2 * (w * ez - ew * z + x * ey - y * ex);
     }
     const mushed = relax(target.slice());
     for (let i = 0; i < n; i++) {
-      q.fromArray(rotation, i * 4);
-      v.fromArray(detail, i * 3).applyQuaternion(q);
-      d.fromArray(soft, i * 3).applyQuaternion(q);
-      const j = i * 3, m = mask[i];
-      target[j] += m * (mushed[j] + v.x - target[j]) + d.x;
-      target[j + 1] += m * (mushed[j + 1] + v.y - target[j + 1]) + d.y;
-      target[j + 2] += m * (mushed[j + 2] + v.z - target[j + 2]) + d.z;
-      touch[j] = d.x; touch[j + 1] = d.y; touch[j + 2] = d.z;
+      const j = i * 3, r = i * 4, m = mask[i];
+      const x = rotation[r], y = rotation[r + 1], z = rotation[r + 2], w = rotation[r + 3];
+      let px = detail[j], py = detail[j + 1], pz = detail[j + 2];
+      let tx = 2 * (y * pz - z * py), ty = 2 * (z * px - x * pz), tz = 2 * (x * py - y * px);
+      const vx = px + w * tx + y * tz - z * ty, vy = py + w * ty + z * tx - x * tz;
+      const vz = pz + w * tz + x * ty - y * tx;
+      px = soft[j]; py = soft[j + 1]; pz = soft[j + 2];
+      let dx = 0, dy = 0, dz = 0;
+      // Most vertices carry no soft-skin offset.
+      if (px || py || pz) {
+        tx = 2 * (y * pz - z * py); ty = 2 * (z * px - x * pz); tz = 2 * (x * py - y * px);
+        dx = px + w * tx + y * tz - z * ty; dy = py + w * ty + z * tx - x * tz;
+        dz = pz + w * tz + x * ty - y * tx;
+      }
+      target[j] += m * (mushed[j] + vx - target[j]) + dx;
+      target[j + 1] += m * (mushed[j + 1] + vy - target[j + 1]) + dy;
+      target[j + 2] += m * (mushed[j + 2] + vz - target[j + 2]) + dz;
+      touch[j] = dx; touch[j + 1] = dy; touch[j + 2] = dz;
     }
   };
 
@@ -702,15 +714,16 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     still = travel < 1e-4 ? still + 1 : 0;
     carry(target);
     normals.fill(0);
-    const e = V(), f = V();
     for (const list of faces) {
       for (let i = 0; i < list.length; i += 3) {
         const a = list[i], b = list[i + 1], c = list[i + 2];
-        e.fromArray(target, b * 3).sub(v.fromArray(target, a * 3));
-        f.fromArray(target, c * 3).sub(v).cross(e).negate();
-        normals[a * 3] += f.x; normals[a * 3 + 1] += f.y; normals[a * 3 + 2] += f.z;
-        normals[b * 3] += f.x; normals[b * 3 + 1] += f.y; normals[b * 3 + 2] += f.z;
-        normals[c * 3] += f.x; normals[c * 3 + 1] += f.y; normals[c * 3 + 2] += f.z;
+        const p = a * 3, r = b * 3, s = c * 3;
+        const ex = target[r] - target[p], ey = target[r + 1] - target[p + 1], ez = target[r + 2] - target[p + 2];
+        const gx = target[s] - target[p], gy = target[s + 1] - target[p + 1], gz = target[s + 2] - target[p + 2];
+        const fx = ey * gz - ez * gy, fy = ez * gx - ex * gz, fz = ex * gy - ey * gx;
+        normals[p] += fx; normals[p + 1] += fy; normals[p + 2] += fz;
+        normals[r] += fx; normals[r + 1] += fy; normals[r + 2] += fz;
+        normals[s] += fx; normals[s + 1] += fy; normals[s + 2] += fz;
       }
     }
     for (const {source, geometry, weld} of parts) {

@@ -58,6 +58,11 @@ export function createBodyZones({rest, restNormal, displacement, count, geodesic
         zone.bulge = total ? Math.max(0, pushed / total) * zone.volume : 0;
       }
     },
+    /** True once a bulge differs visibly from the one last noted by shown(). */
+    get changed() {
+      return zones.some(({bulge, drawn = 0}) => Math.abs(bulge - drawn) > 1e-4 || (bulge === 0) !== (drawn === 0));
+    },
+    shown() { for (const zone of zones) zone.drawn = zone.bulge; },
     offset(i, out) {
       const zone = zones[zoneOf[i]];
       if (!zone) return;
@@ -65,7 +70,7 @@ export function createBodyZones({rest, restNormal, displacement, count, geodesic
       for (let a = 0; a < 3; a++) out[a] += w * zone.bulge * restNormal[i * 3 + a];
     },
     reset() {
-      for (const zone of zones) zone.bulge = 0;
+      for (const zone of zones) zone.bulge = zone.drawn = 0;
     },
     at: i => zones[zoneOf[i]]?.name ?? null,
     get sizes() { return Object.fromEntries(zones.map(zone => [zone.name, zone.members.length])); }

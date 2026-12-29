@@ -22,7 +22,8 @@ export function createBodyOutline(geometries, {top = 0.16, bottom = -1.3, points
     if (slice < 0 || slice >= slices) return;
     const angle = Math.floor(((Math.atan2(y, x) / TAU + 1) % 1) * angles) % angles;
     const index = slice * angles + angle;
-    radii[index] = Math.max(radii[index], Math.hypot(x, y));
+    const radius = Math.sqrt(x * x + y * y);
+    if (radius > radii[index]) radii[index] = radius;
   };
 
   for (let i = 0; points && i < points.length; i += 3) splat(points[i], points[i + 1], points[i + 2]);
@@ -60,8 +61,9 @@ export function createBodyOutline(geometries, {top = 0.16, bottom = -1.3, points
     const s0 = Math.floor(s), s1 = Math.min(slices - 1, s0 + 1);
     const a0 = (Math.floor(a) + angles) % angles, a1 = (a0 + 1) % angles;
     const fa = a - Math.floor(a), fs = s - s0;
-    const row = r => hanging[r * angles + a0] * (1 - fa) + hanging[r * angles + a1] * fa;
-    return row(s0) * (1 - fs) + row(s1) * fs;
+    const r0 = s0 * angles, r1 = s1 * angles;
+    return (hanging[r0 + a0] * (1 - fa) + hanging[r0 + a1] * fa) * (1 - fs)
+      + (hanging[r1 + a0] * (1 - fa) + hanging[r1 + a1] * fa) * fs;
   }
 
   return {radiusAt};

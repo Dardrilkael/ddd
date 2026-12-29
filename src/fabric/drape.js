@@ -3,6 +3,7 @@ import {
   DRAPE_PROFILE_SAMPLES,
   DRAPE_VERTICAL_SEGMENTS
 } from './geometry.js';
+import {computeNormals} from './fast-normals.js';
 
 const FIXED_STEP = 1 / 90;
 const clamp = THREE.MathUtils.clamp;
@@ -138,6 +139,15 @@ export function createDrape({
     constraintsLength.push(constraint.length);
     constraintsStiffness.push(constraint.stiffness);
   }
+  // The solver reads these: offsets into the particle array and mass shares.
+  const linkAt = Uint32Array.from(constraintsIndex, index => index * 3);
+  const linkLength = Float64Array.from(constraintsLength);
+  const linkStiffness = Float64Array.from(constraintsStiffness);
+  const linkShare = new Float64Array(constraints.length * 2);
+  constraints.forEach(({a, b}, i) => {
+    const sum = inverseMass[a] + inverseMass[b];
+    if (sum > 0) linkShare.set([inverseMass[a] / sum, inverseMass[b] / sum], i * 2);
+  });
 
   for (let vertex = 0; vertex < meshVertexCount; vertex++) {
     const u = ((uv.getX(vertex) % 1) + 1) % 1;
@@ -273,27 +283,23 @@ export function createDrape({
     contactCount = 0;
     for (let pass = 0; pass < 3; pass++) {
       const reverse = pass % 2 === 1;
-      for (let step = 0; step < constraints.length; step++) {
-        const constraint = constraints[reverse ? constraints.length - 1 - step : step];
-        const ai = constraint.a * 3;
-        const bi = constraint.b * 3;
+      for (let step = 0; step < linkLength.length; step++) {
+        const link = reverse ? linkLength.length - 1 - step : step;
+        const ai = linkAt[link * 2], bi = linkAt[link * 2 + 1];
         const dx = current[bi] - current[ai];
         const dy = current[bi + 1] - current[ai + 1];
         const dz = current[bi + 2] - current[ai + 2];
-        const distance = Math.hypot(dx, dy, dz);
+        const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (distance < 1e-7) continue;
-        const wa = inverseMass[constraint.a];
-        const wb = inverseMass[constraint.b];
-        const sum = wa + wb;
-        if (sum <= 0) continue;
-        const correction = (distance - constraint.length) / distance * constraint.stiffness;
+        const sa = linkShare[link * 2], sb = linkShare[link * 2 + 1];
+        const correction = (distance - linkLength[link]) / distance * linkStiffness[link];
         const cx = dx * correction, cy = dy * correction, cz = dz * correction;
-        current[ai] += cx * wa / sum;
-        current[ai + 1] += cy * wa / sum;
-        current[ai + 2] += cz * wa / sum;
-        current[bi] -= cx * wb / sum;
-        current[bi + 1] -= cy * wb / sum;
-        current[bi + 2] -= cz * wb / sum;
+        current[ai] += cx * sa;
+        current[ai + 1] += cy * sa;
+        current[ai + 2] += cz * sa;
+        current[bi] -= cx * sb;
+        current[bi + 1] -= cy * sb;
+        current[bi + 2] -= cz * sb;
       }
       pinWaist();
       applyPins();
@@ -321,7 +327,7 @@ export function createDrape({
       output[out + 2] = current[p0 + 2] * w0 + current[p1 + 2] * w1 + current[p2 + 2] * w2 + current[p3 + 2] * w3;
     }
     positionAttribute.needsUpdate = true;
-    mesh.geometry.computeVertexNormals();
+    computeNormals(mesh.geometry);
     mesh.geometry.computeBoundingBox();
     mesh.geometry.computeBoundingSphere();
     geometryDirty = false;

@@ -217,7 +217,7 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
       const a = links[l] * 3, b = links[l + 1] * 3;
       const x = home[b] + u[b] - home[a] - u[a], y = home[b + 1] + u[b + 1] - home[a + 1] - u[a + 1];
       const z = home[b + 2] + u[b + 2] - home[a + 2] - u[a + 2];
-      const length = Math.hypot(x, y, z) || 1;
+      const length = Math.sqrt(x * x + y * y + z * z) || 1;
       const s = (length - links[l + 2]) / (2 + alpha) / length;
       u[a] += x * s; u[a + 1] += y * s; u[a + 2] += z * s;
       u[b] -= x * s; u[b + 1] -= y * s; u[b + 2] -= z * s;
@@ -225,7 +225,7 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
     let energy = 0;
     for (let n = 0; n < size; n++) {
       const i = n * 3;
-      const length = Math.hypot(u[i], u[i + 1], u[i + 2]);
+      const length = Math.sqrt(u[i] ** 2 + u[i + 1] ** 2 + u[i + 2] ** 2);
       const most = 1.5 * limit[n];
       const scale = length > most ? most / length : 1;
       for (let k = 0; k < 3; k++) {

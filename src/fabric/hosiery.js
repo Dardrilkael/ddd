@@ -3,6 +3,7 @@ import {
   createLegSurface,
   computeBoneDeformationMatrices
 } from './geometry.js';
+import {computeNormals} from './fast-normals.js';
 
 function transformPoint(x, y, z, matrix) {
   const e = matrix.elements;
@@ -169,15 +170,31 @@ export function createHosieryLeg({
     }
   }
 
+  // What the current geometry was built from.
+  const builtFrom = new Float64Array(base.bones.length * 16);
+  let builtDragged = true;
+
   function updateRig() {
     if (disposed) return;
     const matrices = computeBoneDeformationMatrices(bodyGroup, base);
+    let dragged = false, moved = false;
+    for (let i = 0; !dragged && i < dragOffset.length; i++) dragged = dragOffset[i] !== 0;
+    matrices.forEach((matrix, m) => {
+      for (let k = 0; k < 16; k++) {
+        if (builtFrom[m * 16 + k] === matrix.elements[k]) continue;
+        builtFrom[m * 16 + k] = matrix.elements[k];
+        moved = true;
+      }
+    });
+    // One more rebuild after a drag ends, to remove it from the mesh.
+    if (!moved && !dragged && !builtDragged) return;
+    builtDragged = dragged;
     deformBase(base.restPositions, skinOutput, matrices, false);
     deformBase(base.clothRest, clothOutput, matrices, true);
     skinGeometry.attributes.position.needsUpdate = true;
     clothGeometry.attributes.position.needsUpdate = true;
-    skinGeometry.computeVertexNormals();
-    clothGeometry.computeVertexNormals();
+    computeNormals(skinGeometry);
+    computeNormals(clothGeometry);
     skinGeometry.computeBoundingSphere();
     clothGeometry.computeBoundingSphere();
   }

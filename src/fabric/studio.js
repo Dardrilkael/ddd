@@ -263,8 +263,14 @@ export function createFabricStudio({
     const {points, ids, pelvis: bone} = state;
     posedPoints ??= new Float32Array(ids.length * 3);
     unturn.copy(bone.q).invert();
-    ids.forEach((id, i) => moved.fromArray(points, id * 3).sub(bone.t).applyQuaternion(unturn)
-      .toArray(posedPoints, i * 3));
+    const {x, y, z, w} = unturn, t = bone.t;
+    for (let i = 0; i < ids.length; i++) {
+      const at = ids[i] * 3, px = points[at] - t.x, py = points[at + 1] - t.y, pz = points[at + 2] - t.z;
+      const tx = 2 * (y * pz - z * py), ty = 2 * (z * px - x * pz), tz = 2 * (x * py - y * px);
+      posedPoints[i * 3] = px + w * tx + y * tz - z * ty;
+      posedPoints[i * 3 + 1] = py + w * ty + z * tx - x * tz;
+      posedPoints[i * 3 + 2] = pz + w * tz + x * ty - y * tx;
+    }
     posedOutline = createBodyOutline([], {points: posedPoints});
   }
 

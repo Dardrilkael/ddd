@@ -58,6 +58,7 @@ const SHEAR_GAIN = 0.9;
 const LOAD_MARGIN = 0.002;
 const SLEEP_DISPLACEMENT_SQ = 1e-4 * 1e-4;
 const SLEEP_VELOCITY_SQ = 2e-3 * 2e-3;
+const SETTLED = 5e-5; // displacement change too small to redraw
 const WAKE_DISPLACEMENT_SQ = 0.002 * 0.002;
 // Physics behind the 0..1 tissue scales. RESTORE_RANGE is read at the
 // stiffness scale (firm tissue pushes back hardest); TENSION_RANGE and
@@ -486,6 +487,8 @@ export function createSoftSkin({
   dynamics.tune(tissue.stiffnessScale);
   // Momentum and volume offsets on top of the per-vertex layer.
   const bulk = new Float32Array(vertexCount * 3);
+  // Displacement each vertex was last written with, to skip settled ones.
+  const written = new Float32Array(vertexCount * 3);
   const offset = [0, 0, 0];
   let dynamicsShown = false;
 
@@ -791,6 +794,7 @@ export function createSoftSkin({
     const out = slot.position.array;
     const normals = slot.normal.array;
     slotDirty[slotIndex[index]] = true;
+    for (let k = 0; k < 3; k++) written[o + k] = deformed ? displacement[o + k] : 0;
     if (!deformed) {
       out[w] = rest[o]; out[w + 1] = rest[o + 1]; out[w + 2] = rest[o + 2];
       normals[w] = restNormal[o]; normals[w + 1] = restNormal[o + 1]; normals[w + 2] = restNormal[o + 2];
@@ -870,7 +874,10 @@ export function createSoftSkin({
       const o = index * 3;
       maxDisplacement = Math.max(maxDisplacement, Math.hypot(
         displacement[o], displacement[o + 1], displacement[o + 2]));
-      writeVertex(index, true);
+      const moved = Math.abs(displacement[o] - written[o]) + Math.abs(displacement[o + 1] - written[o + 1])
+        + Math.abs(displacement[o + 2] - written[o + 2]);
+      // A garment resting on the skin keeps vertices awake without moving them.
+      if (moved > SETTLED) writeVertex(index, true);
     }
     for (const index of retired) {
       writeVertex(index, false);
@@ -878,10 +885,14 @@ export function createSoftSkin({
     }
     retired.length = 0;
     zones.measure();
-    const moving = dynamics.active || zones.active || presses.length > 0;
+    // Volume swelling only changes when some dented vertex did.
+    const carried = dynamics.active || presses.length > 0;
+    const moving = carried || zones.changed;
+    // One more write after momentum or a press ends clears its offsets.
     if (moving || dynamicsShown) {
       writeDynamics();
-      dynamicsShown = moving || awakeCount > 0;
+      dynamicsShown = carried;
+      zones.shown();
     }
     slots.forEach((slot, s) => {
       if (!slotDirty[s]) return;
@@ -1037,6 +1048,7 @@ export function createSoftSkin({
     zones.reset();
     dynamicsShown = false;
     bulk.fill(0);
+    written.fill(0);
     displacement.fill(0);
     velocity.fill(0);
     pressWeight.fill(0);

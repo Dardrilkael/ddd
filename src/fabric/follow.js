@@ -77,9 +77,12 @@ export function createFollowers({THREE, bodyGroup, garments, rest, allowed}) {
             const w = weights[k];
             if (!w) continue;
             const s = ids[k], r = rest[s];
-            v.set(from[i * 3] - r.x, from[i * 3 + 1] - r.y, from[i * 3 + 2] - r.z)
-              .applyQuaternion(q.fromArray(rotation, s * 4));
-            x += w * (skin[s * 3] + v.x); y += w * (skin[s * 3 + 1] + v.y); z += w * (skin[s * 3 + 2] + v.z);
+            const px = from[i * 3] - r.x, py = from[i * 3 + 1] - r.y, pz = from[i * 3 + 2] - r.z;
+            const qx = rotation[s * 4], qy = rotation[s * 4 + 1], qz = rotation[s * 4 + 2], qw = rotation[s * 4 + 3];
+            const tx = 2 * (qy * pz - qz * py), ty = 2 * (qz * px - qx * pz), tz = 2 * (qx * py - qy * px);
+            x += w * (skin[s * 3] + px + qw * tx + qy * tz - qz * ty);
+            y += w * (skin[s * 3 + 1] + py + qw * ty + qz * tx - qx * tz);
+            z += w * (skin[s * 3 + 2] + pz + qw * tz + qx * ty - qy * tx);
           }
           out.array[i * 3] = x; out.array[i * 3 + 1] = y; out.array[i * 3 + 2] = z;
           n.fromArray(normals, i * 3).applyQuaternion(q.fromArray(rotation, ids[i * LINKS] * 4));
