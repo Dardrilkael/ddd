@@ -69,7 +69,7 @@ This is appropriate for a relatively tube-like arm. It cannot preserve local fla
 
 ### 2. The trunk profile is extracted separately
 
-The trunk extractor selects non-arm-dominant faces and samples horizontal height sections using 13 angular directions. The generator then applies analytic clavicle, acromion, scapular and trapezius relief fields to this torso surface.
+The trunk extractor selects non-arm-dominant faces and samples 23 horizontal height sections, including dense clavicle/trapezius stations, using 25 angular directions from front to back at 7.5-degree intervals. The generator then applies analytic clavicle, acromion, scapular and trapezius relief fields to this torso surface.
 
 Those relief fields are useful controls, but their Gaussian shapes are not directly sampled from the GLB. They cannot reproduce the reference's complete upper-back and shoulder-roof contour by themselves.
 
