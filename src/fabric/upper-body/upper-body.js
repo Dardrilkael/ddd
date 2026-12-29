@@ -17,7 +17,7 @@ const HOLE_COLUMNS = 26, HOLE_ROWS = 10; // loop = 72 = 8 * 8 + 2 * 4
 const FINGER_SEGMENTS = 8, WEB_SEGMENTS = 4;
 const FINGER_ROWS = 18;
 const FLANK_GAP = 0.002, FLANK_SOFTNESS = 0.006; // H
-const DELTOID_STATION = ARM[0][0];      // H; first measured humeral-head section
+const DELTOID_STATION = ARM[4][0];      // H; proximal section with a stable shoulder contour
 const SHOULDER_END = 0.42 * L.elbow;      // H; carry the rounded cap into the proximal arm
 // Combined shoulder-girdle sections measured directly from the GLB,
 // in fractions of stature. Columns: humeral-axis station, lateral half-width,
