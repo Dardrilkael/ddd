@@ -9,6 +9,7 @@ import {createShoulderGirdle} from './upper-body/shoulder-girdle.js';
 import {createSkeleton, createSkeletonOverlay} from './skeleton.js';
 import {createMuscles, createHingeSwell, createMuscleOverlay} from './muscles.js';
 import {createFollowers} from './follow.js';
+import {createGpuPose} from './gpu-pose.js';
 
 // Functional ranges are based on published upper-limb ADL task requirements,
  // not presented as universal clinical ROM limits.
@@ -525,6 +526,49 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   };
 
   const pose = Object.fromEntries(JOINTS.map(j => [j.name, 0]));
+  // With the card bending the drawn mesh, the processor only needs the vertices
+  // other systems read: jiggle anchors, wrists, garments and the skirt outline.
+  const home = new Uint32Array(n * 2);
+  parts.forEach(({weld}, k) => weld.forEach((w, i) => { home[w * 2] = k; home[w * 2 + 1] = i; }));
+  let trunkSample = null; // every third trunk vertex, made on first use
+  let anchorIds = [], probe = null, probeKey = '';
+  let wantGpu = false, needFull = false, onGpu = false, gpu = null;
+  const probeList = () => {
+    trunkSample ??= trunk.filter((_, i) => i % 3 === 0);
+    const linked = followers.ids();
+    if (probe && linked.key === probeKey) return probe;
+    probeKey = linked.key;
+    const wanted = new Set([...anchorIds, ...trunkSample, ...carried.flatMap(c => c.ids), ...linked.ids]);
+    for (const [i, links] of tied) if (wanted.has(i)) for (const l of links) wanted.add(l / 3);
+    probe = Uint32Array.from(wanted);
+    return probe;
+  };
+  const rig = () => {
+    if (gpu) return gpu;
+    // The bridge has no bones of its own here: it blends those of the legs it joins.
+    const ids = boneIds.slice(), shares = weights.slice();
+    for (const [i, links, linkWeights] of tied) {
+      const total = new Map();
+      links.forEach((l, k) => {
+        for (let e = l / 3 * 4; e < l / 3 * 4 + 4; e++) {
+          total.set(boneIds[e], (total.get(boneIds[e]) ?? 0) + weights[e] * linkWeights[k]);
+        }
+      });
+      const top = [...total].sort((a, b) => b[1] - a[1]).slice(0, 4);
+      const sum = top.reduce((s, [, w]) => s + w, 0) || 1;
+      for (let k = 0; k < 4; k++) { ids[i * 4 + k] = top[k]?.[0] ?? 0; shares[i * 4 + k] = (top[k]?.[1] ?? 0) / sum; }
+    }
+    gpu = createGpuPose({THREE, bodyGroup, parts, boneIds: ids, weights: shares, bones});
+    return gpu;
+  };
+  /** Draw either the processor-posed copies or the card-posed source meshes. */
+  const present = useGpu => {
+    if (useGpu === onGpu) return;
+    onGpu = useGpu;
+    for (const part of parts) part.mesh.visible = !useGpu && part.wasVisible;
+    if (useGpu) rig().show(k => parts[k].wasVisible);
+    else gpu?.show(null);
+  };
   const bones = Array.from({length: 12}, () => ({q: new THREE.Quaternion(), t: V()}));
   const X = V(1, 0, 0), Y = V(0, 1, 0), Z = V(0, 0, 1);
   const about = (axis, angle) => new THREE.Quaternion().setFromAxisAngle(axis, angle);
@@ -602,14 +646,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   // Posed soft-skin displacement, and the pose without it: the skeleton motion
   // that drives the soft skin must not contain the soft skin's own answer.
   const touch = new Float32Array(n * 3), bare = new Float32Array(n * 3), previous = new Float32Array(n * 3);
-  const deform = () => {
-    soft.fill(0);
-    for (const {source, weld, original} of parts) {
-      const a = source.geometry.getAttribute('position').array;
-      for (let i = 0; i < weld.length; i++) {
-        for (let k = 0; k < 3; k++) soft[weld[i] * 3 + k] = a[i * 3 + k] - original[i * 3 + k];
-      }
-    }
+  /** Rest-space shape changes of the current pose: muscles and shoulders. */
+  const shapeOffsets = () => {
     const bulge = scratch.fill(0);
     swell.bulge(bulge, pose);
     morph(bulge);
@@ -619,7 +657,10 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     for (const [i, side, weight] of chest) {
       bulge[i * 3 + 2] += weight * 0.012 * info.stature * Math.sin(pose[side + 'Shoulder'] * Math.PI / 180);
     }
-    for (let i = 0; i < n; i++) {
+    return bulge;
+  };
+  /** Bend one welded vertex: writes target and rotation. */
+  const blend = (i, bulge) => {
       // Dual quaternion blend: (x,y,z,w) rotation plus dual part (ex,ey,ez,ew).
       let x = 0, y = 0, z = 0, w = 0, ex = 0, ey = 0, ez = 0, ew = 0;
       for (let e = i * 4; e < i * 4 + 4; e++) {
@@ -642,7 +683,17 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       target[i * 3] = px + w * tx + y * tz - z * ty + 2 * (w * ex - ew * x + y * ez - z * ey);
       target[i * 3 + 1] = py + w * ty + z * tx - x * tz + 2 * (w * ey - ew * y + z * ex - x * ez);
       target[i * 3 + 2] = pz + w * tz + x * ty - y * tx + 2 * (w * ez - ew * z + x * ey - y * ex);
+  };
+  const deform = () => {
+    soft.fill(0);
+    for (const {source, weld, original} of parts) {
+      const a = source.geometry.getAttribute('position').array;
+      for (let i = 0; i < weld.length; i++) {
+        for (let k = 0; k < 3; k++) soft[weld[i] * 3 + k] = a[i * 3 + k] - original[i * 3 + k];
+      }
     }
+    const bulge = shapeOffsets();
+    for (let i = 0; i < n; i++) blend(i, bulge);
     const mushed = relax(target.slice());
     for (let i = 0; i < n; i++) {
       const j = i * 3, r = i * 4, m = mask[i];
@@ -692,27 +743,15 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       if (on) { part.wasVisible = part.source.visible; part.source.visible = false; part.mesh.visible = part.wasVisible; }
       else { part.source.visible = part.wasVisible; part.mesh.visible = false; }
     }
+    onGpu = false;
+    gpu?.show(null);
     followers.show(on);
     if (!on) for (const {hand, matrix} of carried) { hand.matrix.copy(matrix); hand.matrixWorldNeedsUpdate = true; }
     if (on) { if (info) KEYS.forEach(shape); updateBones(); previous.set(restFlat); still = 0; last = null; }
   };
 
-  function update(time = performance.now() / 1000) {
-    if (!active) {
-      if (overlay.visible) { overlay.update(posedSkeleton()); muscleOverlay.update(muscleBone); }
-      return;
-    }
-    last = time;
-    updateBones();
-    deform();
-    for (let i = 0; i < n * 3; i++) bare[i] = target[i] - touch[i];
-    follow(target);
-    follow(bare);
-    let travel = 0;
-    for (let i = 0; i < n * 3; i++) travel = Math.max(travel, Math.abs(bare[i] - previous[i]));
-    previous.set(bare);
-    still = travel < 1e-4 ? still + 1 : 0;
-    carry(target);
+  /** Normals and positions of the processor-posed copies. */
+  const write = () => {
     normals.fill(0);
     for (const list of faces) {
       for (let i = 0; i < list.length; i += 3) {
@@ -752,6 +791,61 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       geometry.boundingSphere = null;
       geometry.boundingBox = null;
     }
+  };
+
+  const bendProbe = () => {
+    const bulge = shapeOffsets();
+    rig().update(bulge);
+    for (const i of probeList()) {
+      blend(i, bulge);
+      const j = i * 3, part = parts[home[i * 2]], at = home[i * 2 + 1] * 3;
+      const a = part.source.geometry.getAttribute('position').array;
+      const x = rotation[i * 4], y = rotation[i * 4 + 1], z = rotation[i * 4 + 2], w = rotation[i * 4 + 3];
+      const px = a[at] - part.original[at], py = a[at + 1] - part.original[at + 1];
+      const pz = a[at + 2] - part.original[at + 2];
+      const tx = 2 * (y * pz - z * py), ty = 2 * (z * px - x * pz), tz = 2 * (x * py - y * px);
+      const dx = px + w * tx + y * tz - z * ty, dy = py + w * ty + z * tx - x * tz;
+      const dz = pz + w * tz + x * ty - y * tx;
+      bare[j] = target[j]; bare[j + 1] = target[j + 1]; bare[j + 2] = target[j + 2];
+      target[j] += dx; target[j + 1] += dy; target[j + 2] += dz;
+    }
+  };
+
+  /** Bring the processor-posed copies up to date, for picking them with a ray. */
+  function sync() {
+    if (!active || !onGpu || last === null) return;
+    deform();
+    follow(target);
+    write();
+  }
+
+  function update(time = performance.now() / 1000) {
+    if (!active) {
+      if (overlay.visible) { overlay.update(posedSkeleton()); muscleOverlay.update(muscleBone); }
+      return;
+    }
+    last = time;
+    updateBones();
+    present(wantGpu && !needFull);
+    if (onGpu) bendProbe();
+    else {
+      deform();
+      for (let i = 0; i < n * 3; i++) bare[i] = target[i] - touch[i];
+    }
+    follow(target);
+    follow(bare);
+    let travel = 0;
+    const moved = i => {
+      for (let k = i * 3; k < i * 3 + 3; k++) {
+        travel = Math.max(travel, Math.abs(bare[k] - previous[k]));
+        previous[k] = bare[k];
+      }
+    };
+    if (onGpu) for (const i of probe) moved(i);
+    else for (let i = 0; i < n; i++) moved(i);
+    still = travel < 1e-4 ? still + 1 : 0;
+    carry(target);
+    if (!onGpu) write();
     followers.update(target, rotation);
     // Read the hand rig after both its phalanx pose and the wrist carry are current.
     if (overlay.visible) { overlay.update(posedSkeleton()); muscleOverlay.update(muscleBone); }
@@ -842,5 +936,19 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     /** Skeleton motion of every welded vertex, without soft-skin offsets. */
     get motion() { return active && last !== null ? {parts, points: bare, rotation} : null; },
     /** Posed hips and legs without the arms, and the pelvis motion, for garment collision. */
-    get posedBody() { return active && last !== null ? {pelvis: bones[11], points: target, ids: trunk} : null; }, get active() { return active; }};
+    get posedBody() {
+      return active && last !== null ? {pelvis: bones[11], points: target, ids: onGpu ? trunkSample : trunk} : null;
+    },
+    sync,
+    /** Bend the drawn body on the graphics card. */
+    set gpu(on) { wantGpu = Boolean(on); },
+    get gpu() { return wantGpu; },
+    /** True while something reads every posed vertex, which needs the processor. */
+    set needsVertices(on) { needFull = Boolean(on); },
+    /** The vertices the soft skin reads motion from: [{mesh, index}]. */
+    set anchors(list) {
+      const welds = new Map(parts.map(p => [p.source, p.weld]));
+      anchorIds = list.flatMap(({mesh, index}) => welds.has(mesh) ? [welds.get(mesh)[index]] : []);
+      probe = null;
+    }, get active() { return active; }};
 }

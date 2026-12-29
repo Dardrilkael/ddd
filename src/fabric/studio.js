@@ -261,7 +261,7 @@ export function createFabricStudio({
     }
     if (!state || !outline) { posedOutline = null; return; }
     const {points, ids, pelvis: bone} = state;
-    posedPoints ??= new Float32Array(ids.length * 3);
+    if (posedPoints?.length !== ids.length * 3) posedPoints = new Float32Array(ids.length * 3);
     unturn.copy(bone.q).invert();
     const {x, y, z, w} = unturn, t = bone.t;
     for (let i = 0; i < ids.length; i++) {
