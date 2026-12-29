@@ -438,11 +438,19 @@ export function createBodyStructures({
     return target;
   }
 
+  function anchorAt(index) {
+    if (!Number.isInteger(index) || index < 0 || index >= nodeCount) {
+      throw new RangeError('Internal structure node index is outside the generated network.');
+    }
+    return anchor[index];
+  }
+
   return {
     step,
     tune,
     reset,
     internalDisplacementAt,
+    anchorAt,
     get metrics() {
       return {
         fasciaLinks: fascia.count,
