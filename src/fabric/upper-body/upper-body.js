@@ -17,7 +17,7 @@ const HOLE_COLUMNS = 26, HOLE_ROWS = 10; // loop = 72 = 8 * 8 + 2 * 4
 const FINGER_SEGMENTS = 8, WEB_SEGMENTS = 4;
 const FINGER_ROWS = 18;
 const FLANK_GAP = 0.002, FLANK_SOFTNESS = 0.006; // H
-const DELTOID_STATION = 0.20 * L.elbow;  // H; measured shoulder-cap bridge station
+const DELTOID_STATION = ARM[0][0];      // H; first measured humeral-head section
 const SHOULDER_END = 0.42 * L.elbow;      // H; carry the rounded cap into the proximal arm
 // Differences between the arm-only ARM sections and the combined shoulder
 // girdle sections measured directly from the GLB, in fractions of stature.
