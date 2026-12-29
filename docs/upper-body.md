@@ -33,7 +33,7 @@ node tools/measure-reference.mjs reference-materials/female-base-mesh-base_femal
 | Table | Columns | Unit |
 |---|---|---|
 | `LANDMARKS` | `f` heights above floor, `s` distances from the shoulder joint | H |
-| `TRUNK` | f, centre depth, 13 radii from front (0°) to back (180°) every 15° | H |
+| `TRUNK` | f, centre depth, 25 radii from front (0°) to back (180°) every 7.5° | H |
 | `ARM` | s, lateral half-thickness, front half, back half, exponent | H, exponent unitless |
 | `SHOULDER` | s, section-centre lateral/anterior offsets, 72 radial contour samples at 5° spacing | H |
 | `LANDMARKS` | clavicle root, acromion/AC point, humeral joint, elbow, wrist | H |
