@@ -5,7 +5,7 @@
  * supplied exclusively by the separately attached SDF hand surfaces.
  */
 import * as THREE from 'three';
-import {ARM, DIGIT, FINGERS, LANDMARKS as L, THUMB, TRUNK} from './profiles.js';
+import {ARM, DIGIT, FINGERS, HEAD, LANDMARKS as L, THUMB, TRUNK} from './profiles.js';
 import {createCurve} from './spline.js';
 import {add, sub, scale, mix, length, normalize, cross, smooth, hermite,
   createBuilder, holeLoop} from './mesh.js';
@@ -644,15 +644,9 @@ export function createHeadGeometry(upper, Three = THREE) {
   const centerY = base.reduce((sum, point) => sum + point[1], 0) / base.length;
   const positions = base.flat();
   const rows = [Array.from({length: COLUMNS}, (_, i) => i)];
-  const profiles = [
-    {height: 0.006, width: 0.033, front: 0.036, back: 0.040},
-    {height: 0.018, width: 0.040, front: 0.043, back: 0.049},
-    {height: 0.040, width: 0.047, front: 0.048, back: 0.057},
-    {height: 0.066, width: 0.049, front: 0.048, back: 0.058},
-    {height: 0.091, width: 0.046, front: 0.044, back: 0.055},
-    {height: 0.111, width: 0.038, front: 0.036, back: 0.045},
-    {height: 0.124, width: 0.023, front: 0.023, back: 0.028}
-  ];
+  // Dense head stations measured from the supplied base mesh. The loft now
+  // follows its jaw-to-cranium taper instead of seven hand-authored ellipses.
+  const profiles = HEAD.map(([height, width, front, back]) => ({height, width, front, back}));
 
   for (const profile of profiles) {
     const row = [];
