@@ -93,7 +93,10 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
     }
   }
   /** Re-read the tissue of every particle; firmness scales the stiffness. */
-  function tune(stiffnessScale = 1) {
+  function tune(stiffnessScale = 1, elasticityScale = 1) {
+    const elasticity = Math.max(0.25, Math.min(2, Number(elasticityScale) || 1));
+    const frequencyScale = Math.sqrt(stiffnessScale / elasticity);
+    const amplitudeScale = Math.sqrt(elasticity);
     for (const node of nodes) {
       let hz = 0, ratio = 0, most = 0;
       for (const i of node.members) {
@@ -101,9 +104,9 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
         hz += tissue.hz; ratio += tissue.damping; most += tissue.limit;
       }
       const n = node.members.length;
-      omega[node.id] = 2 * Math.PI * hz / n * Math.sqrt(stiffnessScale);
+      omega[node.id] = 2 * Math.PI * hz / n * frequencyScale;
       zeta[node.id] = ratio / n;
-      limit[node.id] = most / n;
+      limit[node.id] = most / n * amplitudeScale;
     }
   }
   tune();
