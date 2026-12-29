@@ -253,6 +253,9 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
   const axis = [Math.sin(alpha), 0, -Math.cos(alpha)];
   const out = [Math.cos(alpha), 0, Math.sin(alpha)];
   const front = [0, 1, 0];
+  // The source GLB is an approximately 43-degree A-pose. Apply the proximal
+  // lateral clearance only as the arm is lowered toward DDD's 12-degree rest pose.
+  const shoulderPoseTrim = 0.12 * (1 - smooth((abduction - 12) / (43 - 12)));
   const origin = [L.shoulderJointX * H, offsetY + L.shoulderJointDepth * H, floorZ + L.shoulderJoint * H];
   const at = (s, x, y) => add(add(add(origin, scale(axis, s * H)), scale(out, x)), scale(front, y));
 
@@ -317,8 +320,8 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
     const c = Math.cos(a), n = Math.sin(a);
     const baseRadius = polarRadius(c, n, arm(s, 1), arm(s, 2), arm(s, 3), arm(s, 4));
     const measured = shoulderSectionAt(s);
-    if (!measured || measured.blend <= 0) return at(s, baseRadius * c * (1 - 0.12
-      * (1 - smooth((s - 0.05) / 0.06))) * H, baseRadius * n * H);
+    const lateralTrim = 1 - shoulderPoseTrim * (1 - smooth((s - 0.05) / 0.06));
+    if (!measured || measured.blend <= 0) return at(s, baseRadius * c * lateralTrim * H, baseRadius * n * H);
 
     // Interpolate the actual 72-angle GLB contour, rather than fitting an ellipse.
     // Profile angle 0 is lateral, 90 anterior, 180 medial and 270 posterior.
@@ -329,7 +332,6 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
     const targetRadius = r0 + (r1 - r0) * angleT;
     const blend = shoulderMuscle * measured.blend;
     const radius = baseRadius + (targetRadius - baseRadius) * blend;
-    const lateralTrim = 1 - 0.12 * (1 - smooth((s - 0.05) / 0.06));
     const centreX = measured.centreX * blend;
     const centreY = measured.centreY * blend;
     return at(s, centreX * H + radius * c * lateralTrim * H,
@@ -619,7 +621,7 @@ export function createUpperBodyGeometry({
   geometry.computeBoundingSphere();
   geometry.name = 'Parametric upper body';
   geometry.userData.bodySurface = {
-    kind: 'upper-body', columns: COLUMNS, stature, floorZ, seamHeightH: f0, shoulderMuscle, shoulderRelief,
+    kind: 'upper-body', columns: COLUMNS, stature, floorZ, seamHeightH: f0, shoulderMuscle, shoulderRelief,\n    shoulderPoseTrim,
     shoulderLoftEndH: right.shoulderEnd, deltoidStationH: right.deltoidStation,
     // Kept so that other arm angles can be generated with the same layout.
     seam,
