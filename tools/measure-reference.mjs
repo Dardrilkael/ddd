@@ -256,10 +256,8 @@ smoothColumns(arm, 1);
 // surface. Angle 0 points laterally, pi/2 anteriorly, pi medially and 3pi/2
 // posteriorly. The procedural ring has the same 72 angular samples.
 const SHOULDER_ANGLES = 72;
-const shoulderStations = [
-  ...Array.from({length: 17}, (_, i) => (0.02 + 0.02 * i) * upper),
-  0.52 * upper
-].map(value => +value.toFixed(8));
+const shoulderStations = Array.from({length: 26}, (_, i) =>
+  (0.02 + 0.02 * i) * upper).map(value => +value.toFixed(8));
 const shoulderProfile = shoulderStations.flatMap(s => {
   const {origin, direction, front, out} = frameAt(s);
   const segments = slice(shoulderFaces, origin, direction)
