@@ -70,6 +70,33 @@ vec3 skinImage() {
 }
 `;
 
+// Finger joint creases, adapted from sleepy-character-lab lace.js (see
+// THIRD_PARTY_NOTICES.md). detail comes from bindHand: gate, signed distance to
+// the two bend joints (hand template units) and palm/back side. Meshes without
+// it read (0,0,0,1), so the gate is zero and nothing changes.
+const CREASES = `
+uniform float creaseStrength;
+varying vec4 vJoint;
+float skinGauss(float a) { return exp(-a * a); }
+void applyCreases(inout vec3 color) {
+  // Area now against area at rest: folds fade when stretched, gather when squeezed.
+  vec3 view = -vViewPosition;
+  float area = length(cross(dFdx(view), dFdy(view)));
+  float restArea = length(cross(dFdx(vRest), dFdy(vRest)));
+  float strain = clamp(area / max(restArea, 1e-12) - 1.0, -0.53, 0.53);
+  float dist = abs(vJoint.y) < abs(vJoint.z) ? vJoint.y : vJoint.z;
+  float knuckle = dist + 0.009 * (skinNoise(vRest * 40.0) - 0.5) + 0.007 * sin(70.0 * vRest.x);
+  float width = 0.011 + 0.34 * min(fwidth(knuckle), 0.04);
+  float crease = (skinGauss(knuckle / width) + 0.46 * skinGauss((knuckle - 0.041) / width)
+    + 0.29 * skinGauss((knuckle + 0.038) / width)) * 0.011 / width;
+  float ridge = skinGauss((knuckle + 0.017) / width);
+  float side = smoothstep(0.3, 0.91, abs(vJoint.w));
+  float amount = vJoint.x * creaseStrength;
+  color *= 1.0 + amount * side * (1.0 - 1.18 * strain) * (0.05 * ridge - 0.16 * crease);
+  color *= 1.0 - amount * skinGauss(dist / 0.16) * vec3(0.0, 0.07, 0.04);
+}
+`;
+
 const MAX_MARKS = 128;
 const MARKS = `
 uniform vec4 marks[${MAX_MARKS}];
@@ -83,13 +110,14 @@ export function applySkinTexture(Three, material, root) {
   // Only the selected variant is compiled, so the other one costs nothing per frame.
   let image = null, full = false;
   const scale = {value: 1};
+  const creaseStrength = {value: 1};
   // Marks are points in body space, so they never stretch and stay put when posed.
   const marks = {value: Array.from({length: MAX_MARKS}, () => new Three.Vector4())};
   const markColors = {value: Array.from({length: MAX_MARKS}, () => new Three.Color())};
   const markCount = {value: 0};
   material.customProgramCacheKey = () => image ? (full ? 'skin-full' : 'skin-image') : 'skin-procedural';
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, {marks, markColors, markCount});
+    Object.assign(shader.uniforms, {marks, markColors, markCount, creaseStrength});
     if (image) {
       shader.uniforms.skinMap = {value: image};
       shader.uniforms.skinScale = scale;
@@ -101,15 +129,16 @@ export function applySkinTexture(Three, material, root) {
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = skinPart;');
     }
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 restPosition;\nattribute vec4 skinTone;\nvarying vec3 vRest;\nvarying vec4 vTone;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = restPosition;\nvTone = skinTone;');
+      .replace('#include <common>', '#include <common>\nattribute vec3 restPosition;\nattribute vec4 skinTone;\nattribute vec4 detail;\nvarying vec4 vJoint;\nvarying vec3 vRest;\nvarying vec4 vTone;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = restPosition;\nvTone = skinTone;\nvJoint = detail;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${NOISE}${MARKS}${image ? (full ? FULL : IMAGE) : ''}`)
+      .replace('#include <common>', `#include <common>\n${NOISE}${CREASES}${MARKS}${image ? (full ? FULL : IMAGE) : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${image ? 'diffuseColor.rgb *= skinImage();' : GENERATED}
         ${image && full ? '' : `diffuseColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.76, 0.74), vTone.x);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.76, 0.68), vTone.z);
-        diffuseColor.rgb *= mix(vec3(1.0), vec3(1.09, 1.08, 1.07), vTone.w);`}`)
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(1.09, 1.08, 1.07), vTone.w);`}
+        applyCreases(diffuseColor.rgb);`)
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
         for (int i = 0; i < ${MAX_MARKS}; i++) {
           if (i >= markCount) break;
@@ -219,6 +248,8 @@ export function applySkinTexture(Three, material, root) {
     },
     // Export the current painted atlas; fall back to a clean UV layout before painting starts.
     template: () => canvas ?? drawTemplate(Three, meshes, islands),
+    /** 0 turns joint creases off, 1 is the default. */
+    setCreases(value) { creaseStrength.value = value; },
     /** Image repeats per scene unit. */
     setScale(value) { scale.value = value; }
   };
