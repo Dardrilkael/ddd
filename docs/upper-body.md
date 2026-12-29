@@ -35,6 +35,7 @@ node tools/measure-reference.mjs reference-materials/female-base-mesh-base_femal
 | `LANDMARKS` | `f` heights above floor, `s` distances from the shoulder joint | H |
 | `TRUNK` | f, centre depth, 13 radii from front (0°) to back (180°) every 15° | H |
 | `ARM` | s, lateral half-thickness, front half, back half, exponent | H, exponent unitless |
+| `SHOULDER` | s, section-centre lateral/anterior offsets, 72 radial contour samples at 5° spacing | H |
 | `LANDMARKS` | clavicle root, acromion/AC point, humeral joint, elbow, wrist | H |
 | `FINGERS`, `THUMB` | length, radius | H |
 | `DIGIT` | fraction of digit length, radius multiplier | unitless |
@@ -55,10 +56,10 @@ Adjusted by hand, so they differ from the reference:
   arm width is trimmed by up to 12%, because the reference A-pose is lowered to
   DDD's 12° pose (`FLANK_GAP`, `FLANK_SOFTNESS`). The anterior/posterior radii
   still follow the measured GLB shoulder sections.
-- The shoulder bridge is a Hermite blend through the measured humeral-head
-  section and the proximal-arm profile, then local bi-Laplacian fairing. Its
-  anterior, lateral and posterior radii are blended toward the combined GLB
-  shoulder sections; a symmetric Gaussian deltoid bump is not added.
+- The shoulder ring now uses the combined GLB shoulder surface profile:
+  26 axial stations, each with a measured section-centre offset and 72 radial
+  contour samples. The torso-to-arm bridge remains a Hermite loft and is
+  locally bi-Laplacian faired; no symmetric Gaussian deltoid bump is added.
 - The clavicle, acromion and trapezius fields are blended into the same continuous
   torso surface. The upper-arm, elbow, wrist and hand registration remain fixed.
 - Finger radius is capped to 46% of its knuckle slot and thumb radius to 0.0075 H.
@@ -69,12 +70,12 @@ Adjusted by hand, so they differ from the reference:
 ## Shoulder form controls
 
 `shoulderMuscle` defaults to `1.0` and accepts `0..1.5`. It blends the arm-only
-proximal profile toward six measured combined-shoulder sections from the GLB:
-lateral half-width, anterior radius and posterior radius at each humeral-axis
-station. A value of `1.0` uses the measured target sections; `0` retains the
-arm-only section; values above `1.0` extrapolate the correction. `shoulderRelief`
-controls the clavicle, acromion, scapular blade/spine and trapezius surface fields.
-The clavicle root and lateral AC/acromion landmark are measured from the GLB rig.
+ring toward the full angular contour measured from the combined GLB girdle and
+upper-arm surface. A value of `1.0` uses the extracted contour; `0` retains the
+arm-only profile; values above `1.0` extrapolate the contour difference.
+`shoulderRelief` controls the clavicle, acromion, scapular blade/spine and
+trapezius fields. Clavicle, acromion and humeral joint positions remain measured
+rig landmarks.
 
 ## Head and shoulder extraction
 
@@ -83,10 +84,16 @@ landmark. Each section is reduced to a 2D outer convex hull, then sampled along
 25 radial directions. Two restrained angular and vertical Laplacian passes
 reduce triangle-density noise; the source GLB itself is never smoothed or edited.
 
-The proximal arm is sampled densely from 2% through 34% of upper-arm length.
-Front and back radii are measured independently from the humeral axis, retaining
-the reference's anterior shoulder fullness. A light axial Laplacian pass
-regularizes section-to-section noise while preserving measured endpoints.
+The arm-only section table retains lateral/front/back radii for the tubular
+upper arm. In addition, the shoulder extractor selects vertices with combined
+clavicle, acromion and upper-arm skin influence above 0.08, slices perpendicular
+to the humeral axis at 26 stations from 2% to 52% of upper-arm length, and builds
+a local convex envelope from the section points. Each envelope is sampled at
+72 angular directions around its area centroid, preserving its offset from the
+bone axis and its asymmetric contour. One axial and one circular angular pass
+reduce triangulation noise. The convex envelope deliberately removes shallow
+concavities, so the resulting table is a close radial surface approximation,
+not a copy of the original triangulated patch.
 
 ## Construction
 
@@ -106,7 +113,7 @@ cap is hidden while attached.
 
 ## Limitations
 
-- No UVs, skin weights or joints; fixed pose with straight elbows. The head is a parametric radial loft of the measured silhouette, not a copy of the reference's facial rig or fine facial meshes.
+- No UVs, skin weights or joints; fixed pose with straight elbows. The 72-ray shoulder profile uses a convex section envelope and therefore does not preserve concave surface details or original triangle-level topology. The head is a parametric radial loft of the measured silhouette, not a copy of the reference's facial rig or fine facial meshes.
 - The armpit and finger webs are sharp creases, and a slight ridge remains on
   the deltoid.
 - Arms are left out of `body.meshes`, so skirt fitting ignores them. Skirt and
