@@ -1222,6 +1222,7 @@ export function createSoftSkin({
     if (Math.abs(next - elasticityMultiplier) < 1e-6) return elasticityMultiplier;
     elasticityMultiplier = next;
     rebuildTissue();
+    dynamics.tune(tissue.stiffnessScale, elasticityMultiplier);
     tuneStructures();
     return elasticityMultiplier;
   }
