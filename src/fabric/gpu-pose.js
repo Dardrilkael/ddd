@@ -44,22 +44,40 @@ vec3 turned(vec3 p) {
 }
 `;
   const materials = new Map();
+  const materialStates = new Map();
   const materialFor = source => {
     if (!materials.has(source)) {
       const material = source.clone();
-      material.onBeforeCompile = shader => {
+      // Keep the source material's skin-texture shader: procedural tone,
+      // projected images, the painted atlas, marks and crease uniforms.
+      material.onBeforeCompile = (shader, renderer) => {
+        source.onBeforeCompile?.call(source, shader, renderer);
         Object.assign(shader.uniforms, uniforms);
         shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\n' + HEADER)
+          .replace('#include <common>', '#include <common>\\n' + HEADER)
           .replace('#include <beginnormal_vertex>',
-            'blendBones();\nvec3 objectNormal = turned(vec3(normal));')
-          .replace('#include <begin_vertex>', 'vec3 transformed = turned(position + aBulge)\n'
+            'blendBones();\\nvec3 objectNormal = turned(vec3(normal));')
+          .replace('#include <begin_vertex>', 'vec3 transformed = turned(position + aBulge)\\n'
             + '  + 2.0 * (poseQ.w * poseD.xyz - poseD.w * poseQ.xyz + cross(poseQ.xyz, poseD.xyz));');
       };
-      material.customProgramCacheKey = () => 'gpu-pose-v1';
+      // Skin mode is owned by the original material and can change at runtime.
+      material.customProgramCacheKey = () =>
+        (source.customProgramCacheKey?.call(source) ?? '') + '|gpu-pose-v2';
+      material.needsUpdate = true;
       materials.set(source, material);
+      materialStates.set(source, {source, material, version: source.version});
     }
     return materials.get(source);
+  };
+  const syncMaterials = () => {
+    for (const state of materialStates.values()) {
+      state.material.color.copy(state.source.color);
+      if (state.version !== state.source.version) {
+        state.version = state.source.version;
+        // setImage() can replace the texture or switch procedural/image/atlas mode.
+        state.material.needsUpdate = true;
+      }
+    }
   };
 
   const items = parts.map(({source, weld}) => {
@@ -92,10 +110,14 @@ vec3 turned(vec3 p) {
     meshes: items.map(item => item.mesh),
     /** visible(k) says whether part k is drawn; null hides everything. */
     show(visible) {
+      syncMaterials();
       items.forEach(({mesh}, k) => { mesh.visible = Boolean(visible?.(k)); });
     },
+    /** Bring cloned materials in sync with the live source skin material. */
+    syncMaterials,
     /** offsets: rest-space shape changes of every welded vertex. */
     update(offsets) {
+      syncMaterials();
       bones.forEach(({q, t}, b) => {
         uniforms.uBoneQ.value[b].set(q.x, q.y, q.z, q.w);
         uniforms.uBoneD.value[b].set(

@@ -188,6 +188,28 @@ joints.update(time += 1 / 60);
 assert.ok(Math.abs(head.matrix.elements[14] - headRestMatrix.elements[14]) < 1e-6,
   'the head mesh returns to its rest transform');
 
+// GPU mode keeps a current CPU picking mirror and falls back while tools read all vertices.
+joints.gpu = true;
+joints.setPose({rightShoulder: 42});
+joints.update(time += 1 / 60);
+assert.equal(joints.usingGpu, true, 'GPU mode draws the posed body on the GPU');
+const cpuMirror = joints.meshes[0].geometry.getAttribute('position').array;
+const mirrorBeforeSync = cpuMirror.slice();
+joints.sync();
+assert.ok(cpuMirror.some((value, i) => Math.abs(value - mirrorBeforeSync[i]) > 1e-5),
+  'GPU mode refreshes the CPU mirror for texture painting/marking raycasts');
+joints.needsVertices = true;
+joints.update(time += 1 / 60);
+assert.equal(joints.usingGpu, false, 'full-vertex skin interaction temporarily selects CPU posing');
+joints.needsVertices = false;
+joints.update(time += 1 / 60);
+assert.equal(joints.usingGpu, true, 'GPU posing resumes after the full-vertex interaction');
+joints.gpu = false;
+joints.update(time += 1 / 60);
+assert.equal(joints.usingGpu, false, 'GPU off returns drawing to the CPU posed meshes');
+joints.setPose({});
+for (let i = 0; i < 4; i++) joints.update(time += 1 / 60);
+
 // The hand on screen must stay with the skeleton wrist when the shoulder is raised.
 for (const pose of [{rightShoulder: 85}, {rightShoulder: 60, rightShoulderSwing: 30, rightElbow: 45}]) {
   joints.setPose(pose);

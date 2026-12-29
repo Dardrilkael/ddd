@@ -33,6 +33,7 @@ jobs:
       - run: npm run test:hand-rig
       - run: npm run test:sdf-hand
       - run: npm run test:joints
+      - run: npm run test:gpu-pose
       - run: npm run test:hand-reach
       - run: npm run test:shoulder-girdle
       - run: npm run test:hand-motion
