@@ -453,7 +453,7 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
   const wrist = at(palmStart, 0, 0);
   const wristBoundary = wristLoop.map(v => mesh.points[v].slice());
   return {origin, axis, out, front, digits, elbow: at(L.elbow, 0, 0), wrist, wristBoundary,
-    shoulderEnd: s1, deltoidStation: DELTOID_STATION};
+    shoulderEnd: s1, deltoidStation: DELTOID_STATION, shoulderPoseTrim};
 }
 
 /**
@@ -622,7 +622,7 @@ export function createUpperBodyGeometry({
   geometry.name = 'Parametric upper body';
   geometry.userData.bodySurface = {
     kind: 'upper-body', columns: COLUMNS, stature, floorZ, seamHeightH: f0, shoulderMuscle, shoulderRelief,
-    shoulderPoseTrim,
+    shoulderPoseTrim: right.shoulderPoseTrim,
     shoulderLoftEndH: right.shoulderEnd, deltoidStationH: right.deltoidStation,
     // Kept so that other arm angles can be generated with the same layout.
     seam,
