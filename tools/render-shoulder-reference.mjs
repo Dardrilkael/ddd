@@ -118,7 +118,8 @@ try {
       alignedPose: '43-degree arm abduction',
       coordinateMapping: 'GLB (+Y up, +Z front, +X left) -> DDD (+Z up, +Y front, -X left)'
     },
-    browserErrors: errors,\n    consoleErrors
+    browserErrors: errors,
+    consoleErrors
   }, null, 2) + '\\n');
   console.log('GLB shoulder comparison renders completed.');
   console.log(JSON.stringify(info, null, 2));
