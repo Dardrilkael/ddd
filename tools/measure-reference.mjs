@@ -459,7 +459,7 @@ export const LANDMARKS = Object.freeze({
 ${Object.entries(landmarks).map(([k, v]) => '  ' + k + ': ' + n(v)).join(',\n')}
 });
 
-// [f, centreDepth, radius at 0, 15, ... 180 degrees from front]
+// [f, centreDepth, radius at 0, 7.5, ... 180 degrees from front]
 export const TRUNK = Object.freeze([
 ${table(trunk)}
 ]);
