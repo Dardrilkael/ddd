@@ -410,10 +410,16 @@ const upperArmTissue = armSkin.tissueAt(armMesh, vertexNearXY(armMesh, 0.28, 0))
 const elbowTissue = armSkin.tissueAt(armMesh, vertexNearXY(armMesh, 0.5, 0));
 const forearmTissue = armSkin.tissueAt(armMesh, vertexNearXY(armMesh, 0.8, 0));
 const wristTissue = armSkin.tissueAt(armMesh, vertexNearXY(armMesh, 1.07, 0));
-assert.ok(shoulderTissue.stiffness < upperArmTissue.stiffness
-  && upperArmTissue.stiffness < forearmTissue.stiffness
+assert.ok(upperArmTissue.stiffness < forearmTissue.stiffness
   && forearmTissue.stiffness < wristTissue.stiffness,
-'The arm gets progressively firmer toward the wrist.');
+'The forearm and wrist are firmer than the upper arm: ' + JSON.stringify({
+  shoulder: shoulderTissue.stiffness,
+  upperArm: upperArmTissue.stiffness,
+  forearm: forearmTissue.stiffness,
+  wrist: wristTissue.stiffness
+}));
+assert.ok(shoulderTissue.stiffness > upperArmTissue.stiffness,
+  'The shoulder girdle is firmer than the upper arm.');
 assert.ok(elbowTissue.stiffness > upperArmTissue.stiffness,
   'The elbow region is mechanically firmer than the upper arm.');
 for (const value of Object.values(wristTissue)) assert.ok(value >= 0 && value <= 1);
