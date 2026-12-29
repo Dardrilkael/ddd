@@ -450,7 +450,11 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
   // occupying the same space while keeping the parametric body manifold.
   mesh.faces.splice(legacyHandFaceStart);
   mesh.points.splice(legacyHandPointStart);
-  mesh.close(wristLoop, at(palmStart, 0, 0));
+  // Cap through a hair-thin rim. Its area is tiny, so the flat cap no longer
+  // bends the normals of the forearm's last ring into a dark groove.
+  const capCentre = at(palmStart, 0, 0);
+  const rim = mesh.loft(wristLoop, 1, (r, j) => mix(mesh.points[wristLoop[j]], capCentre, 0.004)).at(-1);
+  mesh.close(rim, capCentre);
   const wrist = at(palmStart, 0, 0);
   const wristBoundary = wristLoop.map(v => mesh.points[v].slice());
   return {origin, axis, out, front, digits, elbow: at(L.elbow, 0, 0), wrist, wristBoundary,
