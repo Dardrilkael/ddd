@@ -26,6 +26,7 @@
     "test:hand-motion": "node tools/test-hand-motion.mjs",
     "test:gpu-pose": "node tools/test-gpu-pose.mjs",
     "test:gpu-webgl": "node tools/test-gpu-webgl.mjs",
+    "test:gpu-webgl:real": "node tools/test-gpu-webgl.mjs --require-body",
     "test:gpu-jiggle": "node tools/test-gpu-jiggle.mjs"
   },
   "dependencies": {

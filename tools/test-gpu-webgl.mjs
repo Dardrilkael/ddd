@@ -59,21 +59,39 @@ try {
   page.on('requestfailed', request => errors.push(
     'REQUEST FAILED: ' + request.url() + ' :: ' + request.failure()?.errorText
   ));
-  await page.goto('http://127.0.0.1:' + server.address().port + '/tools/gpu-pose-smoke.html', {
+  const requireBody = process.argv.includes('--require-body');
+  if (requireBody && !fs.existsSync(path.join(root, 'body-surface-data.json'))) {
+    throw new Error('Missing root body-surface-data.json. Keep this local payload in the project root.');
+  }
+  await page.goto('http://127.0.0.1:' + server.address().port
+    + '/tools/gpu-pose-smoke.html' + (requireBody ? '?requireBody=1' : ''), {
     waitUntil: 'load',
     timeout: 45000
   });
   await page.waitForFunction(() => Boolean(window.__GPU_POSE_SMOKE__), null, {timeout: 30000});
   const result = await page.evaluate(() => window.__GPU_POSE_SMOKE__);
-  assert.deepEqual(result.sourceVisible, [false, false, false],
-    'CPU source torso and legs should be hidden while GPU replacements are drawn');
-  assert.deepEqual(result.gpuVisible, [true, true, true],
-    'GPU replacements for the torso and both legs must all be visible');
-  assert.equal(result.gpuNames.length, 3);
+  assert.ok(result.sourceCount >= 3, 'joint posing must include the torso and limb meshes');
+  assert.equal(result.sourceVisible.length, result.sourceCount);
+  assert.ok(result.sourceVisible.every(visible => !visible),
+    'CPU source meshes should be hidden while posed copies are drawn');
+  assert.equal(result.gpuVisible.length, result.sourceCount);
+  assert.equal(result.gpuNames.length, result.sourceCount);
+  assert.ok(result.gpuVisible.every(Boolean), 'all GPU replacement meshes must be visible');
+  assert.equal(result.cpuVisible.length, result.sourceCount);
+  assert.ok(result.cpuVisible.every(visible => !visible),
+    'CPU posed copies should be hidden while GPU posing is active');
+  if (requireBody) {
+    assert.equal(result.bodyDataLoaded, true, 'real body-surface-data.json must be loaded');
+  }
+  assert.equal(result.usingGpu, true,
+    'GPU pose must remain active; automatic CPU fallback detected: ' + JSON.stringify(result.gpuError));
+  assert.equal(result.gpuError, null,
+    'real GPU pose diverged from CPU and triggered fallback: ' + JSON.stringify(result.gpuError));
   assert.ok(result.materialCount > 0, 'WebGL must compile the GPU skin material');
   assert.equal(result.glError, 0, 'WebGL must render without a GL error');
   assert.ok(result.foregroundPixels > 300, 'the GPU joint-pose meshes must draw visible pixels');
-  assert.ok(result.comparison.worst < 0.002 && result.comparison.mean < 0.0002,
+  assert.ok(result.comparison
+      && result.comparison.worst < 0.002 && result.comparison.mean < 0.0002,
     'GPU joint positions must match the CPU reference: ' + JSON.stringify(result.comparison));
   assert.deepEqual(errors, [], 'GPU shader compilation and rendering must not log browser errors');
   console.log('GPU skinning WebGL render passed:', JSON.stringify(result));
