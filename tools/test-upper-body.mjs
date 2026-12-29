@@ -186,6 +186,12 @@ for (let i = 0; i < headGeometry.index.count; i += 3) {
 headGeometry.dispose();
 checkTopology(standalone, 'standalone');
 checkShape(standalone);
+assert.ok(Math.abs(standalone.userData.bodySurface.shoulderPoseTrim - 0.12) < 1e-8,
+  '12-degree rest pose retains the full 12% proximal lateral clearance trim');
+const referencePose = createUpperBodyGeometry({abductionDegrees: 43});
+assert.ok(Math.abs(referencePose.userData.bodySurface.shoulderPoseTrim) < 1e-8,
+  '43-degree GLB comparison pose disables the low-abduction clearance trim');
+referencePose.dispose();
 assert.equal(standalone.userData.bodySurface.shoulderMuscle, 1,
   'the default shoulder cap uses the full reference-calibrated mass');
 
