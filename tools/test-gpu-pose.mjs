@@ -29,10 +29,10 @@ source.onBeforeCompile = shader => {
   });
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>',
-      '#include <common>\\nattribute vec3 restPosition;\\nattribute vec4 skinTone;\\nvarying vec3 vRest;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\\nvRest = restPosition;');
+      '#include <common>\nattribute vec3 restPosition;\nattribute vec4 skinTone;\nvarying vec3 vRest;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = restPosition;');
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\\nuniform int markCount;\\nuniform sampler2D skinMap;');
+    .replace('#include <common>', '#include <common>\nuniform int markCount;\nuniform sampler2D skinMap;');
 };
 source.customProgramCacheKey = () => 'skin-' + mode;
 const mesh = new THREE.Mesh(geometry, source);
@@ -81,14 +81,14 @@ const shader = {
     '  #include <beginnormal_vertex>',
     '  #include <begin_vertex>',
     '}'
-  ].join('\\n'),
+  ].join('\n'),
   fragmentShader: [
     '#include <common>',
     'void main() {',
     '  #include <color_fragment>',
     '  gl_FragColor = vec4(1.0);',
     '}'
-  ].join('\\n')
+  ].join('\n')
 };
 material.onBeforeCompile(shader, {});
 assert.equal(hookCalls, 1, 'the original skin-texture shader hook is retained');
@@ -98,9 +98,9 @@ assert.match(shader.vertexShader, /attribute vec3 restPosition/);
 assert.match(shader.vertexShader, /attribute vec4 skinTone/);
 assert.match(shader.vertexShader, /varying vec3 vRest/);
 assert.match(shader.vertexShader, /attribute float aWeld/);
-assert.match(shader.vertexShader, /texelFetch\\(uPosed, weldCell\\(\\), 0\\)/);
-assert.match(shader.vertexShader, /texelFetch\\(uNormals, here, 0\\)/);
-assert.ok(!shader.vertexShader.includes('\\\\n'),
+assert.match(shader.vertexShader, /texelFetch\(uPosed, weldCell\(\), 0\)/);
+assert.match(shader.vertexShader, /texelFetch\(uNormals, here, 0\)/);
+assert.ok(!shader.vertexShader.includes('\\n'),
   'GPU shader source contains actual line breaks rather than literal backslash-n tokens');
 assert.ok(shader.vertexShader.includes('uniform highp sampler2D uPosed'));
 assert.match(shader.fragmentShader, /uniform int markCount/);

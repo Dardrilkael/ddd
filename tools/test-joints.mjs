@@ -18,6 +18,15 @@ head.position.set(0, 0, 3.0);
 bodyGroup.add(...meshes, head);
 const before = meshes.map(m => m.geometry.getAttribute('position').array.slice());
 const joints = createJoints({THREE, bodyGroup, meshes, head});
+// Node regression: exercise GPU-mode scheduling and CPU picking mirrors without
+// requiring a native WebGL context. Real shader compilation is tested separately.
+joints.renderer = {
+  extensions: {has: name => name === 'EXT_color_buffer_float'},
+  getRenderTarget: () => null,
+  setRenderTarget: () => {},
+  render: () => {},
+  readRenderTargetPixels: (_target, _x, _y, _width, _height, pixels) => pixels.fill(0)
+};
 const headRestMatrix = head.matrix.clone();
 
 let time = 0;
