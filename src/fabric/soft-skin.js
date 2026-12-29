@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {createBodyDynamics} from './body-dynamics.js';
+import {createBodyStructures} from './body-structures.js';
 import {createBodyZones} from './body-zones.js';
 
 // Hand outline in the tangent plane, [across, up] in scene units (about 4.5 per metre).
@@ -544,6 +545,43 @@ export function createSoftSkin({
 
   assignTissue();
 
+  // Fiber directions are authored once from each region's anatomical axis.
+  // The mirrored arm uses the opposite X direction on the left side.
+  const fiberAxes = new Float32Array(vertexCount * 3);
+  for (const slot of slots) {
+    const direction = slot.armProfile?.direction;
+    for (let local = 0; local < slot.count; local++) {
+      const index = slot.base + local, o = index * 3;
+      const name = TISSUE_NAMES[regionOfVertex[index]];
+      if (direction && ['arm', 'shoulder', 'upperArm', 'elbow', 'forearm', 'wrist'].includes(name)) {
+        const side = rest[o] < 0 ? -1 : 1;
+        fiberAxes[o] = direction[0] * side;
+        fiberAxes[o + 1] = direction[1];
+        fiberAxes[o + 2] = direction[2];
+      } else {
+        // The torso and lower limbs use their longitudinal (Z-up) axis.
+        fiberAxes[o + 2] = 1;
+      }
+    }
+  }
+  const structures = createBodyStructures({
+    rest,
+    count: vertexCount,
+    regionOfVertex,
+    regionNames: TISSUE_NAMES,
+    edgePairs: links,
+    edgeCount,
+    fiberAxes
+  });
+  const structureStiffness = new Float32Array(TISSUE_NAMES.length);
+  function tuneStructures() {
+    for (let i = 0; i < TISSUE_NAMES.length; i++) {
+      structureStiffness[i] = tissueTable[TISSUE_NAMES[i]].stiffness;
+    }
+    structures.tune(structureStiffness, tissue.stiffnessScale);
+  }
+  tuneStructures();
+
   // Whole-body momentum, layered under the fine press and garment response.
   const dynamics = createBodyDynamics(rest, vertexCount, i => TISSUE_NAMES[regionOfVertex[i]],
     neighbourStart, neighbour);
@@ -978,6 +1016,7 @@ export function createSoftSkin({
     let iterations = 0;
     while (accumulator >= FIXED_STEP && iterations < MAX_SUBSTEPS) {
       applyPresses(FIXED_STEP);
+      structures.step(FIXED_STEP, displacement, velocity, awake, wake);
       integrate(FIXED_STEP);
       dynamics.step(FIXED_STEP);
       accumulator -= FIXED_STEP;
@@ -1115,6 +1154,7 @@ export function createSoftSkin({
 
   function reset() {
     dynamics.reset();
+    structures.reset();
     zones.reset();
     dynamicsShown = false;
     bulk.fill(0);
@@ -1170,6 +1210,7 @@ export function createSoftSkin({
     tissue = softSkinTissue(value);
     rebuildTissue();
     dynamics.tune(tissue.stiffnessScale);
+    tuneStructures();
     return tissue.firmness;
   }
 
@@ -1185,6 +1226,7 @@ export function createSoftSkin({
     }
     assignTissue();
     dynamics.tune(tissue.stiffnessScale);
+    tuneStructures();
   }
 
   /** Name of the body part one vertex belongs to; see SKIN_TISSUE. */
@@ -1259,6 +1301,7 @@ export function createSoftSkin({
     get tissue() { return tissue; },
     get regions() { return {...regionCounts}; },
     get maxDepth() { return maxDepth; },
+    get structures() { return structures.metrics; },
     get metrics() {
       return {
         vertexCount,
