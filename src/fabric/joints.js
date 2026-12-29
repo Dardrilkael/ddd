@@ -549,6 +549,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   let trunkSample = null; // every third trunk vertex, made on first use
   let anchorIds = [], probe = null, probeKey = '';
   let wantGpu = false, needFull = false, onGpu = false, gpu = null, renderer = null;
+  let gpuValidationPending = false, gpuError = null;
   const probeList = () => {
     trunkSample ??= trunk.filter((_, i) => i % 3 === 0);
     const linked = followers.ids();
@@ -891,8 +892,20 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     updateBones();
     updateHeadPose();
     present(wantGpu && !needFull && renderer !== null);
-    if (onGpu) bendProbe();
-    else {
+    if (onGpu) {
+      bendProbe();
+      if (gpuValidationPending) {
+        gpuValidationPending = false;
+        const error = compareGpu();
+        if (error && (error.worst > 0.002 || error.mean > 0.0002)) {
+          gpuError = error;
+          wantGpu = false;
+          console.warn('GPU pose differs from the CPU reference; falling back to CPU posing.', error);
+          present(false);
+          for (let i = 0; i < n * 3; i++) bare[i] = target[i] - touch[i];
+        }
+      }
+    } else {
       deform();
       for (let i = 0; i < n * 3; i++) bare[i] = target[i] - touch[i];
     }
@@ -1010,8 +1023,10 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     /** Assign the renderer only when float color render targets are supported. */
     set renderer(value) {
       renderer = value?.extensions?.has?.("EXT_color_buffer_float") ? value : null;
+      gpuValidationPending = Boolean(renderer?.isWebGLRenderer);
     },
     get canUseGpu() { return renderer !== null; },
+    get gpuError() { return gpuError; },
     /** Maximum and mean positional difference between GPU output and CPU reference. */
     compareGpu() {
       if (!onGpu || !gpu) return null;
@@ -1027,7 +1042,14 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       return {worst, mean: total / n};
     },
     /** Bend the drawn body on the graphics card. */
-    set gpu(on) { wantGpu = Boolean(on); },
+    set gpu(on) {
+      const next = Boolean(on);
+      if (next && !wantGpu) {
+        gpuError = null;
+        gpuValidationPending = Boolean(renderer?.isWebGLRenderer);
+      }
+      wantGpu = next;
+    },
     get gpu() { return wantGpu; },
     /** True while something reads every posed vertex, which needs the processor. */
     set needsVertices(on) { needFull = Boolean(on); },

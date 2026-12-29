@@ -213,16 +213,21 @@ const gpuPoseButton = $('gpuPose');
 function syncGpuPoseButton() {
   const requested = joints.gpu;
   const drawing = joints.usingGpu;
-  gpuPoseButton.textContent = !requested ? 'GPU pose: off'
-    : drawing ? 'GPU pose: on'
-      : joints.active && joints.needsVertices ? 'GPU pose: on · CPU edit'
-        : 'GPU pose: on · waiting';
+  const failure = joints.gpuError;
+  gpuPoseButton.textContent = failure ? 'GPU pose: CPU fallback'
+    : !requested ? 'GPU pose: off'
+      : drawing ? 'GPU pose: on'
+        : joints.active && joints.needsVertices ? 'GPU pose: on · CPU edit'
+          : 'GPU pose: on · waiting';
   gpuPoseButton.setAttribute('aria-pressed', String(requested));
-  gpuPoseButton.title = requested && !drawing
-    ? joints.needsVertices
-      ? 'GPU skinning is temporarily paused while an interaction needs every posed vertex.'
-      : 'GPU skinning starts when a body pose is active.'
-    : '';
+  gpuPoseButton.title = failure
+    ? 'GPU/CPU positional mismatch: max ' + failure.worst.toFixed(5)
+      + ', mean ' + failure.mean.toFixed(5) + '. CPU posing is active.'
+    : requested && !drawing
+      ? joints.needsVertices
+        ? 'GPU skinning is temporarily paused while an interaction needs every posed vertex.'
+        : 'GPU skinning starts when a body pose is active.'
+      : '';
 }
 gpuPoseButton.addEventListener('click', () => {
   joints.gpu = !joints.gpu;
