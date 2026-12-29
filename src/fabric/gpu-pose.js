@@ -264,6 +264,7 @@ export function createGpuPose({THREE, renderer, bodyGroup, parts, bones, data}) 
   });
 
   return {
+    meshes: items,
     /** visible(k) says whether part k is drawn; null hides everything. */
     show(visible) {
       syncMaterials();

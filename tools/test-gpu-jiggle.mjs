@@ -16,6 +16,16 @@ function simulate(gpuEnabled) {
   group.add(mesh);
   const skin = createSoftSkin({THREE, meshes: [mesh]});
   const joints = createJoints({THREE, bodyGroup: group, meshes: [mesh]});
+  // The particle-motion regression is Node-only. A pass-through renderer stub
+  // exercises GPU-mode scheduling; real shader compilation is covered by
+  // test:gpu-webgl in Chromium/SwiftShader.
+  joints.renderer = {
+    extensions: {has: name => name === 'EXT_color_buffer_float'},
+    getRenderTarget: () => null,
+    setRenderTarget: () => {},
+    render: () => {},
+    readRenderTargetPixels: (_target, _x, _y, _width, _height, pixels) => pixels.fill(0)
+  };
   joints.anchors = skin.anchors;
   joints.gpu = gpuEnabled;
 
