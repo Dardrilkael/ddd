@@ -9,6 +9,13 @@
  * s is distance along the arm from the shoulder joint.
  */
 export const LANDMARKS = Object.freeze({
+  // Measured from the clavicle root and lateral AC/shoulder01 joint in the GLB.
+  clavicle: 0.80217,
+  clavicleX: 0.01471,
+  clavicleDepth: 0.01343,
+  acromion: 0.81387,
+  acromionX: 0.05762,
+  acromionDepth: 0.01348,
   shoulderJoint: 0.79237,
   shoulderJointX: 0.0973,
   shoulderJointDepth: 0.01302,
