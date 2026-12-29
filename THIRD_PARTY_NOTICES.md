@@ -7,6 +7,7 @@ The following DDD files are derived from and adapt code from
 
 - `src/fabric/upper-body/sdf-hand.js` — signed-distance hand surface extraction and nail construction, adapted from `arm.js`.
 - `src/fabric/upper-body/sdf-hand-rig.js` — hand motion and skin binding, adapted from `hand.js`.
+- `src/fabric/nail-texture.js` — nail shading, adapted from `lace.js` (commit `e37f71d`).
 - `src/fabric/skin-texture.js` — finger joint crease shading, adapted from `lace.js`
   (source commit `e37f71d`).
 

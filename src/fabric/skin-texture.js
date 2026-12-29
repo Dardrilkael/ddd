@@ -86,14 +86,14 @@ void applyCreases(inout vec3 color) {
   float strain = clamp(area / max(restArea, 1e-12) - 1.0, -0.53, 0.53);
   float dist = abs(vJoint.y) < abs(vJoint.z) ? vJoint.y : vJoint.z;
   float knuckle = dist + 0.009 * (skinNoise(vRest * 40.0) - 0.5) + 0.007 * sin(70.0 * vRest.x);
-  float width = 0.011 + 0.34 * min(fwidth(knuckle), 0.04);
+  float width = 0.02 + 0.34 * min(fwidth(knuckle), 0.04);
   float crease = (skinGauss(knuckle / width) + 0.46 * skinGauss((knuckle - 0.041) / width)
-    + 0.29 * skinGauss((knuckle + 0.038) / width)) * 0.011 / width;
+    + 0.29 * skinGauss((knuckle + 0.038) / width)) * 0.02 / width;
   float ridge = skinGauss((knuckle + 0.017) / width);
   float side = smoothstep(0.3, 0.91, abs(vJoint.w));
   float amount = vJoint.x * creaseStrength;
-  color *= 1.0 + amount * side * (1.0 - 1.18 * strain) * (0.05 * ridge - 0.16 * crease);
-  color *= 1.0 - amount * skinGauss(dist / 0.16) * vec3(0.0, 0.07, 0.04);
+  color *= 1.0 + amount * side * (1.0 - 1.18 * strain) * (0.12 * ridge - 0.34 * crease);
+  color *= 1.0 - amount * skinGauss(dist / 0.16) * vec3(0.0, 0.13, 0.09);
 }
 `;
 

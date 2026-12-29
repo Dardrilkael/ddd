@@ -4,6 +4,7 @@
  * The forearms terminate in buried wrist caps; visible palms and fingers are
  * supplied exclusively by the separately attached SDF hand surfaces.
  */
+import {applyNailTexture} from '../nail-texture.js';
 import * as THREE from 'three';
 import {ARM, DIGIT, FINGERS, HEAD, LANDMARKS as L, SHOULDER, THUMB, TRUNK} from './profiles.js';
 import {createCurve} from './spline.js';
@@ -889,6 +890,7 @@ function attachSdfHands(Three, bodyGroup, bodyGeometry, material) {
     color: 0xc9aaa3, roughness: 0.43, metalness: 0,
     clearcoat: 0.14, clearcoatRoughness: 0.34, side: Three.DoubleSide
   });
+  applyNailTexture(nailMaterial);
   const hands = [];
   try {
     for (const side of ['right', 'left']) {
