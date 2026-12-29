@@ -51,8 +51,10 @@ arm sections, finger lengths and radii.
 
 Adjusted by hand, so they differ from the reference:
 
-- The side of the trunk is eased inward below the armpit, because the arms were
-  lowered from ~43° to 12° (`FLANK_GAP`, `FLANK_SOFTNESS`).
+- The side of the trunk is eased inward below the armpit, and proximal lateral
+  arm width is trimmed by up to 12%, because the reference A-pose is lowered to
+  DDD's 12° pose (`FLANK_GAP`, `FLANK_SOFTNESS`). The anterior/posterior radii
+  still follow the measured GLB shoulder sections.
 - The shoulder bridge is a Hermite blend through the measured humeral-head
   section and the proximal-arm profile, then local bi-Laplacian fairing. Its
   anterior, lateral and posterior radii are blended toward the combined GLB
