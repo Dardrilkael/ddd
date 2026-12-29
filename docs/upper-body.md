@@ -52,10 +52,10 @@ arm sections, finger lengths and radii.
 
 Adjusted by hand, so they differ from the reference:
 
-- The side of the trunk is eased inward below the armpit, and proximal lateral
-  arm width is trimmed by up to 12%, because the reference A-pose is lowered to
-  DDD's 12° pose (`FLANK_GAP`, `FLANK_SOFTNESS`). The anterior/posterior radii
-  still follow the measured GLB shoulder sections.
+- The side of the trunk is eased inward below the armpit. Proximal lateral
+  arm width receives up to 12% pose clearance at DDD's 12° rest pose, fading
+  smoothly to zero at the GLB's approximately 43° A-pose. The anterior/posterior
+  radii and shoulder contour continue to follow the measured GLB sections.
 - The shoulder ring now uses the combined GLB shoulder surface profile:
   26 axial stations, each with a measured section-centre offset and 72 radial
   contour samples. The torso-to-arm bridge remains a Hermite loft and is
