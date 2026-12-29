@@ -164,6 +164,7 @@ smoothColumns(trunk, 1);
 
 // --- Arm (left side of the reference is +X) ----------------------------------
 const [shoulder, elbow, wrist] = ['upperarm01.L', 'lowerarm01.L', 'wrist.L'].map(joint);
+const [clavicle, acromion] = ['clavicle.L', 'shoulder01.L'].map(joint);
 const mcp = [2, 3, 4, 5].map(k => joint('finger' + k + '-1.L'));
 const handAxis = unit(sub(scale(mcp.reduce(add), 0.25), wrist));
 const upper = norm(sub(elbow, shoulder)), fore = norm(sub(wrist, elbow));
@@ -286,6 +287,12 @@ const topSlice = slice(faces, [shoulder[0] - 0.02, 0, 0], [1, 0, 0]).flat();
 const shoulderTop = (Math.max(...topSlice.map(p => p[1])) - floor) / stature;
 
 const landmarks = {
+  clavicle: (clavicle[1] - floor) / stature,
+  clavicleX: clavicle[0] / stature,
+  clavicleDepth: clavicle[2] / stature,
+  acromion: (acromion[1] - floor) / stature,
+  acromionX: acromion[0] / stature,
+  acromionDepth: acromion[2] / stature,
   shoulderJoint: (shoulder[1] - floor) / stature,
   shoulderJointX: shoulder[0] / stature,
   shoulderJointDepth: shoulder[2] / stature,
