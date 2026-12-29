@@ -86,13 +86,19 @@
     referenceRoot.matrix.copy(referenceTransform);
     const referenceGeometry = body.geometry.clone();
     const referenceMaterial = new THREE.MeshBasicMaterial({
-      color: 0x2456b8, wireframe: true, transparent: true, opacity: 0.72, side: THREE.DoubleSide
+      color: 0x2456b8,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.62,
+      side: THREE.DoubleSide,
+      depthTest: false,
+      depthWrite: false
     });
     const referenceMesh = new THREE.Mesh(referenceGeometry, referenceMaterial);
     referenceMesh.matrixAutoUpdate = false;
     referenceMesh.matrix.copy(bodyWorld);
     referenceMesh.frustumCulled = false;
-    referenceRoot.add(referenceMesh);
+    referenceMesh.renderOrder = 10;\n    referenceRoot.add(referenceMesh);
     scene.add(referenceRoot);
     scene.updateMatrixWorld(true);
 
