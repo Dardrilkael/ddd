@@ -134,11 +134,12 @@ DDD's lower-abduction procedural pose.
 ## Implemented shoulder iterations
 
 1. The shoulder loft ends at 42% of the measured shoulder-to-elbow length (`0.42 * LANDMARKS.elbow`), approximately 0.061 H, with 28 loft rows.
-2. The bridge crown now passes through the measured proximal humeral section at about 0.0146 H from the joint, keeping the crown close to the humeral head while preserving a stable loft.
-3. The former 0.009 H symmetric Gaussian deltoid offset has been removed. At six stations from 0.003 H to 0.075 H, the arm-only profile is blended toward the GLB's combined girdle section bounds: lateral half-width, anterior radius and posterior radius. This preserves the measured proximal anterior fullness while the posterior radius remains larger farther down the arm.
-4. The 12% proximal lateral trim is retained as a pose-specific clearance adjustment because the GLB is in an approximately 43-degree A-pose while DDD uses 12 degrees. It applies only to lateral half-width; the anterior and posterior radii blend to the measured GLB sections.
-5. The clavicle root and lateral `shoulder01.L` joint remain measured rig landmarks. The clavicle sweep is interpolated between them; lateral acromial and posterior neck-to-acromion trapezius fields remain continuous.
-6. The original torso opening, arm axis, shoulder origin, elbow, wrist and SDF hand registration remain unchanged. `tools/test-upper-body.mjs` checks the cap station, the bounded profile blend, manifold topology and unchanged distal registration.
+2. The bridge crown passes through the proximal humeral section at about 0.0146 H from the joint.
+3. The symmetric Gaussian deltoid bump and six-radius `SHOULDER_SECTION` approximation have been removed. They are replaced by `SHOULDER`: 26 measured humeral-axis stations from 0.00293 H to 0.07607 H, each with a two-dimensional section-centre offset and 72 radial samples at 5-degree intervals.
+4. The extractor selects the combined clavicle/acromion/upper-arm influence region (total skin weight at least 0.08), slices perpendicular to the humeral axis, creates a local convex envelope, and samples that envelope around its area centroid. One axial and one circular angular smoothing pass reduce triangulation noise. The convex envelope is a deliberate approximation; it removes local concavities and does not reproduce the original GLB triangle topology.
+5. The runtime interpolates the radial contour both axially and angularly, then transforms it into DDD's humeral frame. The 12% proximal lateral trim remains a separate pose-clearance adjustment because the GLB is in an approximately 43-degree A-pose while DDD uses 12 degrees.
+6. The clavicle root and lateral `shoulder01.L` joint remain measured rig landmarks. The clavicle sweep is interpolated between them; lateral acromial and posterior neck-to-acromion trapezius fields remain continuous.
+7. The original torso opening, arm axis, shoulder origin, elbow, wrist and SDF hand registration remain unchanged. `tools/test-upper-body.mjs` checks the profile dimensions, centre offsets, topology, self-intersections and unchanged distal registration.
 
 ## Remaining validation
 
