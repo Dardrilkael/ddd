@@ -19,6 +19,10 @@ import {attachUpperBody} from '../src/fabric/upper-body/upper-body.js';
 import {createHandRig} from '../src/fabric/hand-rig.js';
 import {createJoints} from '../src/fabric/joints.js';
 
+window.addEventListener('error', event => { window.__GPU_POSE_FAILURE__ = event.message; });
+window.addEventListener('unhandledrejection', event => {
+  window.__GPU_POSE_FAILURE__ = event.reason?.stack ?? String(event.reason);
+});
 const requireBody = new URL(location.href).searchParams.has('requireBody');
 const renderer = new THREE.WebGLRenderer({antialias: false, preserveDrawingBuffer: true});
 renderer.setSize(256, 256);

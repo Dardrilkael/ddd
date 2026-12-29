@@ -68,9 +68,24 @@ try {
     waitUntil: 'load',
     timeout: 45000
   });
-  await page.waitForFunction(() => Boolean(window.__GPU_POSE_SMOKE__), null, {timeout: 30000});
-  const result = await page.evaluate(() => window.__GPU_POSE_SMOKE__);
+  await page.waitForFunction(() =>
+    Boolean(window.__GPU_POSE_SMOKE__ || window.__GPU_POSE_FAILURE__), null, {timeout: 30000});
+  const pageResult = await page.evaluate(() => ({
+    smoke: window.__GPU_POSE_SMOKE__ ?? null,
+    failure: window.__GPU_POSE_FAILURE__ ?? null
+  }));
+  assert.equal(pageResult.failure, null, 'GPU browser setup failed: ' + pageResult.failure);
+  const result = pageResult.smoke;
+  assert.ok(result, 'GPU browser setup did not produce diagnostics');
+  console.log('GPU pose diagnostics:', JSON.stringify(result));
   assert.ok(result.sourceCount >= 3, 'joint posing must include the torso and limb meshes');
+  if (requireBody) {
+    assert.equal(result.bodyDataLoaded, true, 'real body-surface-data.json must be loaded');
+  }
+  assert.equal(result.gpuError, null,
+    'real GPU pose diverged from CPU and triggered fallback: ' + JSON.stringify(result.gpuError));
+  assert.equal(result.usingGpu, true,
+    'GPU pose must remain active; automatic CPU fallback detected: ' + JSON.stringify(result.gpuError));
   assert.equal(result.sourceVisible.length, result.sourceCount);
   assert.ok(result.sourceVisible.every(visible => !visible),
     'CPU source meshes should be hidden while posed copies are drawn');
@@ -80,13 +95,6 @@ try {
   assert.equal(result.cpuVisible.length, result.sourceCount);
   assert.ok(result.cpuVisible.every(visible => !visible),
     'CPU posed copies should be hidden while GPU posing is active');
-  if (requireBody) {
-    assert.equal(result.bodyDataLoaded, true, 'real body-surface-data.json must be loaded');
-  }
-  assert.equal(result.usingGpu, true,
-    'GPU pose must remain active; automatic CPU fallback detected: ' + JSON.stringify(result.gpuError));
-  assert.equal(result.gpuError, null,
-    'real GPU pose diverged from CPU and triggered fallback: ' + JSON.stringify(result.gpuError));
   assert.ok(result.materialCount > 0, 'WebGL must compile the GPU skin material');
   assert.equal(result.glError, 0, 'WebGL must render without a GL error');
   assert.ok(result.foregroundPixels > 300, 'the GPU joint-pose meshes must draw visible pixels');
