@@ -53,11 +53,12 @@ Adjusted by hand, so they differ from the reference:
 
 - The side of the trunk is eased inward below the armpit, because the arms were
   lowered from ~43° to 12° (`FLANK_GAP`, `FLANK_SOFTNESS`).
-- The upper arm near the shoulder is slimmed laterally by up to 12%.
-- The shoulder is a Hermite blend through a dense, measured proximal-arm
-  profile, then local bi-Laplacian fairing. Its deltoid cap has separate anterior,
-  middle and posterior influence lobes; the clavicle, acromion and trapezius are
-  blended into the same continuous torso surface.
+- The shoulder bridge is a Hermite blend through the measured humeral-head
+  section and the proximal-arm profile, then local bi-Laplacian fairing. Its
+  anterior, lateral and posterior radii are blended toward the combined GLB
+  shoulder sections; a symmetric Gaussian deltoid bump is not added.
+- The clavicle, acromion and trapezius fields are blended into the same continuous
+  torso surface. The upper-arm, elbow, wrist and hand registration remain fixed.
 - Finger radius is capped to 46% of its knuckle slot and thumb radius to 0.0075 H.
 - Palm breadth comes from knuckle joint spacing.
 - The bust is a smooth forward offset (`BUST`) fitted to a second reference
@@ -65,11 +66,13 @@ Adjusted by hand, so they differ from the reference:
 
 ## Shoulder form controls
 
-`shoulderMuscle` defaults to `1.0` and accepts `0..1.5`. It controls the
-continuous deltoid displacement over the proximal humerus; `shoulderRelief`
+`shoulderMuscle` defaults to `1.0` and accepts `0..1.5`. It blends the arm-only
+proximal profile toward six measured combined-shoulder sections from the GLB:
+lateral half-width, anterior radius and posterior radius at each humeral-axis
+station. A value of `1.0` uses the measured target sections; `0` retains the
+arm-only section; values above `1.0` extrapolate the correction. `shoulderRelief`
 controls the clavicle, acromion, scapular blade/spine and trapezius surface fields.
-The reference's clavicle root and lateral AC/shoulder landmark are measured from
-the GLB rig and drive the surface ridge instead of fixed guessed positions.
+The clavicle root and lateral AC/acromion landmark are measured from the GLB rig.
 
 ## Head and shoulder extraction
 
