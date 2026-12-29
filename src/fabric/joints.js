@@ -546,11 +546,9 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   const pose = Object.fromEntries(JOINTS.map(j => [j.name, 0]));
   // With the card bending the drawn mesh, the processor only needs the vertices
   // other systems read: jiggle anchors, wrists, garments and the skirt outline.
-  const home = new Uint32Array(n * 2);
-  parts.forEach(({weld}, k) => weld.forEach((w, i) => { home[w * 2] = k; home[w * 2 + 1] = i; }));
   let trunkSample = null; // every third trunk vertex, made on first use
   let anchorIds = [], probe = null, probeKey = '';
-  let wantGpu = false, needFull = false, onGpu = false, gpu = null;
+  let wantGpu = false, needFull = false, onGpu = false, gpu = null, renderer = null;
   const probeList = () => {
     trunkSample ??= trunk.filter((_, i) => i % 3 === 0);
     const linked = followers.ids();
@@ -563,20 +561,31 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   };
   const rig = () => {
     if (gpu) return gpu;
-    // The bridge has no bones of its own here: it blends those of the legs it joins.
-    const ids = boneIds.slice(), shares = weights.slice();
-    for (const [i, links, linkWeights] of tied) {
-      const total = new Map();
-      links.forEach((l, k) => {
-        for (let e = l / 3 * 4; e < l / 3 * 4 + 4; e++) {
-          total.set(boneIds[e], (total.get(boneIds[e]) ?? 0) + weights[e] * linkWeights[k]);
-        }
-      });
-      const top = [...total].sort((a, b) => b[1] - a[1]).slice(0, 4);
-      const sum = top.reduce((s, [, w]) => s + w, 0) || 1;
-      for (let k = 0; k < 4; k++) { ids[i * 4 + k] = top[k]?.[0] ?? 0; shares[i * 4 + k] = (top[k]?.[1] ?? 0) / sum; }
+    const inRegion = new Set(region);
+    const around = Array.from({length: n}, () => []);
+    for (const list of faces) {
+      for (let i = 0; i < list.length; i += 3) {
+        const a = list[i], b = list[i + 1], c = list[i + 2];
+        around[a].push([b, c]);
+        around[b].push([c, a]);
+        around[c].push([a, b]);
+      }
     }
-    gpu = createGpuPose({THREE, bodyGroup, parts, boneIds: ids, weights: shares, bones});
+    const ties = new Array(n);
+    for (const [i, links, shares] of tied) {
+      ties[i] = links.map((link, k) => [link / 3, shares[k]]);
+    }
+    gpu = createGpuPose({THREE, renderer, bodyGroup, parts, bones, data: {
+      count: n,
+      rest: restFlat,
+      restNormal: Float32Array.from(restNormal.flatMap(v => v.toArray())),
+      detail, mask, boneIds, weights, iterations: ITERATIONS,
+      faces: around,
+      ties,
+      bent: Float32Array.from({length: n}, (_, i) => busy[i] && !isTied.has(i) ? 1 : 0),
+      neighbours: Array.from({length: n}, (_, i) =>
+        inRegion.has(i) ? Array.from(adjacency[i], j => [j]) : null)
+    }});
     return gpu;
   };
   /** Draw either the processor-posed copies or the card-posed source meshes. */
@@ -726,7 +735,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       target[i * 3 + 1] = py + w * ty + z * tx - x * tz + 2 * (w * ey - ew * y + z * ex - x * ez);
       target[i * 3 + 2] = pz + w * tz + x * ty - y * tx + 2 * (w * ez - ew * z + x * ey - y * ex);
   };
-  const deform = () => {
+  /** Gather the live soft-skin offsets once for both GPU and CPU posing. */
+  const gatherSoft = () => {
     soft.fill(0);
     for (const {source, weld, original} of parts) {
       const a = source.geometry.getAttribute('position').array;
@@ -734,6 +744,9 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
         for (let k = 0; k < 3; k++) soft[weld[i] * 3 + k] = a[i * 3 + k] - original[i * 3 + k];
       }
     }
+  };
+  const deform = (gather = true) => {
+    if (gather) gatherSoft();
     const bulge = shapeOffsets();
     for (let i = 0; i < n; i++) blend(i, bulge);
     const mushed = relax(target.slice());
@@ -836,21 +849,25 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     }
   };
 
+  // The card poses the rendered surface; the processor updates only the
+  // sparse vertices read by hands, garment collision and attachment followers.
   const bendProbe = () => {
+    gatherSoft();
     const bulge = shapeOffsets();
-    rig().update(bulge);
+    rig().update(bulge, soft);
     for (const i of probeList()) {
       blend(i, bulge);
-      const j = i * 3, part = parts[home[i * 2]], at = home[i * 2 + 1] * 3;
-      const a = part.source.geometry.getAttribute('position').array;
-      const x = rotation[i * 4], y = rotation[i * 4 + 1], z = rotation[i * 4 + 2], w = rotation[i * 4 + 3];
-      const px = a[at] - part.original[at], py = a[at + 1] - part.original[at + 1];
-      const pz = a[at + 2] - part.original[at + 2];
-      const tx = 2 * (y * pz - z * py), ty = 2 * (z * px - x * pz), tz = 2 * (x * py - y * px);
-      const dx = px + w * tx + y * tz - z * ty, dy = py + w * ty + z * tx - x * tz;
-      const dz = pz + w * tz + x * ty - y * tx;
+      const j = i * 3;
+      const x = rotation[i * 4], y = rotation[i * 4 + 1];
+      const z = rotation[i * 4 + 2], w = rotation[i * 4 + 3];
+      const px = soft[j], py = soft[j + 1], pz = soft[j + 2];
+      const tx = 2 * (y * pz - z * py);
+      const ty = 2 * (z * px - x * pz);
+      const tz = 2 * (x * py - y * px);
       bare[j] = target[j]; bare[j + 1] = target[j + 1]; bare[j + 2] = target[j + 2];
-      target[j] += dx; target[j + 1] += dy; target[j + 2] += dz;
+      target[j] += px + w * tx + y * tz - z * ty;
+      target[j + 1] += py + w * ty + z * tx - x * tz;
+      target[j + 2] += pz + w * tz + x * ty - y * tx;
     }
   };
 
@@ -873,7 +890,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     last = time;
     updateBones();
     updateHeadPose();
-    present(wantGpu && !needFull);
+    present(wantGpu && !needFull && renderer !== null);
     if (onGpu) bendProbe();
     else {
       deform();
@@ -990,6 +1007,25 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       return active && last !== null ? {pelvis: bones[11], points: target, ids: onGpu ? trunkSample : trunk} : null;
     },
     sync,
+    /** Assign the renderer only when float color render targets are supported. */
+    set renderer(value) {
+      renderer = value?.extensions?.has?.("EXT_color_buffer_float") ? value : null;
+    },
+    get canUseGpu() { return renderer !== null; },
+    /** Maximum and mean positional difference between GPU output and CPU reference. */
+    compareGpu() {
+      if (!onGpu || !gpu) return null;
+      const card = gpu.read();
+      deform(false);
+      follow(target);
+      let worst = 0, total = 0;
+      for (let i = 0; i < n * 3; i += 3) {
+        const d = Math.hypot(card[i] - target[i], card[i + 1] - target[i + 1], card[i + 2] - target[i + 2]);
+        worst = Math.max(worst, d);
+        total += d;
+      }
+      return {worst, mean: total / n};
+    },
     /** Bend the drawn body on the graphics card. */
     set gpu(on) { wantGpu = Boolean(on); },
     get gpu() { return wantGpu; },

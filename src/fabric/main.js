@@ -208,6 +208,7 @@ const joints = createJoints({THREE, bodyGroup, meshes: [...body.meshes, ...upper
 let skeletonShown = false;
 // Off by default: compare it against processor posing with this switch.
 joints.anchors = fabric.softSkin.anchors;
+joints.renderer = renderer;
 const gpuPoseButton = $('gpuPose');
 function syncGpuPoseButton() {
   const requested = joints.gpu;

@@ -1,80 +1,246 @@
 /**
- * Joint bending in the vertex shader: the same dual quaternion blend as
- * joints.js, applied to the fitting-pose meshes the soft skin already writes,
- * so presses and jiggle arrive with the positions.
- *
- * Stage 1: no crease smoothing (delta mush), and normals are only rotated.
+ * Joint posing executed in WebGL2 passes: dual-quaternion bending, the same
+ * crease relaxation as joints.js, detail and soft-skin offsets, bridge tying,
+ * and deformed normals. The source material shader is still compiled first,
+ * preserving the live procedural/image/atlas skin pipeline.
  */
-export function createGpuPose({THREE, bodyGroup, parts, boneIds, weights, bones}) {
+const WIDTH = 1024;
+
+export function createGpuPose({THREE, renderer, bodyGroup, parts, bones, data}) {
+  const {count, rest, restNormal, detail, mask, bent, boneIds, weights,
+    neighbours, faces, ties, iterations} = data;
+  const rows = size => Math.max(1, Math.ceil(size / WIDTH));
+  const texture = (size, fill) => {
+    const height = rows(size);
+    const array = new Float32Array(WIDTH * height * 4);
+    for (let i = 0; i < size; i++) fill(array, i * 4, i);
+    const map = new THREE.DataTexture(array, WIDTH, height, THREE.RGBAFormat, THREE.FloatType);
+    map.minFilter = THREE.NearestFilter;
+    map.magFilter = THREE.NearestFilter;
+    map.generateMipmaps = false;
+    map.needsUpdate = true;
+    return map;
+  };
+  const xyz = (source, w) => (out, o, i) => {
+    out[o] = source[i * 3];
+    out[o + 1] = source[i * 3 + 1];
+    out[o + 2] = source[i * 3 + 2];
+    out[o + 3] = w?.(i) ?? 0;
+  };
+  const four = source => (out, o, i) => {
+    for (let k = 0; k < 4; k++) out[o + k] = source[i * 4 + k];
+  };
+  // Variable-length adjacency, face and tie lists are packed into flat textures.
+  const lists = perVertex => {
+    const flat = [], head = new Float32Array(count * 2);
+    for (let i = 0; i < count; i++) {
+      const list = perVertex[i];
+      head[i * 2] = flat.length;
+      head[i * 2 + 1] = list?.length ?? 0;
+      if (list) for (const entry of list) flat.push(entry);
+    }
+    return {
+      head,
+      flat: texture(flat.length, (out, o, i) => {
+        out[o] = flat[i][0];
+        out[o + 1] = flat[i][1] ?? 0;
+      })
+    };
+  };
+
+  const near = lists(neighbours), around = lists(faces), tied = lists(ties);
+  const constant = {
+    uRest: texture(count, xyz(rest, i => mask[i])),
+    uDetail: texture(count, xyz(detail, i => bent[i])),
+    uRestNormal: texture(count, xyz(restNormal)),
+    uBoneId: texture(count, four(boneIds)),
+    uWeight: texture(count, four(weights)),
+    uRanges: texture(count, (out, o, i) => {
+      out[o] = near.head[i * 2];
+      out[o + 1] = near.head[i * 2 + 1];
+      out[o + 2] = around.head[i * 2];
+      out[o + 3] = around.head[i * 2 + 1];
+    }),
+    uTieRange: texture(count, (out, o, i) => {
+      out[o] = tied.head[i * 2];
+      out[o + 1] = tied.head[i * 2 + 1];
+    }),
+    uNear: near.flat,
+    uFaces: around.flat,
+    uTies: tied.flat
+  };
+  const offsets = texture(count, () => {});
+  const touch = texture(count, () => {});
+  const target = () => new THREE.WebGLRenderTarget(WIDTH, rows(count), {
+    type: THREE.FloatType,
+    format: THREE.RGBAFormat,
+    minFilter: THREE.NearestFilter,
+    magFilter: THREE.NearestFilter,
+    depthBuffer: false,
+    stencilBuffer: false
+  });
+  const rotation = target(), bend = target(), mushA = target(), mushB = target();
+  const combined = target(), posed = target(), normals = target();
+
   const uniforms = {
     uBoneQ: {value: bones.map(() => new THREE.Vector4(0, 0, 0, 1))},
     uBoneD: {value: bones.map(() => new THREE.Vector4())}
   };
-  const HEADER = `
-uniform vec4 uBoneQ[${bones.length}];
-uniform vec4 uBoneD[${bones.length}];
-attribute vec3 aBulge;
-attribute vec4 aBone;
-attribute vec4 aWeight;
-vec4 poseQ;
-vec4 poseD;
-void blendBones() {
-  poseQ = vec4(0.0);
-  poseD = vec4(0.0);
-  for (int k = 0; k < 4; k++) {
-    float w = aWeight[k];
-    if (w == 0.0) continue;
-    int bone = int(aBone[k] + 0.5);
-    float s = dot(poseQ, uBoneQ[bone]) < 0.0 ? -w : w;
-    poseQ += s * uBoneQ[bone];
-    poseD += s * uBoneD[bone];
-  }
-  float size = length(poseQ);
-  if (size > 1e-8) {
-    poseQ /= size;
-    poseD /= size;
-  } else {
-    poseQ = vec4(0.0, 0.0, 0.0, 1.0);
-    poseD = vec4(0.0);
-  }
-}
-vec3 turned(vec3 p) {
-  vec3 t = 2.0 * cross(poseQ.xyz, p);
-  return p + poseQ.w * t + cross(poseQ.xyz, t);
-}
-`;
+  const COMMON = "precision highp float;\n"
+    + "precision highp int;\n"
+    + "out vec4 result;\n"
+    + "ivec2 cell(int i) { return ivec2(i % " + WIDTH + ", i / " + WIDTH + "); }\n"
+    + "vec4 at(sampler2D map, int i) { return texelFetch(map, cell(i), 0); }\n"
+    + "int self() { return int(gl_FragCoord.x) + int(gl_FragCoord.y) * " + WIDTH + "; }\n"
+    + "vec3 turned(vec4 q, vec3 p) {\n"
+    + "  vec3 t = 2.0 * cross(q.xyz, p);\n"
+    + "  return p + q.w * t + cross(q.xyz, t);\n"
+    + "}\n";
+  const BLEND = "\nuniform vec4 uBoneQ[" + bones.length + "];\n"
+    + "uniform vec4 uBoneD[" + bones.length + "];\n"
+    + "uniform sampler2D uBoneId, uWeight;\n"
+    + "void blend(int i, out vec4 q, out vec4 d) {\n"
+    + "  vec4 ids = at(uBoneId, i), shares = at(uWeight, i);\n"
+    + "  q = vec4(0.0); d = vec4(0.0);\n"
+    + "  for (int k = 0; k < 4; k++) {\n"
+    + "    float w = shares[k]; if (w == 0.0) continue;\n"
+    + "    int bone = int(ids[k] + 0.5);\n"
+    + "    float s = dot(q, uBoneQ[bone]) < 0.0 ? -w : w;\n"
+    + "    q += s * uBoneQ[bone]; d += s * uBoneD[bone];\n"
+    + "  }\n"
+    + "  float size = length(q);\n"
+    + "  if (size > 1e-8) { q /= size; d /= size; }\n"
+    + "  else { q = vec4(0.0, 0.0, 0.0, 1.0); d = vec4(0.0); }\n"
+    + "}\n";
+
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const triangle = new THREE.BufferGeometry();
+  triangle.setAttribute("position",
+    new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+  const scene = new THREE.Scene();
+  const quad = new THREE.Mesh(triangle);
+  quad.frustumCulled = false;
+  scene.add(quad);
+  const pass = (inputs, body, shared = {}) => new THREE.RawShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      ...shared,
+      ...Object.fromEntries(inputs.map(name => [name, {value: constant[name] ?? null}]))
+    },
+    vertexShader: "in vec3 position;\nvoid main() { gl_Position = vec4(position, 1.0); }",
+    fragmentShader: COMMON + body
+  });
+
+  const rotate = pass(["uBoneId", "uWeight"], BLEND
+    + "\nvoid main() { vec4 q, d; blend(self(), q, d); result = q; }\n", uniforms);
+  const bendPass = pass(["uBoneId", "uWeight", "uRest", "uOffsets"], BLEND
+    + "\nuniform sampler2D uRest, uOffsets;\n"
+    + "void main() {\n"
+    + "  int i = self(); vec4 q, d; blend(i, q, d);\n"
+    + "  vec3 p = turned(q, at(uRest, i).xyz + at(uOffsets, i).xyz);\n"
+    + "  result = vec4(p + 2.0 * (q.w * d.xyz - d.w * q.xyz + cross(q.xyz, d.xyz)), 1.0);\n"
+    + "}\n", uniforms);
+  const smooth = pass(["uRanges", "uNear", "uFrom"],
+    "uniform sampler2D uRanges, uNear, uFrom;\n"
+    + "void main() {\n"
+    + "  int i = self(); vec4 range = at(uRanges, i);\n"
+    + "  int first = int(range.x), size = int(range.y);\n"
+    + "  if (size == 0) { result = at(uFrom, i); return; }\n"
+    + "  vec3 sum = vec3(0.0);\n"
+    + "  for (int k = 0; k < size; k++) sum += at(uFrom, int(at(uNear, first + k).x)).xyz;\n"
+    + "  result = vec4(sum / float(size), 1.0);\n"
+    + "}\n");
+  const combine = pass(["uRest", "uDetail", "uBend", "uMush", "uTurn", "uTouch"],
+    "uniform sampler2D uRest, uDetail, uBend, uMush, uTurn, uTouch;\n"
+    + "void main() {\n"
+    + "  int i = self(); vec3 p = at(uBend, i).xyz; vec4 q = at(uTurn, i);\n"
+    + "  float m = at(uRest, i).w;\n"
+    + "  result = vec4(p + m * (at(uMush, i).xyz + turned(q, at(uDetail, i).xyz) - p)\n"
+    + "    + turned(q, at(uTouch, i).xyz), 1.0);\n"
+    + "}\n");
+  const tie = pass(["uRest", "uTieRange", "uTies", "uFrom"],
+    "uniform sampler2D uRest, uTieRange, uTies, uFrom;\n"
+    + "void main() {\n"
+    + "  int i = self(); vec4 range = at(uTieRange, i);\n"
+    + "  int first = int(range.x), size = int(range.y);\n"
+    + "  if (size == 0) { result = at(uFrom, i); return; }\n"
+    + "  vec3 moved = vec3(0.0);\n"
+    + "  for (int k = 0; k < size; k++) {\n"
+    + "    vec4 link = at(uTies, first + k); int j = int(link.x);\n"
+    + "    moved += link.y * (at(uFrom, j).xyz - at(uRest, j).xyz);\n"
+    + "  }\n"
+    + "  result = vec4(at(uRest, i).xyz + moved, 1.0);\n"
+    + "}\n");
+  const shade = pass(["uRanges", "uFaces", "uFrom"],
+    "uniform sampler2D uRanges, uFaces, uFrom;\n"
+    + "void main() {\n"
+    + "  int i = self(); vec4 range = at(uRanges, i);\n"
+    + "  int first = int(range.z), size = int(range.w);\n"
+    + "  vec3 a = at(uFrom, i).xyz, sum = vec3(0.0);\n"
+    + "  for (int k = 0; k < size; k++) {\n"
+    + "    vec4 face = at(uFaces, first + k);\n"
+    + "    sum += cross(at(uFrom, int(face.x)).xyz - a, at(uFrom, int(face.y)).xyz - a);\n"
+    + "  }\n"
+    + "  float length2 = dot(sum, sum);\n"
+    + "  result = vec4(length2 > 0.0 ? sum * inversesqrt(length2) : vec3(0.0), 1.0);\n"
+    + "}\n");
+
+  const run = (material, output, inputs = {}) => {
+    for (const [name, value] of Object.entries(inputs)) material.uniforms[name].value = value;
+    quad.material = material;
+    renderer.setRenderTarget(output);
+    renderer.render(scene, camera);
+  };
+
+  const drawn = {
+    uPosed: {value: posed.texture},
+    uTurn: {value: rotation.texture},
+    uNormals: {value: normals.texture},
+    uRestNormal: {value: constant.uRestNormal},
+    uDetail: {value: constant.uDetail}
+  };
+  const HEADER = "uniform highp sampler2D uPosed, uTurn, uNormals, uRestNormal, uDetail;\n"
+    + "attribute float aWeld;\n"
+    + "ivec2 weldCell() { int i = int(aWeld + 0.5); return ivec2(i % " + WIDTH + ", i / " + WIDTH + "); }\n"
+    + "vec3 turnedBy(vec4 q, vec3 p) {\n"
+    + "  vec3 t = 2.0 * cross(q.xyz, p);\n"
+    + "  return p + q.w * t + cross(q.xyz, t);\n"
+    + "}\n";
+  const NORMAL = "ivec2 here = weldCell();\n"
+    + "bool isBent = texelFetch(uDetail, here, 0).w > 0.5;\n"
+    + "vec3 authored = vec3(normal) - (isBent ? texelFetch(uRestNormal, here, 0).xyz : vec3(0.0));\n"
+    + "vec3 carried = turnedBy(texelFetch(uTurn, here, 0), authored);\n"
+    + "if (isBent) carried += texelFetch(uNormals, here, 0).xyz;\n"
+    + "vec3 objectNormal = normalize(carried);\n";
+
   const materials = new Map();
-  const materialStates = new Map();
   const materialFor = source => {
     if (!materials.has(source)) {
       const material = source.clone();
-      // Keep the source material's skin-texture shader: procedural tone,
-      // projected images, the painted atlas, marks and crease uniforms.
-      material.onBeforeCompile = (shader, renderer) => {
-        source.onBeforeCompile?.call(source, shader, renderer);
-        Object.assign(shader.uniforms, uniforms);
+      // Preserve the source material's current shader and skin-texture uniforms.
+      material.onBeforeCompile = (shader, used) => {
+        source.onBeforeCompile?.call(source, shader, used);
+        Object.assign(shader.uniforms, drawn);
         shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\n' + HEADER)
-          .replace('#include <beginnormal_vertex>',
-            'blendBones();\nvec3 objectNormal = turned(vec3(normal));')
-          .replace('#include <begin_vertex>', 'vec3 transformed = turned(position + aBulge)\n'
-            + '  + 2.0 * (poseQ.w * poseD.xyz - poseD.w * poseQ.xyz + cross(poseQ.xyz, poseD.xyz));');
+          .replace("#include <common>", "#include <common>\n" + HEADER)
+          .replace("#include <beginnormal_vertex>", NORMAL)
+          .replace("#include <begin_vertex>",
+            "vec3 transformed = texelFetch(uPosed, weldCell(), 0).xyz;");
       };
-      // Skin mode is owned by the original material and can change at runtime.
       material.customProgramCacheKey = () =>
-        (source.customProgramCacheKey?.call(source) ?? '') + '|gpu-pose-v2';
+        (source.customProgramCacheKey?.call(source) ?? "") + "|gpu-pose-v3";
       material.needsUpdate = true;
-      materials.set(source, material);
-      materialStates.set(source, {source, material, version: source.version});
+      materials.set(source, {source, material, version: source.version});
     }
-    return materials.get(source);
+    return materials.get(source).material;
   };
   const syncMaterials = () => {
-    for (const state of materialStates.values()) {
+    for (const state of materials.values()) {
       state.material.color.copy(state.source.color);
       if (state.version !== state.source.version) {
         state.version = state.source.version;
-        // setImage() can replace the texture or switch procedural/image/atlas mode.
         state.material.needsUpdate = true;
       }
     }
@@ -82,41 +248,30 @@ vec3 turned(vec3 p) {
 
   const items = parts.map(({source, weld}) => {
     const geometry = new THREE.BufferGeometry(), from = source.geometry;
-    // Shared with the source mesh, so soft-skin updates need no copying.
     for (const [name, attribute] of Object.entries(from.attributes)) geometry.setAttribute(name, attribute);
     geometry.setIndex(from.index);
     for (const group of from.groups) geometry.addGroup(group.start, group.count, group.materialIndex);
-    // The leg skin hides its own foot this way, under the detailed foot mesh.
     geometry.setDrawRange(from.drawRange.start, from.drawRange.count);
-    const bone = new Float32Array(weld.length * 4), weight = new Float32Array(weld.length * 4);
-    weld.forEach((w, i) => {
-      for (let k = 0; k < 4; k++) { bone[i * 4 + k] = boneIds[w * 4 + k]; weight[i * 4 + k] = weights[w * 4 + k]; }
-    });
-    const bulge = new THREE.BufferAttribute(new Float32Array(weld.length * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    geometry.setAttribute('aBone', new THREE.BufferAttribute(bone, 4));
-    geometry.setAttribute('aWeight', new THREE.BufferAttribute(weight, 4));
-    geometry.setAttribute('aBulge', bulge);
+    geometry.setAttribute("aWeld", new THREE.BufferAttribute(Float32Array.from(weld), 1));
     const material = Array.isArray(source.material)
       ? source.material.map(materialFor) : materialFor(source.material);
     const mesh = new THREE.Mesh(geometry, material);
-    mesh.name = source.name + ' (gpu posed)';
+    mesh.name = source.name + " (gpu posed)";
     mesh.frustumCulled = false;
     mesh.visible = false;
     bodyGroup.add(mesh);
-    return {mesh, weld, bulge};
+    return mesh;
   });
 
   return {
-    meshes: items.map(item => item.mesh),
     /** visible(k) says whether part k is drawn; null hides everything. */
     show(visible) {
       syncMaterials();
-      items.forEach(({mesh}, k) => { mesh.visible = Boolean(visible?.(k)); });
+      items.forEach((mesh, k) => { mesh.visible = Boolean(visible?.(k)); });
     },
-    /** Bring cloned materials in sync with the live source skin material. */
     syncMaterials,
-    /** offsets: rest-space shape changes of every welded vertex. */
-    update(offsets) {
+    /** bulge and soft are rest-space xyz offsets for every welded vertex. */
+    update(bulge, soft) {
       syncMaterials();
       bones.forEach(({q, t}, b) => {
         uniforms.uBoneQ.value[b].set(q.x, q.y, q.z, q.w);
@@ -126,14 +281,42 @@ vec3 turned(vec3 p) {
           0.5 * (t.x * q.y - t.y * q.x + t.z * q.w),
           -0.5 * (t.x * q.x + t.y * q.y + t.z * q.z));
       });
-      for (const {weld, bulge} of items) {
-        const out = bulge.array;
-        for (let i = 0; i < weld.length; i++) {
-          const o = weld[i] * 3;
-          out[i * 3] = offsets[o]; out[i * 3 + 1] = offsets[o + 1]; out[i * 3 + 2] = offsets[o + 2];
+      for (const [map, source] of [[offsets, bulge], [touch, soft]]) {
+        const out = map.image.data;
+        for (let i = 0; i < count; i++) {
+          out[i * 4] = source[i * 3];
+          out[i * 4 + 1] = source[i * 3 + 1];
+          out[i * 4 + 2] = source[i * 3 + 2];
         }
-        bulge.needsUpdate = true;
+        map.needsUpdate = true;
       }
+      const previousTarget = renderer.getRenderTarget();
+      try {
+        run(rotate, rotation);
+        run(bendPass, bend, {uOffsets: offsets});
+        let from = bend;
+        for (let k = 0; k < iterations; k++) {
+          const to = k % 2 ? mushB : mushA;
+          run(smooth, to, {uFrom: from.texture});
+          from = to;
+        }
+        run(combine, combined, {
+          uBend: bend.texture, uMush: from.texture,
+          uTurn: rotation.texture, uTouch: touch
+        });
+        run(tie, posed, {uFrom: combined.texture});
+        run(shade, normals, {uFrom: posed.texture});
+      } finally {
+        renderer.setRenderTarget(previousTarget);
+      }
+    },
+    /** Read posed xyz values for CPU/GPU validation. */
+    read() {
+      const pixels = new Float32Array(WIDTH * rows(count) * 4);
+      const out = new Float32Array(count * 3);
+      renderer.readRenderTargetPixels(posed, 0, 0, WIDTH, rows(count), pixels);
+      for (let i = 0; i < count; i++) out.set(pixels.subarray(i * 4, i * 4 + 3), i * 3);
+      return out;
     }
   };
 }
