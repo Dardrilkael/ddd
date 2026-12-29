@@ -54,10 +54,10 @@ vec3 turned(vec3 p) {
         source.onBeforeCompile?.call(source, shader, renderer);
         Object.assign(shader.uniforms, uniforms);
         shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\\n' + HEADER)
+          .replace('#include <common>', '#include <common>\n' + HEADER)
           .replace('#include <beginnormal_vertex>',
-            'blendBones();\\nvec3 objectNormal = turned(vec3(normal));')
-          .replace('#include <begin_vertex>', 'vec3 transformed = turned(position + aBulge)\\n'
+            'blendBones();\nvec3 objectNormal = turned(vec3(normal));')
+          .replace('#include <begin_vertex>', 'vec3 transformed = turned(position + aBulge)\n'
             + '  + 2.0 * (poseQ.w * poseD.xyz - poseD.w * poseQ.xyz + cross(poseQ.xyz, poseD.xyz));');
       };
       // Skin mode is owned by the original material and can change at runtime.
