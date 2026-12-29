@@ -73,6 +73,30 @@ function releaseFrom(skin, mesh, index, point, normal, hold = 1.2, after = 5) {
   return {held, width, rebound, crossings, visible, settled};
 }
 
+/** Vertex closest to a point in the XZ plane. */
+function vertexNearXZ(mesh, x, z) {
+  const position = mesh.geometry.getAttribute('position');
+  let best = 0;
+  let bestDistance = Infinity;
+  for (let i = 0; i < position.count; i++) {
+    const distance = Math.hypot(position.getX(i) - x, position.getZ(i) - z);
+    if (distance < bestDistance) { bestDistance = distance; best = i; }
+  }
+  return best;
+}
+
+/** Vertex closest to a point in the XY plane. */
+function vertexNearXY(mesh, x, y) {
+  const position = mesh.geometry.getAttribute('position');
+  let best = 0;
+  let bestDistance = Infinity;
+  for (let i = 0; i < position.count; i++) {
+    const distance = Math.hypot(position.getX(i) - x, position.getY(i) - y);
+    if (distance < bestDistance) { bestDistance = distance; best = i; }
+  }
+  return best;
+}
+
 /** Vertex of a standing sheet closest to height `z` on its centre line. */
 function vertexNear(mesh, z) {
   const position = mesh.geometry.getAttribute('position');
@@ -359,6 +383,72 @@ assert.equal(partAt(bodySide, 0.45), 'waist', 'The side of the torso is neither 
 assert.equal(Object.values(body.regions).reduce((sum, count) => sum + count, 0), body.metrics.vertexCount,
   'Every vertex belongs to a body part');
 for (const name of Object.keys(body.regions)) assert.ok(name in SKIN_TISSUE, 'Unknown part ' + name);
+
+// --- Landmark-driven arm tissue -----------------------------------------------
+const armGeometry = new THREE.PlaneGeometry(1.1, 0.2, 110, 20);
+armGeometry.translate(0.55, 0, 0);
+armGeometry.userData.bodySurface = {
+  kind: 'upper-body',
+  armStart: 0,
+  landmarks: {
+    shoulderOrigin: [0, 0, 0],
+    armAxis: [1, 0, 0],
+    elbow: [0.5, 0, 0],
+    wrist: [1.05, 0, 0]
+  }
+};
+const armMesh = new THREE.Mesh(armGeometry, new THREE.MeshBasicMaterial());
+const armSkin = createSoftSkin({THREE, meshes: [armMesh]});
+const armPartAt = x => armSkin.regionAt(armMesh, vertexNearXY(armMesh, x, 0));
+assert.equal(armPartAt(0.03), 'shoulder');
+assert.equal(armPartAt(0.28), 'upperArm');
+assert.equal(armPartAt(0.5), 'elbow');
+assert.equal(armPartAt(0.8), 'forearm');
+assert.equal(armPartAt(1.07), 'wrist');
+const shoulderTissue = armSkin.tissueAt(armMesh, vertexNearXY(armMesh, 0.03, 0));
+const upperArmTissue = armSkin.tissueAt(armMesh, vertexNearXY(armMesh, 0.28, 0));
+const elbowTissue = armSkin.tissueAt(armMesh, vertexNearXY(armMesh, 0.5, 0));
+const forearmTissue = armSkin.tissueAt(armMesh, vertexNearXY(armMesh, 0.8, 0));
+const wristTissue = armSkin.tissueAt(armMesh, vertexNearXY(armMesh, 1.07, 0));
+assert.ok(shoulderTissue.stiffness < upperArmTissue.stiffness
+  && upperArmTissue.stiffness < forearmTissue.stiffness
+  && forearmTissue.stiffness < wristTissue.stiffness,
+'The arm gets progressively firmer toward the wrist.');
+assert.ok(elbowTissue.stiffness > upperArmTissue.stiffness,
+  'The elbow region is mechanically firmer than the upper arm.');
+for (const value of Object.values(wristTissue)) assert.ok(value >= 0 && value <= 1);
+assert.throws(() => armSkin.tissueAt(armMesh, armMesh.geometry.getAttribute('position').count), /outside/);
+assert.throws(() => armSkin.tissueAt(new THREE.Mesh(new THREE.BufferGeometry()), 0), /registered/);
+armSkin.dispose();
+
+// --- Shoulder and neck tissue on the trunk ------------------------------------
+const upperTrunkGeometry = new THREE.PlaneGeometry(1.2, 1, 60, 50);
+upperTrunkGeometry.rotateX(-Math.PI / 2);
+upperTrunkGeometry.translate(0, 0, 0.8);
+upperTrunkGeometry.userData.bodySurface = {
+  kind: 'upper-body',
+  armStart: upperTrunkGeometry.getAttribute('position').count,
+  stature: 1.7,
+  floorZ: -0.6,
+  landmarks: {
+    shoulderOrigin: [0.34, 0, 0.78],
+    armAxis: [0.2, 0, -0.98],
+    elbow: [0.45, 0, 0.28],
+    wrist: [0.58, 0, -0.38]
+  }
+};
+const upperTrunk = new THREE.Mesh(upperTrunkGeometry, new THREE.MeshBasicMaterial());
+const upperTrunkSkin = createSoftSkin({THREE, meshes: [upperTrunk]});
+assert.equal(upperTrunkSkin.regionAt(upperTrunk, vertexNearXZ(upperTrunk, 0.3, 0.78)), 'shoulder');
+assert.equal(upperTrunkSkin.regionAt(upperTrunk, vertexNearXZ(upperTrunk, 0, 1.05)), 'neck');
+const neckCap = makePatch(0);
+neckCap.geometry.userData.bodySurface = {kind: 'neck-cap'};
+const capMesh = new THREE.Mesh(neckCap.geometry, new THREE.MeshBasicMaterial());
+const neckSkin = createSoftSkin({THREE, meshes: [capMesh]});
+assert.equal(neckSkin.regionAt(capMesh, 0), 'neck');
+upperTrunkSkin.dispose();
+neckSkin.dispose();
+
 // A foot asset is foot tissue whatever its height.
 const footAsset = makePatch(0);
 footAsset.userData.bodySurface = {kind: 'provided-foot-asset'};
