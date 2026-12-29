@@ -174,6 +174,7 @@ $('markSave').addEventListener('click', () => {
 });
 document.getElementById('skinScale').addEventListener('input', event => skin.setScale(Number(event.target.value)));
 document.getElementById('skinCreases').addEventListener('input', event => skin.setCreases(Number(event.target.value)));
+document.getElementById('skinSunSpots').addEventListener('input', event => skin.setSunSpots(Number(event.target.value)));
 document.getElementById('bounceBody').addEventListener('click', () => fabric.softSkin?.bounce());
 for (const leg of fabric.hosiery.legs) leg.skin.visible = false;
 

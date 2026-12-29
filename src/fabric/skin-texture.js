@@ -32,8 +32,10 @@ const GENERATED = `
         float speckle = skinNoise(vRest * 14.0) - 0.5;
         diffuseColor.rgb *= vec3(1.0 + blotch * 0.16, 1.0 - blotch * 0.04, 1.0 - blotch * 0.07);
         diffuseColor.rgb *= 1.0 + speckle * (0.09 + vTone.y * 0.22) + skinPores() * (0.1 + vTone.y * 0.15);
-        float freckle = smoothstep(0.72, 0.86, skinNoise(vRest * 24.0));
-        diffuseColor.rgb *= 1.0 - freckle * vTone.z * vec3(0.18, 0.28, 0.32);`;
+        // Small soft sun spots, faded out before they get finer than a pixel.
+        float spotFade = 1.0 - smoothstep(0.3, 0.9, length(fwidth(vRest * 70.0)));
+        float freckle = smoothstep(0.68, 0.94, skinNoise(vRest * 70.0)) * spotFade;
+        diffuseColor.rgb *= 1.0 - freckle * vTone.z * sunSpots * vec3(0.18, 0.28, 0.32);`;
 
 // A loaded image is projected from three sides, so the body needs no UVs.
 const IMAGE = `
@@ -111,13 +113,14 @@ export function applySkinTexture(Three, material, root) {
   let image = null, full = false;
   const scale = {value: 1};
   const creaseStrength = {value: 1};
+  const sunSpots = {value: 0.4};
   // Marks are points in body space, so they never stretch and stay put when posed.
   const marks = {value: Array.from({length: MAX_MARKS}, () => new Three.Vector4())};
   const markColors = {value: Array.from({length: MAX_MARKS}, () => new Three.Color())};
   const markCount = {value: 0};
   material.customProgramCacheKey = () => image ? (full ? 'skin-full' : 'skin-image') : 'skin-procedural';
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, {marks, markColors, markCount, creaseStrength});
+    Object.assign(shader.uniforms, {marks, markColors, markCount, creaseStrength, sunSpots});
     if (image) {
       shader.uniforms.skinMap = {value: image};
       shader.uniforms.skinScale = scale;
@@ -132,7 +135,7 @@ export function applySkinTexture(Three, material, root) {
       .replace('#include <common>', '#include <common>\nattribute vec3 restPosition;\nattribute vec4 skinTone;\nattribute vec4 detail;\nvarying vec4 vJoint;\nvarying vec3 vRest;\nvarying vec4 vTone;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = restPosition;\nvTone = skinTone;\nvJoint = detail;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${NOISE}${CREASES}${MARKS}${image ? (full ? FULL : IMAGE) : ''}`)
+      .replace('#include <common>', `#include <common>\n${NOISE}\nuniform float sunSpots;${CREASES}${MARKS}${image ? (full ? FULL : IMAGE) : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${image ? 'diffuseColor.rgb *= skinImage();' : GENERATED}
         ${image && full ? '' : `diffuseColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.76, 0.74), vTone.x);
@@ -248,6 +251,8 @@ export function applySkinTexture(Three, material, root) {
     },
     // Export the current painted atlas; fall back to a clean UV layout before painting starts.
     template: () => canvas ?? drawTemplate(Three, meshes, islands),
+    /** 0 turns sun spots off, 0.4 is the default. */
+    setSunSpots(value) { sunSpots.value = value; },
     /** 0 turns joint creases off, 1 is the default. */
     setCreases(value) { creaseStrength.value = value; },
     /** Image repeats per scene unit. */
