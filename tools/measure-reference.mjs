@@ -138,9 +138,10 @@ const smoothColumns = (rows, passes) => {
 // --- Trunk and neck ----------------------------------------------------------
 const armBone = name => /^(upperarm|lowerarm|wrist|metacarpal|finger)/.test(name);
 const trunkFaces = select(name => !armBone(name));
-const ANGLES = 13; // 0 (front) to 180 (back) degrees; coarse on purpose: no fine detail
-const heights = [0.58, 0.60, 0.62, 0.64, 0.66, 0.68, 0.70, 0.715, 0.73, 0.745, 0.76,
-  0.772, 0.784, 0.796, 0.808, 0.818, 0.828, 0.838, 0.848, 0.860, 0.872];
+const ANGLES = 25; // 0 (front) to 180 (back) degrees at 7.5-degree intervals
+const heights = [0.58, 0.60, 0.62, 0.64, 0.66, 0.68, 0.70, 0.715, 0.73, 0.745,
+  0.755, 0.765, 0.775, 0.785, 0.795, 0.805, 0.815, 0.825, 0.835, 0.845,
+  0.855, 0.865, 0.872];
 const trunk = heights.map(f => {
   const segments = slice(trunkFaces, [0, floor + f * stature, 0], [0, 1, 0])
     .map(s => s.map(p => [p[0], p[2]]));
@@ -495,4 +496,6 @@ console.log('Proximal shoulder/upper-arm samples (fraction of stature): '
   + JSON.stringify(arm.filter(row => row[0] <= 0.20 * upper / stature + 1e-8)
     .map(row => row.map(n))));
 console.log('Combined shoulder angular profile: ' + shoulderProfile.length + ' stations x ' + SHOULDER_ANGLES + ' angles');
+console.log('Trunk profile: ' + trunk.length + ' heights x ' + ANGLES + ' half-ring angles');
+console.log('TRUNK=' + JSON.stringify(trunk.map(row => row.map(n))));
 console.log(JSON.stringify(Object.fromEntries(Object.entries(landmarks).map(([k, v]) => [k, n(v)]))));
