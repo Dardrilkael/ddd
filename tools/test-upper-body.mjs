@@ -108,13 +108,13 @@ function checkShape(geometry) {
   assert.equal(landmarks.armTermination, 'capped-at-wrist');
   assert.equal(landmarks.handGeometry, 'separate-sdf');
   assert.equal(landmarks.hands, undefined, 'old rendered palm/finger mesh is absent');
-  // The reduced deltoid cap adds restrained lateral mass over the measured base shoulder.
+  // The measured shoulder section blends into the humeral head without a generic radial bump.
   within(2 * Math.max(...points.filter(q => q[2] > 0.74).map(q => q[0])), 0.215, 0.29, 'shoulder breadth including deltoid mass (H)');
   const {shoulderLoftEndH, deltoidStationH} = geometry.userData.bodySurface;
   within(shoulderLoftEndH, L.elbow * 0.40, L.elbow * 0.44,
     'rounded shoulder loft continues into the proximal upper arm (H)');
-  within(deltoidStationH, L.elbow * 0.18, L.elbow * 0.22,
-    'deltoid crown remains over the humeral head (H)');
+  within(deltoidStationH, ARM[0][0] - 1e-6, ARM[0][0] + 1e-6,
+    'shoulder bridge crown uses the first measured humeral-head section (H)');
   within(Math.max(...points.map(q => q[2])), L.neckTop - 1e-6, L.neckTop + 1e-6, 'neck height (H)');
   // Waist-to-shoulder midline must follow the measured front and back radii.
   for (const [f, centre, front, ...rest] of TRUNK.filter(r => r[0] >= 0.62 && r[0] <= 0.745)) {
@@ -194,12 +194,12 @@ for (let i = 0; i < shoulderPositions.count; i++) {
   }
 }
 assert.ok(changedShoulderVertices > 10, 'deltoid morph affects a connected shoulder patch');
-assert.ok(maximumShoulderDelta > DEFAULT_STATURE * 0.0048
-  && maximumShoulderDelta < DEFAULT_STATURE * 0.0095,
-'deltoid displacement remains meaningful after loft sampling and fairing ('
+assert.ok(maximumShoulderDelta > DEFAULT_STATURE * 0.0010
+  && maximumShoulderDelta < DEFAULT_STATURE * 0.0050,
+'measured shoulder correction remains meaningful after loft sampling and fairing ('
   + (maximumShoulderDelta / DEFAULT_STATURE).toFixed(5) + ' H)');
-assert.ok(maximumDeltaStation > -0.03 && maximumDeltaStation < 0.13,
-  'deltoid crown stays around the shoulder and proximal upper arm');
+assert.ok(maximumDeltaStation > -0.015 && maximumDeltaStation < 0.04,
+  'shoulder correction stays around the humeral head');
 const flatLandmarks = flatShoulders.userData.bodySurface.landmarks;
 assert.ok(new THREE.Vector3(...flatLandmarks.wrist).distanceTo(
   new THREE.Vector3(...shoulderLandmarks.wrist)) < 1e-8,
@@ -211,7 +211,7 @@ assert.throws(() => createUpperBodyGeometry({shoulderMuscle: -0.1}), RangeError,
   'negative shoulder muscle factors are rejected');
 flatShoulders.dispose();
 
-// Compare the revised default against the former full-volume shoulder setting.
+// Compare the reference-matched shoulder profile against a stronger correction blend.
 // Both variants retain identical topology and all distal registration landmarks.
 const fullShoulders = createUpperBodyGeometry({shoulderMuscle: 1.5});
 assert.equal(fullShoulders.getAttribute('position').count, standalone.getAttribute('position').count);
@@ -224,7 +224,7 @@ for (let i = 0; i < shoulderPositions.count; i++) {
     vector(shoulderPositions, i).distanceTo(vector(fullPositions, i)));
 }
 assert.ok(defaultVsFull > DEFAULT_STATURE * 0.001,
-  'the 1.5x shoulder control visibly adds volume above the new default');
+  'the 1.5x shoulder control visibly increases the measured profile correction');
 const fullLandmarks = fullShoulders.userData.bodySurface.landmarks;
 for (const key of ['shoulderOrigin', 'elbow', 'wrist']) {
   assert.ok(new THREE.Vector3(...fullLandmarks[key]).distanceTo(
