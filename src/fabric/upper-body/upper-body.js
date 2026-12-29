@@ -262,7 +262,15 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
   const K = loop.length;
   if (K !== 2 * (HOLE_COLUMNS + HOLE_ROWS)) throw new Error('Unexpected arm opening size ' + K + '.');
   const mid = loop.reduce((m, v) => add(m, scale(mesh.points[v], 1 / K)), [0, 0, 0]);
-  const holeAngle = v => Math.atan2(mesh.points[v][1] - mid[1], mesh.points[v][2] - mid[2]);
+  // Parameterize the opening in the arm's actual cross-section plane:
+  // local lateral/outward is the cosine axis, front (+Y) is the sine axis.
+  // Measuring Y/Z here would mix the torso's vertical axis into the ring phase,
+  // twisting the shoulder bridge before it transitions into the free arm.
+  const holeAngle = v => {
+    const point = mesh.points[v];
+    const lateral = (point[0] - mid[0]) * out[0] + (point[2] - mid[2]) * out[2];
+    return Math.atan2(point[1] - mid[1], lateral);
+  };
   const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
   const start = 80 * Math.PI / 180;
   const uniform = Array.from({length: K}, (_, j) => start - TAU * j / K);
