@@ -117,7 +117,9 @@
     window.__SHOULDER_COMPARE_INFO__ = {
       referenceStature: stature,
       scale,
-      sourceVertices: sourcePosition.count,\n      sourceBounds: {min: sourceBounds.min.toArray(), max: sourceBounds.max.toArray()},\n      sourceNodeMatrixWorld: bodyWorld.toArray(),
+      sourceVertices: sourcePosition.count,
+      sourceBounds: {min: sourceBounds.min.toArray(), max: sourceBounds.max.toArray()},
+      sourceNodeMatrixWorld: bodyWorld.toArray(),
       generatedVertices: generatedGeometry.getAttribute('position').count,
       generatedTriangles: generatedGeometry.index.count / 3,
       abductionDegrees: 43,
