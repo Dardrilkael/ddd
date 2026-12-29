@@ -17,16 +17,18 @@ const HOLE_COLUMNS = 26, HOLE_ROWS = 10; // loop = 72 = 8 * 8 + 2 * 4
 const FINGER_SEGMENTS = 8, WEB_SEGMENTS = 4;
 const FINGER_ROWS = 18;
 const FLANK_GAP = 0.002, FLANK_SOFTNESS = 0.006; // H
-const DELTOID_STATION = 0.17 * L.elbow;  // H; cap crown near the proximal humerus
-const SHOULDER_END = 0.36 * L.elbow;     // H; end the shoulder loft well before mid-upper-arm
-// MakeHuman's CC0 shoulder-muscle target moves existing surface vertices outwards.
-// These normalized values adapt its broad, shallow mass change without its topology.
-const SHOULDER_MUSCLE_PEAK = 0.006;      // H; restrained peak, normalized to stature
+const DELTOID_STATION = 0.20 * L.elbow;  // H; crown over the humeral head
+const SHOULDER_END = 0.42 * L.elbow;      // H; carry the rounded cap into the proximal arm
+// Match the broad, localized shoulder-mass change of the CC0 reference without
+// adding a separate shell or changing the measured wrist/hand registration.
+const SHOULDER_MUSCLE_PEAK = 0.009;       // H; peak displacement at full shoulderMuscle
 const MAX_SHOULDER_MUSCLE = 1.5;
-const CLAVICLE_RELIEF_PEAK = 0.0016;       // H; shallow anterior ridge
-const SCAPULAR_BLADE_PEAK = 0.00125;       // H; broad posterior fullness
-const SCAPULAR_SPINE_PEAK = 0.00105;       // H; subtle ridge beneath the trapezius
-const FAIR_RINGS = 9, FAIR_ITERATIONS = 300, FAIR_STEP = 0.35;
+const CLAVICLE_RELIEF_PEAK = 0.0021;      // H; measured anterior clavicle sweep
+const ACROMION_RELIEF_PEAK = 0.0030;      // H; small lateral shoulder-roof fullness
+const SCAPULAR_BLADE_PEAK = 0.0018;       // H; broad posterior fullness
+const SCAPULAR_SPINE_PEAK = 0.0014;       // H; subtle ridge beneath the trapezius
+const TRAPEZIUS_RELIEF_PEAK = 0.0022;     // H; blended neck-to-acromion transition
+const FAIR_RINGS = 9, FAIR_ITERATIONS = 220, FAIR_STEP = 0.30;
 
 // Scene floor is FOOT_BASELINE - 4. Stature and depth alignment were fitted by
 // matching reference hip and waist sections to the existing body (4.82 units/m).
@@ -93,33 +95,59 @@ function bust(x, f, angle) {
   return BUST.depth * sum * smooth(Math.abs(x) / BUST.midline) * height * facing;
 }
 
-/** Shallow paired clavicle ridges, visible only on the anterior surface. */
+/** Clavicle sweep interpolated between the reference's clavicle and AC landmarks. */
 function clavicleRelief(x, f, angle) {
   const lateral = Math.abs(x);
-  const start = smooth((lateral - 0.010) / 0.016);
-  const end = 1 - smooth((lateral - 0.086) / 0.017);
+  const span = Math.max(1e-5, L.acromionX - L.clavicleX);
+  const t = Math.max(0, Math.min(1, (lateral - L.clavicleX) / span));
+  const start = smooth((lateral - (L.clavicleX - 0.008)) / 0.014);
+  const end = 1 - smooth((lateral - (L.acromionX + 0.014)) / 0.016);
   if (start * end < 1e-5) return 0;
-  const t = smooth((lateral - 0.015) / 0.074);
-  const centre = 0.8035 + 0.0132 * t + 0.0012 * Math.sin(Math.PI * t);
-  const ridge = Math.exp(-(((f - centre) / 0.0032) ** 2));
+  const centre = L.clavicle + (L.acromion - L.clavicle) * t
+    + 0.0010 * Math.sin(Math.PI * t);
+  const ridge = Math.exp(-(((f - centre) / 0.0042) ** 2));
   const anterior = smooth((Math.cos(angle) - 0.05) / 0.65);
   return CLAVICLE_RELIEF_PEAK * start * end * ridge * anterior;
 }
 
-/** Broad scapular blade and a low spine ridge, both restrained under the back surface. */
+/** Lateral acromial roof blending into the measured deltoid cap. */
+function acromionRelief(x, f, angle) {
+  const lateral = Math.abs(x);
+  const sideFacing = smooth((Math.abs(Math.sin(angle)) - 0.42) / 0.42);
+  const across = Math.exp(-(((lateral - (L.acromionX + 0.004)) / 0.020) ** 2));
+  const height = Math.exp(-(((f - (L.acromion + 0.002)) / 0.012) ** 2));
+  return ACROMION_RELIEF_PEAK * sideFacing * across * height;
+}
+
+/** Posterior trapezius sweep from the neck base toward the acromion. */
+function trapeziusRelief(x, f, angle) {
+  const lateral = Math.abs(x);
+  const posterior = smooth((-Math.cos(angle) - 0.08) / 0.62);
+  const envelope = smooth((lateral - 0.010) / 0.018)
+    * (1 - smooth((lateral - (L.shoulderJointX + 0.012)) / 0.020));
+  if (posterior * envelope < 1e-5) return 0;
+  const t = Math.max(0, Math.min(1,
+    (lateral - 0.012) / Math.max(1e-5, L.shoulderJointX - 0.012)));
+  const centre = L.neckTop - (L.neckTop - L.acromion) * t;
+  const width = 0.012 + 0.004 * t;
+  return TRAPEZIUS_RELIEF_PEAK * posterior * envelope
+    * Math.exp(-(((f - centre) / width) ** 2));
+}
+
+/** Broad scapular blade and a low spine ridge under the posterior surface. */
 function scapularRelief(x, f, angle) {
   const lateral = Math.abs(x);
   const posterior = smooth((-Math.cos(angle) - 0.10) / 0.65);
   if (posterior === 0) return 0;
-  const envelope = smooth((lateral - 0.013) / 0.016)
-    * (1 - smooth((lateral - 0.091) / 0.020));
-  const dx = (lateral - 0.052) / 0.036;
-  const dz = (f - 0.773) / 0.041;
+  const envelope = smooth((lateral - 0.012) / 0.018)
+    * (1 - smooth((lateral - 0.103) / 0.022));
+  const dx = (lateral - 0.058) / 0.043;
+  const dz = (f - 0.779) / 0.044;
   const blade = Math.exp(-(dx ** 4 + dz ** 4));
-  const spineEnvelope = smooth((lateral - 0.012) / 0.016)
-    * (1 - smooth((lateral - 0.091) / 0.018));
-  const spineHeight = 0.787 + 0.014 * smooth((lateral - 0.020) / 0.070);
-  const spine = Math.exp(-(((f - spineHeight) / 0.0036) ** 2));
+  const spineEnvelope = smooth((lateral - 0.012) / 0.018)
+    * (1 - smooth((lateral - 0.102) / 0.020));
+  const spineHeight = 0.791 + 0.014 * smooth((lateral - 0.020) / 0.078);
+  const spine = Math.exp(-(((f - spineHeight) / 0.0042) ** 2));
   return posterior * (SCAPULAR_BLADE_PEAK * envelope * blade
     + SCAPULAR_SPINE_PEAK * spineEnvelope * spine);
 }
@@ -183,10 +211,12 @@ function buildTrunk(mesh, {H, floorZ, offsetY, seam, abduction, shoulderRelief})
           p[k] += delta * (2 * t3 - 3 * t2 + 1) + slope * span * (t3 - 2 * t2 + t);
         }
       }
-      p[1] += (bust(p[0] / H, f, a)
-        + (Math.cos(a) > 0 ? nipple(p[0] / H, f) : 0)
-        + shoulderRelief * clavicleRelief(p[0] / H, f, a)
-        - shoulderRelief * scapularRelief(p[0] / H, f, a)) * H;
+      const xH = p[0] / H;
+      p[0] += Math.sign(p[0]) * shoulderRelief * acromionRelief(xH, f, a) * H;
+      p[1] += (bust(xH, f, a)
+        + (Math.cos(a) > 0 ? nipple(xH, f) : 0)
+        + shoulderRelief * clavicleRelief(xH, f, a)
+        - shoulderRelief * (scapularRelief(xH, f, a) + trapeziusRelief(xH, f, a))) * H;
       return mesh.vertex(p);
     });
   });
@@ -274,14 +304,17 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
     // The deltoid wraps over the lateral cap with blended anterior, middle
     // and posterior heads. Shallow angular valleys suggest the head transitions
     // without cutting grooves or changing the connected arm topology.
-    const axial = Math.exp(-(((s - DELTOID_STATION) / 0.036) ** 2));
-    const lateral = smooth((Math.cos(a) + 0.08) / 1.08);
-    const anteriorHead = Math.exp(-(((n - 0.58) / 0.55) ** 2));
-    const middleHead = Math.exp(-((n / 0.72) ** 2));
-    const posteriorHead = Math.exp(-(((n + 0.58) / 0.55) ** 2));
-    const headBlend = 0.92 + 0.035 * anteriorHead + 0.08 * middleHead + 0.035 * posteriorHead;
-    const headValleys = 1 - 0.035 * (
-      Math.exp(-(((n - 0.32) / 0.13) ** 2)) + Math.exp(-(((n + 0.32) / 0.13) ** 2)));
+    const axial = Math.exp(-(((s - DELTOID_STATION) / 0.041) ** 2));
+    // The cap wraps beyond the purely lateral quadrant, so its anterior,
+    // middle and posterior heads read as one continuous shoulder mass.
+    const lateral = smooth((Math.cos(a) + 0.12) / 1.12);
+    const anteriorHead = Math.exp(-(((n - 0.58) / 0.48) ** 2));
+    const middleHead = Math.exp(-((n / 0.78) ** 2));
+    const posteriorHead = Math.exp(-(((n + 0.58) / 0.48) ** 2));
+    const headBlend = 0.82 + 0.12 * anteriorHead + 0.20 * middleHead + 0.12 * posteriorHead;
+    // Shallow valleys preserve the three-head anatomy without carving grooves.
+    const headValleys = 1 - 0.045 * (
+      Math.exp(-(((n - 0.34) / 0.15) ** 2)) + Math.exp(-(((n + 0.34) / 0.15) ** 2)));
     const deltoid = H * SHOULDER_MUSCLE_PEAK * shoulderMuscle * axial * lateral
       * headBlend * headValleys;
     const r = baseRadius + deltoid;
@@ -308,7 +341,7 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
     const arrive = normalize(sub(ring(s1 + 1e-4, j), p1));
     const direct = t => hermite(p0, scale(leave, 0.30 * chord), p1, scale(arrive, chord), t);
     // Upper and outer paths pass through a deltoid ring centred on the joint.
-    const weight = smooth(Math.cos(fromHole[j]) * 1.25);
+    const weight = smooth((Math.cos(fromHole[j]) + 0.12) / 1.12);
     if (weight === 0) return direct;
     const cap = ring(DELTOID_STATION, j);
     const first = length(sub(cap, p0)), second = length(sub(p1, cap));
@@ -323,7 +356,7 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
       return mix(direct(t), domed, weight);
     };
   });
-  const shoulderRows = 20;
+  const shoulderRows = 28;
   let rows = mesh.loft(loop, shoulderRows, (r, j) => shoulder[j](r / shoulderRows));
 
   fair(mesh, rows.slice(0, 1).flat(), rows.slice(1, -1).flat());
@@ -518,12 +551,12 @@ function mirrorArm(mesh, trunkMirror, firstPoint, firstFace) {
  * @param options.seam  optional {points: [168 x [x,y,z]], slopes: [168 x [dx/dz, dy/dz]], z}
  * @param options.stature, options.floorZ  scene units
  * @param options.abductionDegrees  arm angle away from vertical
- * @param options.shoulderMuscle  deltoid mass multiplier, 0..1.5 (default 0.65)
+ * @param options.shoulderMuscle  deltoid mass multiplier, 0..1.5 (default 1)
  * @param options.shoulderRelief  clavicle/scapula surface relief, 0..1.5 (default 1)
  */
 export function createUpperBodyGeometry({
   THREE: Three = THREE, seam = null, stature = DEFAULT_STATURE, floorZ = DEFAULT_FLOOR_Z,
-  abductionDegrees = DEFAULT_ABDUCTION, shoulderMuscle = 0.65, shoulderRelief = 1
+  abductionDegrees = DEFAULT_ABDUCTION, shoulderMuscle = 1, shoulderRelief = 1
 } = {}) {
   if (!Number.isFinite(shoulderMuscle) || shoulderMuscle < 0 || shoulderMuscle > MAX_SHOULDER_MUSCLE) {
     throw new RangeError('shoulderMuscle must be between 0 and ' + MAX_SHOULDER_MUSCLE + '.');
