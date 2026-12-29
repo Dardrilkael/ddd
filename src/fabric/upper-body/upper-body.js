@@ -625,6 +625,88 @@ export function createNeckCapGeometry(upper, Three = THREE) {
   return geometry;
 }
 
+/**
+ * Faceless head blockout lofted from the upper body's neck opening.
+ * Studio coordinates are Z-up and +Y-forward. The copied base ring keeps
+ * the head seated on the neck; the remaining rings shape the jaw, cheeks,
+ * cranium, subtle ear relief and a small nose bridge/tip.
+ */
+export function createHeadGeometry(upper, Three = THREE) {
+  const attribute = upper.getAttribute('position');
+  const ring = upper.userData.bodySurface.neckRing;
+  const H = upper.userData.bodySurface.stature;
+  if (!attribute || !ring || ring.length !== COLUMNS || !(H > 0)) {
+    throw new Error('Head generation needs an upper body with a valid neck ring.');
+  }
+
+  const base = ring.map(i => [attribute.getX(i), attribute.getY(i), attribute.getZ(i)]);
+  const baseZ = base.reduce((sum, point) => sum + point[2], 0) / base.length;
+  const centerY = base.reduce((sum, point) => sum + point[1], 0) / base.length;
+  const positions = base.flat();
+  const rows = [Array.from({length: COLUMNS}, (_, i) => i)];
+  const profiles = [
+    {height: 0.006, width: 0.033, front: 0.036, back: 0.040},
+    {height: 0.018, width: 0.040, front: 0.043, back: 0.049},
+    {height: 0.040, width: 0.047, front: 0.048, back: 0.057},
+    {height: 0.066, width: 0.049, front: 0.048, back: 0.058},
+    {height: 0.091, width: 0.046, front: 0.044, back: 0.055},
+    {height: 0.111, width: 0.038, front: 0.036, back: 0.045},
+    {height: 0.124, width: 0.023, front: 0.023, back: 0.028}
+  ];
+
+  for (const profile of profiles) {
+    const row = [];
+    for (let c = 0; c < COLUMNS; c++) {
+      const angle = -Math.PI + TAU * c / COLUMNS;
+      const lateral = Math.sin(angle), forward = Math.cos(angle);
+      const eyeAngle = Math.abs(angle);
+      const nose = 0.005 * Math.exp(-0.5 * (angle / 0.13) ** 2)
+        * Math.exp(-0.5 * ((profile.height - 0.052) / 0.019) ** 2);
+      const eyeSocket = 0.0015 * Math.exp(-0.5 * ((eyeAngle - 0.39) / 0.12) ** 2)
+        * Math.exp(-0.5 * ((profile.height - 0.078) / 0.011) ** 2);
+      const ear = 0.006 * Math.exp(-0.5 * ((Math.abs(angle) - Math.PI / 2) / 0.13) ** 2)
+        * Math.exp(-0.5 * ((profile.height - 0.057) / 0.022) ** 2);
+      const x = (lateral * profile.width + Math.sign(lateral) * ear) * H;
+      const depth = forward >= 0 ? profile.front : profile.back;
+      const y = centerY + (forward * depth + nose - eyeSocket) * H;
+      const z = baseZ + profile.height * H;
+      row.push(positions.length / 3);
+      positions.push(x, y, z);
+    }
+    rows.push(row);
+  }
+
+  const indices = [];
+  for (let r = 0; r + 1 < rows.length; r++) {
+    for (let c = 0; c < COLUMNS; c++) {
+      const d = (c + 1) % COLUMNS;
+      const a = rows[r][c];
+      indices.push(a, rows[r + 1][d], rows[r][d],
+        a, rows[r + 1][c], rows[r + 1][d]);
+    }
+  }
+  const crown = positions.length / 3;
+  positions.push(0, centerY + 0.001 * H, baseZ + 0.130 * H);
+  const top = rows.at(-1);
+  for (let c = 0; c < COLUMNS; c++) {
+    const d = (c + 1) % COLUMNS;
+    indices.push(crown, top[d], top[c]);
+  }
+
+  const geometry = new Three.BufferGeometry();
+  geometry.setAttribute('position', new Three.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  geometry.name = 'Parametric head · blockout';
+  geometry.userData.bodySurface = {
+    kind: 'head-blockout', stature: H, neckBaseZ: baseZ,
+    faceDirection: [0, 1, 0], facialDetail: 'minimal-contour-only'
+  };
+  return geometry;
+}
+
 
 const SDF_DIGIT_NAMES = ['index', 'middle', 'ring', 'little', 'thumb'];
 
@@ -804,14 +886,21 @@ export function attachUpperBody({THREE: Three = THREE, body, bodyGroup, material
     bodyGroup.add(mesh);
     return mesh;
   });
+  const head = new Three.Mesh(createHeadGeometry(geometry, Three), material);
+  head.name = head.geometry.name;
+  head.castShadow = true;
+  head.receiveShadow = true;
+  bodyGroup.add(head);
   const cap = body.meshes.find(mesh => mesh.geometry.name === 'Parametric waist cap');
   const wasVisible = cap?.visible;
   if (cap) cap.visible = false;
   const {hands, nailMaterial} = attachSdfHands(Three, bodyGroup, geometry, material);
   return {
-    mesh: meshes[0], meshes, hands,
+    mesh: meshes[0], meshes, head, hands,
     dispose() {
       for (const mesh of meshes) { mesh.removeFromParent(); mesh.geometry.dispose(); }
+      head.removeFromParent();
+      head.geometry.dispose();
       for (const hand of hands) {
         hand.group.removeFromParent();
         hand.geometry.dispose();
