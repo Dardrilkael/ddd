@@ -872,6 +872,21 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     }
   };
 
+  /** Compare every GPU-produced welded position with the CPU reference. */
+  const compareGpu = () => {
+    if (!onGpu || !gpu) return null;
+    const card = gpu.read();
+    deform(false);
+    follow(target);
+    let worst = 0, total = 0;
+    for (let i = 0; i < n * 3; i += 3) {
+      const d = Math.hypot(card[i] - target[i], card[i + 1] - target[i + 1], card[i + 2] - target[i + 2]);
+      worst = Math.max(worst, d);
+      total += d;
+    }
+    return {worst, mean: total / n};
+  };
+
   /** Bring the processor-posed copies up to date, for picking them with a ray. */
   function sync() {
     if (!active || !onGpu || last === null) return;
@@ -1028,19 +1043,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     get canUseGpu() { return renderer !== null; },
     get gpuError() { return gpuError; },
     /** Maximum and mean positional difference between GPU output and CPU reference. */
-    compareGpu() {
-      if (!onGpu || !gpu) return null;
-      const card = gpu.read();
-      deform(false);
-      follow(target);
-      let worst = 0, total = 0;
-      for (let i = 0; i < n * 3; i += 3) {
-        const d = Math.hypot(card[i] - target[i], card[i + 1] - target[i + 1], card[i + 2] - target[i + 2]);
-        worst = Math.max(worst, d);
-        total += d;
-      }
-      return {worst, mean: total / n};
-    },
+    compareGpu,
     /** Bend the drawn body on the graphics card. */
     set gpu(on) {
       const next = Boolean(on);
