@@ -23,19 +23,19 @@ The MakeHuman CC0 base mesh and its default rig provide a useful independent pro
 
 The average vertex position of MakeHuman's `upperarm01.L____head` joint group is approximately 0.099 of its mesh stature from the midline. DDD's measured `shoulderJointX` is 0.0973 H. This is close enough that the humeral joint origin should not be moved inward just to make the shoulder look smaller. First correct the surface cap and its soft-tissue volume while keeping the arm, wrist and hand registration fixed.
 
-## Implemented first pass
+## Implemented shoulder iterations
 
-1. The shoulder loft now ends at 36% of the measured shoulder-to-elbow length (`0.36 * LANDMARKS.elbow`) rather than a fixed 0.078 H. For the current profile this is approximately 0.0527 H.
-2. The deltoid crown is placed at 17% of the upper-arm length. Its Gaussian falloff is narrower and its peak is reduced from 0.008 H to 0.006 H. The current default `shoulderMuscle` control remains 0.65.
-3. The topology is unchanged. The same torso opening, arm axis, shoulder origin, elbow, wrist and SDF hand registration are retained.
-4. `tools/measure-reference.mjs` now attempts additional upper-arm sections at 8%, 12%, 16% and 20% of the upper-arm length. It retains only sections that yield a stable contour; the results are written into the existing `ARM` profile table. This lets the shoulder-root taper be measured with the same method as the rest of the arm instead of hand-authoring another bulge.
-5. `tools/test-upper-body.mjs` checks the shoulder cap and deltoid stations, the reduced surface-offset bound, topology, and unchanged distal registration.
+1. The shoulder loft ends at 42% of the measured shoulder-to-elbow length (`0.42 * LANDMARKS.elbow`), approximately 0.061 H, with 28 loft rows.
+2. The deltoid crown is centred at 20% of the upper-arm length. Its default peak is 0.009 H with `shoulderMuscle: 1`; the control remains bounded to 0..1.5.
+3. The radial deltoid field blends anterior, middle and posterior lobes over a wider angular envelope. Local fairing is reduced to retain the rounded cap.
+4. The reference-measurement tool now exports the clavicle root and lateral `shoulder01.L` joint as profile landmarks. The clavicle sweep is interpolated between these landmarks; a separate lateral acromial field and posterior neck-to-acromion trapezius field keep all surfaces continuous.
+5. The original torso opening, arm axis, shoulder origin, elbow, wrist and SDF hand registration remain unchanged. `tools/test-upper-body.mjs` checks the enlarged cap, measured girdle landmark ordering, manifold topology and unchanged distal registration.
 
 ## Remaining validation
 
-The uploaded reference has now been sampled and the 8%, 12% and 16% stations have been added to `profiles.js`. The raw binary itself is documented but still needs to be added to the Git branch from the local checkout using `tools/add-shoulder-reference.ps1`; the GitHub integration used here cannot stream the 4.5 MB binary as a file upload. After the raw file is committed, rerun the measurement command in `reference-materials/README.md` and compare the printed samples with the committed table.
+The GLB is stored in `reference-materials/female-base-mesh-base_female.glb`. Regenerate its profiles with `node tools/measure-reference.mjs reference-materials/female-base-mesh-base_female.glb`; the script now includes the clavicle and AC/acromion landmarks as well as the denser proximal-arm and head profiles.
 
-Then run `npm run test:upper-body`, `npm run test:joints` and `npm test`, followed by front, side and rear visual checks in a neutral A-pose and at 45/90 degrees. Do not narrow `shoulderJointX` or alter the clavicle/scapula motion until those checks show that the remaining excess is actually skeletal breadth rather than the surface cap.
+The structural tests cover the new shoulder form and multiple dependent systems. Visual inspection remains important: compare front, side, rear and three-quarter views in the neutral pose and at 45/90 degrees, checking that the deltoid cap reads as a continuous shoulder rather than a separate bump and that the trapezius/clavicle contours do not create ridges.
 
 ## References
 
