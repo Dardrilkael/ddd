@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
 import {createUpperBodyGeometry, createNeckCapGeometry, attachUpperBody, readTorsoSeam,
-  COLUMNS, DEFAULT_FLOOR_Z, DEFAULT_STATURE} from '../src/fabric/upper-body/upper-body.js';
-import {ARM, LANDMARKS as L, TRUNK} from '../src/fabric/upper-body/profiles.js';
+  COLUMNS, DEFAULT_FLOOR_Z, DEFAULT_STATURE, createHeadGeometry} from '../src/fabric/upper-body/upper-body.js';
+import {ARM, HEAD, LANDMARKS as L, TRUNK} from '../src/fabric/upper-body/profiles.js';
 import {createCurve} from '../src/fabric/upper-body/spline.js';
 import {findSelfIntersections} from './surface-checks.mjs';
 
@@ -14,9 +14,18 @@ const vector = (attribute, i) => new THREE.Vector3().fromBufferAttribute(attribu
 // The supplied female-base reference has measured proximal shoulder-root rings.
 // These stations must precede the traditional 20%-upper-arm sample, so the
 // shoulder crown no longer clamps to a single distal profile section.
-assert.ok(ARM[0][0] > 0.011 && ARM[0][0] < 0.012, 'first shoulder-root sample is near 8% upper-arm length');
-assert.ok(ARM[1][0] > ARM[0][0] && ARM[2][0] > ARM[1][0], 'proximal arm stations are ordered');
-assert.ok(ARM[0][2] > ARM[3][2], 'measured proximal shoulder breadth tapers into the upper arm');
+assert.ok(ARM[0][0] > 0.0028 && ARM[0][0] < 0.0031,
+  'first shoulder-root sample is near 2% upper-arm length');
+assert.ok(ARM[1][0] > ARM[0][0] && ARM[5][0] > ARM[4][0], 'proximal arm stations are ordered');
+assert.ok(ARM[0][2] > ARM[0][3] * 1.2,
+  'measured shoulder profile preserves anterior fullness over the posterior radius');
+assert.ok(ARM.length >= 25, 'dense proximal shoulder and arm stations are retained');
+assert.equal(HEAD.length, 31, 'head profile has dense height stations');
+assert.ok(HEAD.every(row => row.length === 27 && row.every(Number.isFinite)
+  && row.slice(2).every(radius => radius > 0)),
+'head profiles contain a centreline offset and 25 positive radial samples');
+assert.ok(HEAD[0][1] > 0 && HEAD[0][1] > HEAD.at(-1)[1],
+  'head centreline follows the measured forward jaw lean and posterior return');
 
 
 function checkTopology(geometry, label) {
@@ -136,6 +145,23 @@ for (const table of [TRUNK, ARM]) {
 }
 
 const standalone = createUpperBodyGeometry();
+const headGeometry = createHeadGeometry(standalone);
+const headPosition = headGeometry.getAttribute('position');
+assert.ok([...headPosition.array].every(Number.isFinite), 'head loft contains only finite positions');
+assert.equal(headGeometry.userData.bodySurface.kind, 'head-reference-loft');
+assert.equal(headGeometry.userData.bodySurface.radialSamples, 25);
+assert.ok(headGeometry.boundingBox.max.z - headGeometry.boundingBox.min.z
+  > DEFAULT_STATURE * 0.12, 'head loft retains the reference cranium height');
+assert.ok(headGeometry.boundingBox.max.x - headGeometry.boundingBox.min.x
+  > DEFAULT_STATURE * 0.07, 'head loft retains measured jaw/cranium breadth');
+assert.ok(headGeometry.index.count > COLUMNS * 31 * 6,
+  'head loft includes the measured ring stack and crown');
+for (let i = 0; i < headGeometry.index.count; i += 3) {
+  const [a, b, c] = [0, 1, 2].map(k => vector(headPosition, headGeometry.index.getX(i + k)));
+  assert.ok(b.clone().sub(a).cross(c.clone().sub(a)).length() > 1e-9,
+    'head loft has no degenerate triangles');
+}
+headGeometry.dispose();
 checkTopology(standalone, 'standalone');
 checkShape(standalone);
 assert.equal(standalone.userData.bodySurface.shoulderMuscle, 0.65,
