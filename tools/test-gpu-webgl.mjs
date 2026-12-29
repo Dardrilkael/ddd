@@ -38,8 +38,15 @@ const server = http.createServer((request, response) => {
 let browser;
 try {
   const {chromium} = await import('playwright');
+  const hardware = process.argv.includes('--hardware');
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  browser = await chromium.launch({
+  browser = await chromium.launch(hardware ? {
+    // Visible system Edge, using the installed Windows GPU driver (no SwiftShader).
+    channel: 'msedge',
+    headless: false,
+    args: ['--enable-webgl', '--ignore-gpu-blocklist']
+  } : {
+    // Deterministic software WebGL for CI.
     headless: true,
     args: [
       '--no-sandbox',
@@ -50,7 +57,10 @@ try {
       '--use-angle=swiftshader'
     ]
   });
-  const page = await browser.newPage({viewport: {width: 320, height: 320}, deviceScaleFactor: 1});
+  const page = await browser.newPage({
+    viewport: hardware ? {width: 1280, height: 900} : {width: 320, height: 320},
+    deviceScaleFactor: 1
+  });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {
@@ -108,6 +118,12 @@ try {
   assert.ok(result.comparison
       && result.comparison.worst < 0.002 && result.comparison.mean < 0.0002,
     'GPU joint positions must match the CPU reference: ' + JSON.stringify(result.comparison));
+  if (hardware) {
+    const rendererName = result.webgl?.unmaskedRenderer ?? '';
+    assert.ok(rendererName, 'Edge must expose the actual WebGL renderer for hardware verification');
+    assert.ok(!/swiftshader|llvmpipe|software rasterizer/i.test(rendererName),
+      'Hardware test must use the GPU, not a software renderer: ' + rendererName);
+  }
   assert.deepEqual(errors, [], 'GPU shader compilation and rendering must not log browser errors');
   console.log('GPU skinning WebGL render passed:', JSON.stringify(result));
 } catch (error) {
