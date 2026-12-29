@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>GPU skinning WebGL regression</title>
+  <script type="importmap">
+    {"imports":{"three":"/node_modules/three/build/three.module.js"}}
+  </script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import {applySkinTexture} from '../src/fabric/skin-texture.js';
+import {createGpuPose} from '../src/fabric/gpu-pose.js';
+
+const bodyGroup = new THREE.Group();
+const material = new THREE.MeshPhysicalMaterial({
+  color: 0xc89478, roughness: 0.62, side: THREE.DoubleSide
+});
+const sources = [
+  new THREE.Mesh(new THREE.SphereGeometry(0.48, 24, 16).translate(0, 0, 0.2), material),
+  new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 1.05, 20, 12)
+    .rotateX(Math.PI / 2).translate(-0.23, 0, -0.55), material),
+  new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 1.05, 20, 12)
+    .rotateX(Math.PI / 2).translate(0.23, 0, -0.55), material)
+];
+sources[0].name = 'Body skin torso';
+sources[1].name = 'Left leg skin';
+sources[2].name = 'Right leg skin';
+bodyGroup.add(...sources);
+bodyGroup.updateMatrixWorld(true);
+applySkinTexture(THREE, material, bodyGroup);
+
+let total = 0;
+const parts = sources.map(source => {
+  const count = source.geometry.getAttribute('position').count;
+  const weld = Uint32Array.from({length: count}, (_, i) => total + i);
+  total += count;
+  return {source, weld};
+});
+const boneIds = new Uint8Array(total * 4);
+const weights = new Float32Array(total * 4);
+for (let i = 0; i < total; i++) weights[i * 4] = 1;
+const bones = [{q: new THREE.Quaternion(), t: new THREE.Vector3()}];
+const gpu = createGpuPose({THREE, bodyGroup, parts, boneIds, weights, bones});
+sources.forEach(source => { source.visible = false; });
+gpu.show(() => true);
+gpu.update(new Float32Array(total * 3));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x202020);
+scene.add(bodyGroup);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x777777, 1.5));
+const key = new THREE.DirectionalLight(0xffffff, 2);
+key.position.set(2, -3, 5);
+scene.add(key);
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 20);
+camera.up.set(0, 0, 1);
+camera.position.set(0, -4.5, 0.05);
+camera.lookAt(0, 0, -0.35);
+const renderer = new THREE.WebGLRenderer({antialias: false, preserveDrawingBuffer: true});
+renderer.setSize(256, 256);
+renderer.setPixelRatio(1);
+renderer.setClearColor(0x202020, 1);
+document.body.appendChild(renderer.domElement);
+renderer.compile(scene, camera);
+renderer.render(scene, camera);
+
+const gl = renderer.getContext();
+const pixel = new Uint8Array(4);
+gl.readPixels(128, 128, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+window.__GPU_POSE_SMOKE__ = {
+  sourceVisible: sources.map(mesh => mesh.visible),
+  gpuNames: gpu.meshes.map(mesh => mesh.name),
+  gpuVisible: gpu.meshes.map(mesh => mesh.visible),
+  materialCount: renderer.info.programs?.length ?? 0,
+  pixel: Array.from(pixel),
+  glError: gl.getError()
+};
+</script>
+</body>
+</html>

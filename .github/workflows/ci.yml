@@ -39,6 +39,7 @@ jobs:
       - run: npm run test:hand-motion
       - run: npm run test:deformation-audit
       - run: npx playwright install --with-deps chromium
+      - run: npm run test:gpu-webgl
       - name: Render GLB shoulder comparison
         run: node tools/render-shoulder-reference.mjs
       - run: npm run test:browser
