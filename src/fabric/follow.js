@@ -2,7 +2,7 @@
 const CELL = 0.12, LINKS = 4;
 
 export function createFollowers({THREE, bodyGroup, garments, rest, allowed}) {
-  if (!garments.length) return {show() {}, update() {}};
+  if (!garments.length) return {show() {}, update() {}, ids: () => ({key: '', ids: []})};
   // Legwear toes and seat are child meshes; they need their own posed copies.
   const sources = garments.flatMap(garment => [garment, ...garment.children.filter(child => child.isMesh)]);
   // A hidden parent hides its source children, but not their copies.
@@ -63,6 +63,12 @@ export function createFollowers({THREE, bodyGroup, garments, rest, allowed}) {
         source.layers.set(on ? 1 : 0);
         mesh.visible = on && shown(source);
       }
+    },
+    /** Body vertices the visible garments follow; key changes with visibility. */
+    ids() {
+      const used = items.filter(({source}) => shown(source));
+      const key = used.map(({source}) => source.id).join();
+      return {key, get ids() { return used.flatMap(item => [...new Set(item.ids)]); }};
     },
     update(skin, rotation) {
       for (const {source, mesh, geometry, ids, weights} of items) {

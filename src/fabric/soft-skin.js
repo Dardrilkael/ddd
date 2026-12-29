@@ -1152,6 +1152,10 @@ export function createSoftSkin({
     setTissue,
     bounce: () => dynamics.bounce(),
     drive,
+    /** Vertices whose skeleton motion the momentum layer reads. */
+    get anchors() {
+      return Array.from(dynamics.anchors, i => ({mesh: slots[slotIndex[i]].mesh, index: i - slots[slotIndex[i]].base}));
+    },
     zoneAt: (mesh, local) => zones.at(slotOf.get(mesh).base + local),
     get zones() { return zones.sizes; },
     regionAt,

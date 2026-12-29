@@ -62,6 +62,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,ca
   padding:6px 11px;border:1px solid #d1e1db30;border-radius:99px;background:#203334a6;
   color:#e1eef0;font-size:12px;font-variant-numeric:tabular-nums;backdrop-filter:blur(10px);
 }
+.gpu-switch { margin-left:auto;pointer-events:auto;cursor:pointer; }
 .brand-symbol {
   display:grid;place-items:center;width:34px;height:34px;border-radius:11px;
   color:#122d35;font-size:19px;background:var(--lumen);

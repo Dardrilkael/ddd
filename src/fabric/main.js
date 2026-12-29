@@ -163,6 +163,13 @@ let skirtVisible = true;
 const joints = createJoints({THREE, bodyGroup, meshes: [...body.meshes, ...upper.meshes],
   garments: fabric.hosiery.legs.map(leg => leg.cloth), hands: upper.hands, handRig});
 let skeletonShown = false;
+// Off by default: compare it against processor posing with this switch.
+joints.anchors = fabric.softSkin.anchors;
+$('gpuPose').addEventListener('click', () => {
+  joints.gpu = !joints.gpu;
+  $('gpuPose').textContent = joints.gpu ? 'GPU pose: on' : 'GPU pose: off';
+  $('gpuPose').setAttribute('aria-pressed', String(joints.gpu));
+});
 // Off by default: the 3D hands only press the skin once this is switched on.
 const handContact = createHandContact({softSkin: fabric.softSkin, handRig, hands: upper.hands,
   surfaces: () => joints.active ? joints.meshes : fabric.softSkin.meshes});
@@ -378,6 +385,7 @@ function beginPointer(event) {
     }
     return;
   }
+  joints.sync();
   const hits = raycaster.intersectObjects([...skirtTarget(), ...legwearTarget(), ...skinMeshes()], false);
   if (!hits.length) return;
   const hit = joints.toRestHit(hits[0]);
@@ -572,6 +580,8 @@ renderer.setAnimationLoop(time => {
     syncPoseInputs();
   }
   syncGarments();
+  // Dragging on the skin and hand contact read every posed vertex.
+  joints.needsVertices = activeDrag?.kind === 'skin' || handContactOn;
   handMotion.step(dt);
   joints.update();
   if (handContactOn) handContact.update();

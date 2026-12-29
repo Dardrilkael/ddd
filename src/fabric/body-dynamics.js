@@ -245,6 +245,7 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
   return {
     get active() { return active; },
     get size() { return size; },
+    anchors: anchor,
     tune,
     drive,
     step(dt) {
