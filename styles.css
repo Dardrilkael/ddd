@@ -391,3 +391,5 @@ body { margin:0; background:#263e46; }
   .structure-metrics { grid-template-columns:1fr;gap:6px; }
   .pose-modal-content { max-height:calc(84dvh - 74px); }
 }
+
+.modal-launchers { z-index:5; }
