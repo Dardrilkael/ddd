@@ -70,6 +70,9 @@ try {
   });
   const page = await browser.newPage({viewport: {width: 1200, height: 900}, deviceScaleFactor: 1});
   page.on('pageerror', error => errors.push('PAGE ERROR: ' + error.message));
+  page.on('console', message => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
+  });
   page.on('requestfailed', request => errors.push(
     'REQUEST FAILED: ' + request.url() + ' :: ' + request.failure()?.errorText
   ));
@@ -78,7 +81,19 @@ try {
     {waitUntil: 'domcontentloaded', timeout: 45000}
   );
   if (!response || response.status() >= 400) throw new Error('Shoulder comparison page did not load.');
-  await page.waitForFunction(() => window.__SHOULDER_COMPARE_READY__ === true, null, {timeout: 45000});
+  try {
+    await page.waitForFunction(() => window.__SHOULDER_COMPARE_READY__ === true, null, {timeout: 45000});
+  } catch (error) {
+    const diagnostics = {
+      pageErrors: errors,
+      consoleErrors,
+      url: page.url(),
+      title: await page.title().catch(() => null),
+      ready: await page.evaluate(() => window.__SHOULDER_COMPARE_READY__ ?? false).catch(() => false)
+    };
+    throw new Error('Shoulder comparison page failed to initialize: '
+      + JSON.stringify(diagnostics) + '\\n' + (error?.stack || String(error)));
+  }
   const info = await page.evaluate(() => window.__SHOULDER_COMPARE_INFO__);
   if (!info || info.sourceVertices < 1000 || info.generatedVertices < 1000) {
     throw new Error('Shoulder comparison did not load both reference and generated surfaces: '
@@ -103,7 +118,7 @@ try {
       alignedPose: '43-degree arm abduction',
       coordinateMapping: 'GLB (+Y up, +Z front, +X left) -> DDD (+Z up, +Y front, -X left)'
     },
-    browserErrors: errors
+    browserErrors: errors,\n    consoleErrors
   }, null, 2) + '\\n');
   console.log('GLB shoulder comparison renders completed.');
   console.log(JSON.stringify(info, null, 2));
