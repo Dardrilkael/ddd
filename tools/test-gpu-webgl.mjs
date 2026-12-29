@@ -96,7 +96,9 @@ try {
     'CPU source meshes should be hidden while posed copies are drawn');
   assert.equal(result.gpuVisible.length, result.sourceCount);
   assert.equal(result.gpuNames.length, result.sourceCount);
-  assert.ok(result.gpuVisible.every(Boolean), 'all GPU replacement meshes must be visible');
+  assert.deepEqual(result.gpuVisible, result.shownAtRest,
+    'each GPU replacement mesh must be visible exactly when its source was');
+  assert.ok(result.bodyReport.tied > 0, 'the fixture must exercise the bridge tie pass');
   assert.equal(result.cpuVisible.length, result.sourceCount);
   assert.ok(result.cpuVisible.every(visible => !visible),
     'CPU posed copies should be hidden while GPU posing is active');

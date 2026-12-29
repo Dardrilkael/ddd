@@ -455,7 +455,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   if (bridge.size) {
     const box = new THREE.Box3().setFromPoints([...bridge].map(i => rest[i])).expandByScalar(0.2);
     const sides = ['left', 'right'].map(key => [...idsOf(name => name.includes(key + ' parametric skin'))]
-      .filter(i => box.containsPoint(rest[i])));
+      .filter(i => !bridge.has(i) && box.containsPoint(rest[i])));
     // A wide blend of leg points (both sides) keeps the connector smooth.
     if (sides.every(ids => ids.length)) {
       for (const i of bridge) {
