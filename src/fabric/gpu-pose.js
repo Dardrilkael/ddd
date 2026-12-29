@@ -88,6 +88,7 @@ export function createGpuPose({THREE, renderer, bodyGroup, parts, bones, data}) 
   };
   const COMMON = "precision highp float;\n"
     + "precision highp int;\n"
+    + "precision highp sampler2D;\n"
     + "out vec4 result;\n"
     + "ivec2 cell(int i) { return ivec2(i % " + WIDTH + ", i / " + WIDTH + "); }\n"
     + "vec4 at(sampler2D map, int i) { return texelFetch(map, cell(i), 0); }\n"

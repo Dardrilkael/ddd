@@ -19,11 +19,11 @@ const material = new THREE.MeshPhysicalMaterial({
   color: 0xc89478, roughness: 0.62, side: THREE.DoubleSide
 });
 const sources = [
-  new THREE.Mesh(new THREE.SphereGeometry(0.48, 24, 16).translate(0, 0, 0.2), material),
+  new THREE.Mesh(new THREE.SphereGeometry(0.48, 24, 16).translate(0, 0, 4.2), material),
   new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 1.05, 20, 12)
-    .rotateX(Math.PI / 2).translate(-0.23, 0, -0.55), material),
+    .rotateX(Math.PI / 2).translate(-0.23, 0, 3.45), material),
   new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 1.05, 20, 12)
-    .rotateX(Math.PI / 2).translate(0.23, 0, -0.55), material)
+    .rotateX(Math.PI / 2).translate(0.23, 0, 3.45), material)
 ];
 sources[0].name = 'Body skin torso';
 sources[1].name = 'Left leg skin';
@@ -41,8 +41,8 @@ key.position.set(2, -3, 5);
 scene.add(key);
 const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 20);
 camera.up.set(0, 0, 1);
-camera.position.set(0, -4.5, 0.05);
-camera.lookAt(0, 0, 0.05);
+camera.position.set(0, -4.5, 4.05);
+camera.lookAt(0, 0, 4.05);
 const renderer = new THREE.WebGLRenderer({antialias: false, preserveDrawingBuffer: true});
 renderer.setSize(256, 256);
 renderer.setPixelRatio(1);
@@ -99,6 +99,20 @@ const gpu = createGpuPose({THREE, renderer, bodyGroup, parts, bones, data: {
 sources.forEach(source => { source.visible = false; });
 gpu.show(() => true);
 gpu.update(new Float32Array(total * 3), new Float32Array(total * 3));
+// Positions outside the default low-precision sampler range must survive the
+// float render-target passes unchanged. The actual avatar is about 7.7 units tall.
+const readback = gpu.read();
+let positionError = 0, highestZ = -Infinity;
+for (let i = 0; i < total; i++) {
+  const expected = rest.subarray(i * 3, i * 3 + 3);
+  const actual = readback.subarray(i * 3, i * 3 + 3);
+  positionError = Math.max(positionError,
+    Math.hypot(actual[0] - expected[0], actual[1] - expected[1], actual[2] - expected[2]));
+  highestZ = Math.max(highestZ, actual[2]);
+}
+if (highestZ < 2.5 || positionError > 0.01) {
+  throw new Error('Full-scale GPU positions lost precision: maxZ=' + highestZ + ', error=' + positionError);
+}
 
 renderer.compile(scene, camera);
 renderer.render(scene, camera);
@@ -112,7 +126,7 @@ window.__GPU_POSE_SMOKE__ = {
   gpuVisible: gpu.meshes.map(mesh => mesh.visible),
   materialCount: renderer.info.programs?.length ?? 0,
   pixel: Array.from(pixel),
-  glError: gl.getError()
+  glError: gl.getError(),\n  highestZ, positionError
 };
 </script>
 </body>
