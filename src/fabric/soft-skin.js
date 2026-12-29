@@ -587,7 +587,7 @@ export function createSoftSkin({
   // Whole-body momentum, layered under the fine press and garment response.
   const dynamics = createBodyDynamics(rest, vertexCount, i => TISSUE_NAMES[regionOfVertex[i]],
     neighbourStart, neighbour);
-  dynamics.tune(tissue.stiffnessScale);
+  dynamics.tune(tissue.stiffnessScale, elasticityMultiplier);
   // Momentum and volume offsets on top of the per-vertex layer.
   const bulk = new Float32Array(vertexCount * 3);
   // Displacement each vertex was last written with, to skip settled ones.
@@ -1211,7 +1211,7 @@ export function createSoftSkin({
   function setFirmness(value) {
     tissue = softSkinTissue(value);
     rebuildTissue();
-    dynamics.tune(tissue.stiffnessScale);
+    dynamics.tune(tissue.stiffnessScale, elasticityMultiplier);
     tuneStructures();
     return tissue.firmness;
   }
@@ -1237,7 +1237,7 @@ export function createSoftSkin({
       entry[key] = value;
     }
     assignTissue();
-    dynamics.tune(tissue.stiffnessScale);
+    dynamics.tune(tissue.stiffnessScale, elasticityMultiplier);
     tuneStructures();
   }
 
