@@ -145,7 +145,7 @@ export function applySkinTexture(Three, material, root) {
           if (distance(vRest, marks[i].xyz) < marks[i].w) gl_FragColor.rgb = markColors[i];
         }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor + skinPores() * 0.3 + vTone.y * 0.25 - vTone.w * 0.08, 0.0, 1.0);`);
+        roughnessFactor = clamp(roughnessFactor + skinPores() * 0.08 + vTone.y * 0.25 - vTone.w * 0.03, 0.58, 1.0);`);
   };
   material.needsUpdate = true;
 

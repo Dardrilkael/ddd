@@ -62,6 +62,48 @@ const bodySource = 'parametric-surface';
 const rig = body.rig;
 const pelvis = body.pelvis;
 const fabric = createFabricStudio({THREE, bodyGroup, rig, limbMaterial: limbMat, pelvis, body, extraSkin: upper.meshes});
+
+const studioDialogs = [
+  ['tissueOpen', 'tissueModal'],
+  ['structuresOpen', 'structuresModal'],
+  ['poseOpen', 'poseModal']
+];
+const structuresDialog = $('structuresModal');
+const structureMetricIds = {
+  fasciaLinks: 'fasciaLinksValue',
+  ligamentLinks: 'ligamentLinksValue',
+  internalNodes: 'internalNodesValue',
+  internalLinks: 'internalLinksValue',
+  activeInternalNodes: 'activeInternalNodesValue'
+};
+function syncStructureMetrics() {
+  const metrics = fabric.softSkin?.structures;
+  if (!metrics) return;
+  for (const [key, id] of Object.entries(structureMetricIds)) {
+    $(id).textContent = Math.round(metrics[key] ?? 0).toLocaleString();
+  }
+}
+for (const [triggerId, dialogId] of studioDialogs) {
+  const trigger = $(triggerId), dialog = $(dialogId);
+  trigger.addEventListener('click', () => {
+    for (const [, otherId] of studioDialogs) {
+      const other = $(otherId);
+      if (other !== dialog && other.open) other.close();
+    }
+    if (!dialog.open) dialog.showModal();
+    if (dialog === structuresDialog) syncStructureMetrics();
+  });
+  dialog.querySelector('[data-dialog-close]').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('click', event => {
+    if (event.target === dialog) dialog.close();
+  });
+}
+$('tissueReset').addEventListener('click', () => {
+  $('globalElasticity').value = '100';
+  $('globalElasticity').dispatchEvent(new Event('input', {bubbles: true}));
+  $('skinFirmness').value = '55';
+  $('skinFirmness').dispatchEvent(new Event('input', {bubbles: true}));
+});
 const skin = applySkinTexture(THREE, limbMat, bodyGroup);
 // The loaded image is kept while the generated skin is shown, to switch back.
 let skinImage = null;
@@ -525,6 +567,10 @@ $('wind').addEventListener('input', event => {
 $('denier').addEventListener('input', event => fabric.hosiery.setDenier(Number(event.target.value)));
 $('elasticity').addEventListener('input', event => fabric.hosiery.setElasticity(Number(event.target.value)));
 $('skinFirmness').addEventListener('input', event => fabric.setSkinFirmness(Number(event.target.value)));
+$('globalElasticity').addEventListener('input', event => {
+  const applied = fabric.softSkin?.setElasticityMultiplier(Number(event.target.value) / 100) ?? 1;
+  $('globalElasticityValue').textContent = Math.round(applied * 100) + '%';
+});
 $('repair').addEventListener('click', () => {
   fabric.repair();
   setStatus('Legwear repaired');
@@ -582,7 +628,7 @@ function countFrame(time) {
   fpsSince = time;
 }
 
-let previousTime = 0;
+let previousTime = 0, structureUiFrames = 0;
 renderer.setAnimationLoop(time => {
   countFrame(time);
   const dt = previousTime ? Math.min((time - previousTime) / 1000, 0.055) : 1 / 60;
@@ -612,6 +658,7 @@ renderer.setAnimationLoop(time => {
   fabric.softSkin.drive(joints.motion, dt);
   fabric.setPose(joints.posedBody);
   fabric.step(dt);
+  if (structuresDialog.open && ++structureUiFrames % 30 === 0) syncStructureMetrics();
   renderer.render(scene, camera);
 });
 window.__FABRIC_APP_READY__ = true;

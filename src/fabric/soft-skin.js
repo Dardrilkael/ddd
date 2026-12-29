@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {createBodyDynamics} from './body-dynamics.js';
+import {createBodyStructures} from './body-structures.js';
 import {createBodyZones} from './body-zones.js';
 
 // Hand outline in the tangent plane, [across, up] in scene units (about 4.5 per metre).
@@ -455,6 +456,7 @@ export function createSoftSkin({
   const grid = buildPointGrid(rest, vertexCount, GRID_CELL);
 
   let tissue = softSkinTissue(firmness);
+  let elasticityMultiplier = 1;
   let awakeCount = 0;
   let accumulator = 0;
   let pressSerial = 0;
@@ -529,10 +531,11 @@ export function createSoftSkin({
     for (let i = 0; i < vertexCount; i++) {
       const restore = lerp(...RESTORE_RANGE, scales[1][i]) * tissue.stiffnessScale;
       restoreOf[i] = restore;
-      tensionOf[i] = lerp(...TENSION_RANGE, scales[0][i]) * coupling;
-      depthScaleOf[i] = lerp(...DEPTH_RANGE, scales[0][i]) * tissue.depthScale;
-      radiusScaleOf[i] = lerp(0.8, 1.35, scales[0][i]);
-      bulgeOf[i] = lerp(0.08, 0.34, scales[0][i]);
+      const elasticity = clamp(scales[0][i] * elasticityMultiplier, 0, 1);
+      tensionOf[i] = lerp(...TENSION_RANGE, elasticity) * coupling;
+      depthScaleOf[i] = lerp(...DEPTH_RANGE, elasticity) * tissue.depthScale;
+      radiusScaleOf[i] = lerp(0.8, 1.35, elasticity);
+      bulgeOf[i] = lerp(0.08, 0.34, elasticity);
       // Damping per fixed step: firm tissue settles at once, bouncy tissue rings.
       const ratio = lerp(...DAMPING_RANGE, scales[2][i]);
       dampingOf[i] = Math.exp(-2 * ratio * Math.sqrt(restore) * FIXED_STEP);
@@ -544,10 +547,47 @@ export function createSoftSkin({
 
   assignTissue();
 
+  // Fiber directions are authored once from each region's anatomical axis.
+  // The mirrored arm uses the opposite X direction on the left side.
+  const fiberAxes = new Float32Array(vertexCount * 3);
+  for (const slot of slots) {
+    const direction = slot.armProfile?.direction;
+    for (let local = 0; local < slot.count; local++) {
+      const index = slot.base + local, o = index * 3;
+      const name = TISSUE_NAMES[regionOfVertex[index]];
+      if (direction && ['arm', 'shoulder', 'upperArm', 'elbow', 'forearm', 'wrist'].includes(name)) {
+        const side = rest[o] < 0 ? -1 : 1;
+        fiberAxes[o] = direction[0] * side;
+        fiberAxes[o + 1] = direction[1];
+        fiberAxes[o + 2] = direction[2];
+      } else {
+        // The torso and lower limbs use their longitudinal (Z-up) axis.
+        fiberAxes[o + 2] = 1;
+      }
+    }
+  }
+  const structures = createBodyStructures({
+    rest,
+    count: vertexCount,
+    regionOfVertex,
+    regionNames: TISSUE_NAMES,
+    edgePairs: links,
+    edgeCount,
+    fiberAxes
+  });
+  const structureStiffness = new Float32Array(TISSUE_NAMES.length);
+  function tuneStructures() {
+    for (let i = 0; i < TISSUE_NAMES.length; i++) {
+      structureStiffness[i] = tissueTable[TISSUE_NAMES[i]].stiffness;
+    }
+    structures.tune(structureStiffness, tissue.stiffnessScale, elasticityMultiplier);
+  }
+  tuneStructures();
+
   // Whole-body momentum, layered under the fine press and garment response.
   const dynamics = createBodyDynamics(rest, vertexCount, i => TISSUE_NAMES[regionOfVertex[i]],
     neighbourStart, neighbour);
-  dynamics.tune(tissue.stiffnessScale);
+  dynamics.tune(tissue.stiffnessScale, elasticityMultiplier);
   // Momentum and volume offsets on top of the per-vertex layer.
   const bulk = new Float32Array(vertexCount * 3);
   // Displacement each vertex was last written with, to skip settled ones.
@@ -978,6 +1018,7 @@ export function createSoftSkin({
     let iterations = 0;
     while (accumulator >= FIXED_STEP && iterations < MAX_SUBSTEPS) {
       applyPresses(FIXED_STEP);
+      structures.step(FIXED_STEP, displacement, velocity, awake, wake);
       integrate(FIXED_STEP);
       dynamics.step(FIXED_STEP);
       accumulator -= FIXED_STEP;
@@ -1115,6 +1156,7 @@ export function createSoftSkin({
 
   function reset() {
     dynamics.reset();
+    structures.reset();
     zones.reset();
     dynamicsShown = false;
     bulk.fill(0);
@@ -1169,8 +1211,20 @@ export function createSoftSkin({
   function setFirmness(value) {
     tissue = softSkinTissue(value);
     rebuildTissue();
-    dynamics.tune(tissue.stiffnessScale);
+    dynamics.tune(tissue.stiffnessScale, elasticityMultiplier);
+    tuneStructures();
     return tissue.firmness;
+  }
+
+  /** Scale the yield/compliance of every region without flattening their relative values. */
+  function setElasticityMultiplier(value) {
+    const next = Number.isFinite(Number(value)) ? clamp(Number(value), 0.25, 2) : 1;
+    if (Math.abs(next - elasticityMultiplier) < 1e-6) return elasticityMultiplier;
+    elasticityMultiplier = next;
+    rebuildTissue();
+    dynamics.tune(tissue.stiffnessScale, elasticityMultiplier);
+    tuneStructures();
+    return elasticityMultiplier;
   }
 
   /** Change the tissue of one body part; see SKIN_TISSUE for the scales. */
@@ -1184,7 +1238,8 @@ export function createSoftSkin({
       entry[key] = value;
     }
     assignTissue();
-    dynamics.tune(tissue.stiffnessScale);
+    dynamics.tune(tissue.stiffnessScale, elasticityMultiplier);
+    tuneStructures();
   }
 
   /** Name of the body part one vertex belongs to; see SKIN_TISSUE. */
@@ -1203,7 +1258,7 @@ export function createSoftSkin({
     }
     const index = slot.base + localIndex;
     return {
-      elasticity: scales[0][index],
+      elasticity: clamp(scales[0][index] * elasticityMultiplier, 0, 1),
       stiffness: scales[1][index],
       bounce: scales[2][index]
     };
@@ -1237,6 +1292,7 @@ export function createSoftSkin({
     flush,
     reset,
     setFirmness,
+    setElasticityMultiplier,
     setTissue,
     bounce: () => dynamics.bounce(),
     drive,
@@ -1259,6 +1315,7 @@ export function createSoftSkin({
     get tissue() { return tissue; },
     get regions() { return {...regionCounts}; },
     get maxDepth() { return maxDepth; },
+    get structures() { return structures.metrics; },
     get metrics() {
       return {
         vertexCount,
@@ -1268,7 +1325,8 @@ export function createSoftSkin({
         pressCount: presses.length,
         loadedVertexCount: loadTouched.length,
         maxDisplacement,
-        firmness: tissue.firmness
+        firmness: tissue.firmness,
+        elasticityMultiplier
       };
     }
   };

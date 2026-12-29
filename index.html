@@ -86,10 +86,6 @@
       </label>
       <button type="button" id="bounceBody">Bounce body</button>
       <button type="button" id="handContact" aria-pressed="false">Hand contact: off</button>
-      <label class="range-field">
-        <span>Skin firmness <output id="skinFirmnessValue">55</output></span>
-        <input id="skinFirmness" type="range" min="0" max="100" value="55">
-      </label>
       <label class="field">
         <span>Skin texture</span>
         <select id="skinSource">
@@ -140,54 +136,6 @@
     </section>
 
     <section class="group">
-      <div class="button-row three">
-        <button id="motionWalk" type="button">Walk</button>
-        <button id="motionWave" type="button">Wave</button>
-        <button id="poseReset" type="button">Reset pose</button>
-      </div>
-      <button id="skeletonToggle" type="button">Show / hide skeleton</button>
-      <details class="hand-controls" open>
-        <summary>Hand articulation</summary>
-        <label class="field">
-          <span>Hand side</span>
-          <select id="handSide">
-            <option value="right">Right hand</option>
-            <option value="left">Left hand</option>
-            <option value="both">Both hands</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>Gesture</span>
-          <select id="handGesture">
-            <option value="relaxed">Relaxed</option>
-            <option value="fist">Fist</option>
-            <option value="point">Point</option>
-            <option value="pinch">Pinch</option>
-            <option value="wave">Open wave</option>
-          </select>
-        </label>
-        <div class="button-row">
-          <button id="applyHandGesture" type="button">Apply gesture</button>
-          <button id="relaxHands" type="button">Relax</button>
-        </div>
-        <p class="hand-help">Each slider bends one finger through its three joints. The fingertips follow the base joint with a small delay.</p>
-        <div id="handFingerSliders"></div>
-        <label class="range-field">
-          <span>Wrist roll <output id="handWristRollValue">0.00</output></span>
-          <input id="handWristRoll" type="range" min="-38" max="38" value="0">
-        </label>
-        <label class="range-field">
-          <span>Wrist flex <output id="handWristFlexValue">0.00</output></span>
-          <input id="handWristFlex" type="range" min="-34" max="34" value="0">
-        </label>
-      </details>
-      <details>
-        <summary>Joints</summary>
-        <div id="jointSliders"></div>
-      </details>
-    </section>
-
-    <section class="group">
       <h2>Camera</h2>
       <div class="button-row three">
         <button id="viewFront" type="button">Front</button>
@@ -204,6 +152,112 @@
 
     <p class="interaction-note">Use the scene for ordinary apparel prototyping. Drag cloth panels to pin and move the fabric; press and drag the bare skin to feel the soft tissue give under a fingertip; orbit the background to inspect the fit from different angles.</p>
   </aside>
+
+  <nav class="modal-launchers" aria-label="Studio control dialogs">
+    <button id="tissueOpen" type="button" aria-haspopup="dialog" aria-controls="tissueModal">Tissue</button>
+    <button id="structuresOpen" type="button" aria-haspopup="dialog" aria-controls="structuresModal">Structures</button>
+    <button id="poseOpen" type="button" aria-haspopup="dialog" aria-controls="poseModal">Pose &amp; hands</button>
+  </nav>
+
+  <dialog id="tissueModal" class="studio-modal" aria-labelledby="tissueModalTitle">
+    <div class="modal-heading">
+      <div>
+        <p class="eyebrow">BODY MECHANICS</p>
+        <h2 id="tissueModalTitle">Tissue response</h2>
+      </div>
+      <button class="x" type="button" data-dialog-close="tissueModal" aria-label="Close tissue settings">×</button>
+    </div>
+    <p class="modal-help">Scale every tissue region together while keeping the anatomical differences between soft and firm areas.</p>
+    <label class="range-field">
+      <span>Global elasticity <output id="globalElasticityValue">100%</output></span>
+      <input id="globalElasticity" type="range" min="25" max="200" step="5" value="100">
+      <span class="range-hint"><small>Less yielding</small><small>More yielding</small></span>
+    </label>
+    <label class="range-field">
+      <span>Skin firmness <output id="skinFirmnessValue">55</output></span>
+      <input id="skinFirmness" type="range" min="0" max="100" value="55">
+    </label>
+    <p class="modal-help">Elasticity changes how readily tissue yields under pressure. Firmness changes how strongly the skin returns toward its resting shape.</p>
+    <button class="wide-button" type="button" id="tissueReset">Reset tissue controls</button>
+  </dialog>
+
+  <dialog id="structuresModal" class="studio-modal" aria-labelledby="structuresModalTitle">
+    <div class="modal-heading">
+      <div>
+        <p class="eyebrow">SPARSE FORCE NETWORK</p>
+        <h2 id="structuresModalTitle">Connective &amp; internal structures</h2>
+      </div>
+      <button class="x" type="button" data-dialog-close="structuresModal" aria-label="Close structure settings">×</button>
+    </div>
+    <p class="modal-help">These networks are generated once for the loaded body. Runtime activity is local and uses the fixed-step tissue solver.</p>
+    <div class="structure-metrics">
+      <div><span>Fascia links</span><output id="fasciaLinksValue">—</output></div>
+      <div><span>Ligament links</span><output id="ligamentLinksValue">—</output></div>
+      <div><span>Internal masses</span><output id="internalNodesValue">—</output></div>
+      <div><span>Internal links</span><output id="internalLinksValue">—</output></div>
+      <div><span>Active internal masses</span><output id="activeInternalNodesValue">—</output></div>
+    </div>
+    <p class="modal-help">Fascia and ligaments resist directional stretching. Internal masses have independent damping and restoring forces, coupled bidirectionally to the skin.</p>
+  </dialog>
+
+  <dialog id="poseModal" class="studio-modal pose-modal" aria-labelledby="poseModalTitle">
+    <div class="modal-heading">
+      <div>
+        <p class="eyebrow">ARTICULATION</p>
+        <h2 id="poseModalTitle">Pose &amp; hands</h2>
+      </div>
+      <button class="x" type="button" data-dialog-close="poseModal" aria-label="Close pose controls">×</button>
+    </div>
+    <div class="pose-modal-content">
+          <section class="group">
+            <div class="button-row three">
+              <button id="motionWalk" type="button">Walk</button>
+              <button id="motionWave" type="button">Wave</button>
+              <button id="poseReset" type="button">Reset pose</button>
+            </div>
+            <button id="skeletonToggle" type="button">Show / hide skeleton</button>
+            <details class="hand-controls" open>
+              <summary>Hand articulation</summary>
+              <label class="field">
+                <span>Hand side</span>
+                <select id="handSide">
+                  <option value="right">Right hand</option>
+                  <option value="left">Left hand</option>
+                  <option value="both">Both hands</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Gesture</span>
+                <select id="handGesture">
+                  <option value="relaxed">Relaxed</option>
+                  <option value="fist">Fist</option>
+                  <option value="point">Point</option>
+                  <option value="pinch">Pinch</option>
+                  <option value="wave">Open wave</option>
+                </select>
+              </label>
+              <div class="button-row">
+                <button id="applyHandGesture" type="button">Apply gesture</button>
+                <button id="relaxHands" type="button">Relax</button>
+              </div>
+              <p class="hand-help">Each slider bends one finger through its three joints. The fingertips follow the base joint with a small delay.</p>
+              <div id="handFingerSliders"></div>
+              <label class="range-field">
+                <span>Wrist roll <output id="handWristRollValue">0.00</output></span>
+                <input id="handWristRoll" type="range" min="-38" max="38" value="0">
+              </label>
+              <label class="range-field">
+                <span>Wrist flex <output id="handWristFlexValue">0.00</output></span>
+                <input id="handWristFlex" type="range" min="-34" max="34" value="0">
+              </label>
+            </details>
+            <details>
+              <summary>Joints</summary>
+              <div id="jointSliders"></div>
+            </details>
+          </section>
+    </div>
+  </dialog>
 
   <footer class="dock">
     <button id="materials" class="materials-button" type="button" aria-controls="materialPanel" aria-expanded="false">
@@ -223,10 +277,10 @@
 
   <script type="module" src="./src/fabric/main.js"></script>
   <script>
-    for (const id of ['wind','denier','elasticity','skinFirmness']) {
+    for (const id of ['wind','denier','elasticity','skinFirmness','globalElasticity']) {
       const input = document.getElementById(id);
       const output = document.getElementById(id + 'Value');
-      const update = () => output.textContent = id === 'wind' ? input.value + '%' : input.value;
+      const update = () => output.textContent = id === 'wind' || id === 'globalElasticity' ? input.value + '%' : input.value;
       input.addEventListener('input', update);
       update();
     }
