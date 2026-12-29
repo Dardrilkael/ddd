@@ -631,6 +631,12 @@ export function createNeckCapGeometry(upper, Three = THREE) {
  * the head seated on the neck; the remaining rings shape the jaw, cheeks,
  * cranium, subtle ear relief and a small nose bridge/tip.
  */
+/**
+ * Head loft driven by measured horizontal contours from the reference mesh.
+ * Each ring is sampled radially, rather than approximated by a hand-authored
+ * ellipsoid. The centreline offset preserves the jaw's forward lean and the
+ * posterior return through the upper cranium.
+ */
 export function createHeadGeometry(upper, Three = THREE) {
   const attribute = upper.getAttribute('position');
   const ring = upper.userData.bodySurface.neckRing;
@@ -638,31 +644,39 @@ export function createHeadGeometry(upper, Three = THREE) {
   if (!attribute || !ring || ring.length !== COLUMNS || !(H > 0)) {
     throw new Error('Head generation needs an upper body with a valid neck ring.');
   }
+  if (!Array.isArray(HEAD) || HEAD.length < 12 || HEAD.some(row =>
+      row.length !== 27 || !row.every(Number.isFinite) || row.slice(2).some(radius => radius <= 0))) {
+    throw new Error('Head profile data is incomplete or invalid.');
+  }
 
   const base = ring.map(i => [attribute.getX(i), attribute.getY(i), attribute.getZ(i)]);
   const baseZ = base.reduce((sum, point) => sum + point[2], 0) / base.length;
   const centerY = base.reduce((sum, point) => sum + point[1], 0) / base.length;
   const positions = base.flat();
   const rows = [Array.from({length: COLUMNS}, (_, i) => i)];
-  // Dense head stations measured from the supplied base mesh. The loft now
-  // follows its jaw-to-cranium taper instead of seven hand-authored ellipses.
-  const profiles = HEAD.map(([height, width, front, back]) => ({height, width, front, back}));
+  const profiles = HEAD.map(row => ({
+    height: row[0], centerOffset: row[1], radii: row.slice(2)
+  }));
+  const radiusAt = (profile, angle) => {
+    const values = profile.radii;
+    const position = Math.abs(angle) / Math.PI * (values.length - 1);
+    const i = Math.min(values.length - 2, Math.floor(position));
+    const t = position - i;
+    return values[i] + (values[i + 1] - values[i]) * t;
+  };
 
   for (const profile of profiles) {
     const row = [];
     for (let c = 0; c < COLUMNS; c++) {
       const angle = -Math.PI + TAU * c / COLUMNS;
       const lateral = Math.sin(angle), forward = Math.cos(angle);
-      const eyeAngle = Math.abs(angle);
-      const nose = 0.005 * Math.exp(-0.5 * (angle / 0.13) ** 2)
-        * Math.exp(-0.5 * ((profile.height - 0.052) / 0.019) ** 2);
-      const eyeSocket = 0.0015 * Math.exp(-0.5 * ((eyeAngle - 0.39) / 0.12) ** 2)
+      const radius = radiusAt(profile, angle);
+      // Eye sockets are not part of the convex silhouette; retain only a
+      // small, controlled recess. Nose and ear projection come from the GLB.
+      const eyeSocket = 0.0011 * Math.exp(-0.5 * ((Math.abs(angle) - 0.39) / 0.12) ** 2)
         * Math.exp(-0.5 * ((profile.height - 0.078) / 0.011) ** 2);
-      const ear = 0.006 * Math.exp(-0.5 * ((Math.abs(angle) - Math.PI / 2) / 0.13) ** 2)
-        * Math.exp(-0.5 * ((profile.height - 0.057) / 0.022) ** 2);
-      const x = (lateral * profile.width + Math.sign(lateral) * ear) * H;
-      const depth = forward >= 0 ? profile.front : profile.back;
-      const y = centerY + (forward * depth + nose - eyeSocket) * H;
+      const x = lateral * radius * H;
+      const y = centerY + (profile.centerOffset + forward * radius - eyeSocket) * H;
       const z = baseZ + profile.height * H;
       row.push(positions.length / 3);
       positions.push(x, y, z);
@@ -680,7 +694,8 @@ export function createHeadGeometry(upper, Three = THREE) {
     }
   }
   const crown = positions.length / 3;
-  positions.push(0, centerY + 0.001 * H, baseZ + 0.130 * H);
+  const topProfile = profiles.at(-1);
+  positions.push(0, centerY + topProfile.centerOffset * H, baseZ + 0.128 * H);
   const top = rows.at(-1);
   for (let c = 0; c < COLUMNS; c++) {
     const d = (c + 1) % COLUMNS;
@@ -693,14 +708,15 @@ export function createHeadGeometry(upper, Three = THREE) {
   geometry.computeVertexNormals();
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
-  geometry.name = 'Parametric head · blockout';
+  geometry.name = 'Parametric head · measured radial loft';
   geometry.userData.bodySurface = {
-    kind: 'head-blockout', stature: H, neckBaseZ: baseZ,
-    faceDirection: [0, 1, 0], facialDetail: 'minimal-contour-only'
+    kind: 'head-reference-loft', stature: H, neckBaseZ: baseZ,
+    faceDirection: [0, 1, 0], radialSamples: 25,
+    profileSource: 'reference-mesh outer hull with Laplacian smoothing',
+    facialDetail: 'measured silhouette with subtle eye-socket relief'
   };
   return geometry;
 }
-
 
 const SDF_DIGIT_NAMES = ['index', 'middle', 'ring', 'little', 'thumb'];
 
