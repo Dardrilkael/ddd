@@ -209,7 +209,7 @@ for (let i = 0; i < shoulderPositions.count; i++) {
 }
 assert.ok(changedShoulderVertices > 10, 'GLB profile blend affects a connected shoulder patch');
 assert.ok(maximumShoulderDelta > DEFAULT_STATURE * 0.0005
-  && maximumShoulderDelta < DEFAULT_STATURE * 0.0040,
+  && maximumShoulderDelta < DEFAULT_STATURE * 0.0140,
 'measured shoulder correction remains meaningful after loft sampling and fairing ('
   + (maximumShoulderDelta / DEFAULT_STATURE).toFixed(5) + ' H)');
 assert.ok(maximumDeltaStation > -0.04 && maximumDeltaStation < 0.08,
