@@ -121,7 +121,7 @@
       sourceBounds: {min: sourceBounds.min.toArray(), max: sourceBounds.max.toArray()},
       sourceNodeMatrixWorld: bodyWorld.toArray(),
       generatedVertices: generatedGeometry.getAttribute('position').count,
-      generatedTriangles: generatedGeometry.index.count / 3,
+      generatedTriangles: generatedGeometry.index.count / 3,\n      shoulderPoseTrim: generatedGeometry.userData.bodySurface.shoulderPoseTrim,
       abductionDegrees: 43,
       views: Object.keys(views)
     };
