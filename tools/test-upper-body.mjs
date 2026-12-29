@@ -5,7 +5,7 @@ import path from 'node:path';
 import * as THREE from 'three';
 import {createUpperBodyGeometry, createNeckCapGeometry, attachUpperBody, readTorsoSeam,
   COLUMNS, DEFAULT_FLOOR_Z, DEFAULT_STATURE, createHeadGeometry} from '../src/fabric/upper-body/upper-body.js';
-import {ARM, HEAD, LANDMARKS as L, TRUNK} from '../src/fabric/upper-body/profiles.js';
+import {ARM, HEAD, LANDMARKS as L, SHOULDER, TRUNK} from '../src/fabric/upper-body/profiles.js';
 import {createCurve} from '../src/fabric/upper-body/spline.js';
 import {findSelfIntersections} from './surface-checks.mjs';
 
@@ -24,6 +24,16 @@ assert.ok(ARM[1][0] > ARM[0][0] && ARM[5][0] > ARM[4][0], 'proximal arm stations
 assert.ok(ARM[0][2] > ARM[0][3] * 1.2,
   'measured shoulder profile preserves anterior fullness over the posterior radius');
 assert.ok(ARM.length >= 25, 'dense proximal shoulder and arm stations are retained');
+assert.equal(SHOULDER.length, 26, 'combined shoulder surface has 26 measured axial stations');
+assert.ok(SHOULDER.every(row => row.length === 75 && row.every(Number.isFinite)
+  && row.slice(3).every(radius => radius > 0)),
+'combined shoulder profile stores 72 finite positive radial samples and centre offsets');
+assert.ok(SHOULDER.every((row, i) => i === 0 || row[0] > SHOULDER[i - 1][0]),
+'shoulder surface axial stations are strictly increasing');
+assert.ok(SHOULDER[0][1] < -0.008 && SHOULDER[0][2] > 0,
+'proximal shoulder profile preserves its measured medial/anterior centre offset');
+assert.ok(SHOULDER[8].slice(3).some(radius => radius > 0.055),
+'proximal shoulder contour retains the measured outer deltoid reach');
 assert.equal(HEAD.length, 31, 'head profile has dense height stations');
 assert.ok(HEAD.every(row => row.length === 27 && row.every(Number.isFinite)
   && row.slice(2).every(radius => radius > 0)),
