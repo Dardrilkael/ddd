@@ -56,15 +56,20 @@
     if (!candidates.length) throw new Error('Reference GLB contains no skinned body mesh.');
     const body = candidates[0];
     const sourcePosition = body.geometry.getAttribute('position');
-    let floor = Infinity, ceiling = -Infinity;
+    // The reference profile extractor measures the raw GLB surface, not the
+    // evaluated SkinnedMesh pose. Use the same source coordinates here; using
+    // getVertexPosition() applies the bind-pose skin transform a second time
+    // for this asset and collapses its apparent stature to about 0.33 m.
+    body.updateWorldMatrix(true, false);
+    const bodyWorld = body.matrixWorld.clone();
+    const sourceBounds = new THREE.Box3();
     const point = new THREE.Vector3();
     for (let i = 0; i < sourcePosition.count; i++) {
-      body.getVertexPosition(i, point);
-      floor = Math.min(floor, point.y);
-      ceiling = Math.max(ceiling, point.y);
+      point.fromBufferAttribute(sourcePosition, i).applyMatrix4(bodyWorld);
+      sourceBounds.expandByPoint(point);
     }
-    const stature = ceiling - floor;
-    if (!(stature > 0)) throw new Error('Reference GLB has an invalid stature.');
+    const floor = sourceBounds.min.y, stature = sourceBounds.max.y - floor;
+    if (!(stature > 0)) throw new Error('Reference GLB has an invalid raw-surface stature.');
     const scale = H / stature;
 
     // GLB: +Y up, +Z front, +X anatomical left.
@@ -79,16 +84,15 @@
     const referenceRoot = new THREE.Group();
     referenceRoot.matrixAutoUpdate = false;
     referenceRoot.matrix.copy(referenceTransform);
-    referenceRoot.add(gltf.scene);
+    const referenceGeometry = body.geometry.clone();
     const referenceMaterial = new THREE.MeshBasicMaterial({
       color: 0x2456b8, wireframe: true, transparent: true, opacity: 0.72, side: THREE.DoubleSide
     });
-    referenceRoot.traverse(object => {
-      if (object.isMesh) {
-        object.material = referenceMaterial;
-        object.frustumCulled = false;
-      }
-    });
+    const referenceMesh = new THREE.Mesh(referenceGeometry, referenceMaterial);
+    referenceMesh.matrixAutoUpdate = false;
+    referenceMesh.matrix.copy(bodyWorld);
+    referenceMesh.frustumCulled = false;
+    referenceRoot.add(referenceMesh);
     scene.add(referenceRoot);
     scene.updateMatrixWorld(true);
 
@@ -113,7 +117,7 @@
     window.__SHOULDER_COMPARE_INFO__ = {
       referenceStature: stature,
       scale,
-      sourceVertices: sourcePosition.count,
+      sourceVertices: sourcePosition.count,\n      sourceBounds: {min: sourceBounds.min.toArray(), max: sourceBounds.max.toArray()},\n      sourceNodeMatrixWorld: bodyWorld.toArray(),
       generatedVertices: generatedGeometry.getAttribute('position').count,
       generatedTriangles: generatedGeometry.index.count / 3,
       abductionDegrees: 43,
