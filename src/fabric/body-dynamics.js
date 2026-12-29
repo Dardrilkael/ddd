@@ -84,6 +84,7 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
   const links = [];
   // The vertex nearest each particle reports how the skeleton moves it.
   const anchor = new Int32Array(size);
+  let linkCompliance = 1;
   for (const node of nodes) {
     for (let k = 0; k < 3; k++) home[node.id * 3 + k] = node.sum[k] / node.members.length;
     let best = Infinity;
@@ -152,7 +153,6 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
   const home0 = Float64Array.from({length: size * 3}, (_, i) => rest[anchor[i / 3 | 0] * 3 + i % 3]);
   at.set(home0);
   let driven = false;
-  let linkCompliance = 1;
 
   /** Rotate (x, y, z) by the inverse of the unit quaternion at q[o]. */
   const out = [0, 0, 0];
