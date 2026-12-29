@@ -37,6 +37,7 @@ node tools/measure-reference.mjs path/to/reference.glb
 | `ARM` | s, lateral half-thickness, front half, back half, exponent | H, exponent unitless |
 | `FINGERS`, `THUMB` | length, radius | H |
 | `DIGIT` | fraction of digit length, radius multiplier | unitless |
+| `HEAD` | height above neck, +Y centreline offset, 25 radial samples from front to back at 7.5° steps | H |
 
 Reference: `female-base-mesh-base_female.glb` (Innerscene Corp, CC0 1.0 per its
 metadata), 1.592 m. It is measured only and is not part of the repository.
@@ -51,12 +52,25 @@ Adjusted by hand, so they differ from the reference:
 - The side of the trunk is eased inward below the armpit, because the arms were
   lowered from ~43° to 12° (`FLANK_GAP`, `FLANK_SOFTNESS`).
 - The upper arm near the shoulder is slimmed laterally by up to 12%.
-- The shoulder is a Hermite blend through a deltoid ring, then bi-Laplacian
-  fairing. It is not a measured surface.
+- The shoulder is a Hermite blend through a dense, measured proximal-arm
+  profile, then bi-Laplacian fairing. The deltoid overlay remains a restrained
+  adjustment rather than a copied skin surface.
 - Finger radius is capped to 46% of its knuckle slot and thumb radius to 0.0075 H.
 - Palm breadth comes from knuckle joint spacing.
 - The bust is a smooth forward offset (`BUST`) fitted to a second reference
   scan, assuming 1 STL unit = 1 cm.
+
+## Head and shoulder extraction
+
+The measurement tool samples horizontal head sections above the neck-top
+landmark. Each section is reduced to a 2D outer convex hull, then sampled along
+25 radial directions. Two restrained angular and vertical Laplacian passes
+reduce triangle-density noise; the source GLB itself is never smoothed or edited.
+
+The proximal arm is sampled densely from 2% through 34% of upper-arm length.
+Front and back radii are measured independently from the humeral axis, retaining
+the reference's anterior shoulder fullness. A light axial Laplacian pass
+regularizes section-to-section noise while preserving measured endpoints.
 
 ## Construction
 
@@ -76,7 +90,7 @@ cap is hidden while attached.
 
 ## Limitations
 
-- No UVs, skin weights or joints; fixed pose with straight elbows.
+- No UVs, skin weights or joints; fixed pose with straight elbows. The head is a parametric radial loft of the measured silhouette, not a copy of the reference's facial rig or fine facial meshes.
 - The armpit and finger webs are sharp creases, and a slight ridge remains on
   the deltoid.
 - Arms are left out of `body.meshes`, so skirt fitting ignores them. Skirt and
