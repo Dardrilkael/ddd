@@ -17,11 +17,20 @@ const HOLE_COLUMNS = 26, HOLE_ROWS = 10; // loop = 72 = 8 * 8 + 2 * 4
 const FINGER_SEGMENTS = 8, WEB_SEGMENTS = 4;
 const FINGER_ROWS = 18;
 const FLANK_GAP = 0.002, FLANK_SOFTNESS = 0.006; // H
-const DELTOID_STATION = 0.20 * L.elbow;  // H; crown over the humeral head
+const DELTOID_STATION = 0.20 * L.elbow;  // H; measured shoulder-cap bridge station
 const SHOULDER_END = 0.42 * L.elbow;      // H; carry the rounded cap into the proximal arm
-// Match the broad, localized shoulder-mass change of the CC0 reference without
-// adding a separate shell or changing the measured wrist/hand registration.
-const SHOULDER_MUSCLE_PEAK = 0.009;       // H; peak displacement at full shoulderMuscle
+// Differences between the arm-only ARM sections and the combined shoulder
+// girdle sections measured directly from the GLB, in fractions of stature.
+// Columns: station along humerus, lateral half-width, anterior radius, posterior radius.
+// Positive n in ring() faces anterior; negative n faces posterior.
+const SHOULDER_SECTION_CORRECTIONS = Object.freeze([
+  [0.00293,  0.00054,  0.00310, -0.00324],
+  [0.01463, -0.00071, -0.00147,  0.00006],
+  [0.02926, -0.00029, -0.00029, -0.00029],
+  [0.04389, -0.00029, -0.00019, -0.00033],
+  [0.06000, -0.00043, -0.00002, -0.00064],
+  [0.07607, -0.00058, -0.00066, -0.00047]
+]);
 const MAX_SHOULDER_MUSCLE = 1.5;
 const CLAVICLE_RELIEF_PEAK = 0.0021;      // H; measured anterior clavicle sweep
 const ACROMION_RELIEF_PEAK = 0.0030;      // H; small lateral shoulder-roof fullness
@@ -40,7 +49,15 @@ export const SEAM_RANGE = Object.freeze([0.60, 0.68]);
 
 const trunk = createCurve(TRUNK);
 const arm = createCurve(ARM);
+const shoulderSection = createCurve(SHOULDER_SECTION_CORRECTIONS);
 const digit = createCurve(DIGIT);
+
+/** GLB-measured correction to the arm-only section, blended by shoulderMuscle. */
+function shoulderSectionCorrection(s, column) {
+  if (s < SHOULDER_SECTION_CORRECTIONS[0][0]
+      || s > SHOULDER_SECTION_CORRECTIONS.at(-1)[0]) return 0;
+  return shoulderSection(s, column);
+}
 
 /** Radius of an asymmetric superellipse along a direction (cos, sin). */
 function polarRadius(c, s, a, front, back, n) {
@@ -298,27 +315,15 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
     let a = uniform[j] + (knuckle[j] - uniform[j]) * shape;
     a = fromHole[j] + (a - fromHole[j]) * smooth((s - 0.05) / 0.08);
     const c = Math.cos(a), n = Math.sin(a);
-    const baseRadius = polarRadius(c, n,
-      arm(s, 1) * (1 - 0.12 * (1 - smooth((s - 0.05) / 0.06))),
-      arm(s, 2), arm(s, 3), arm(s, 4)) * H;
-    // The deltoid wraps over the lateral cap with blended anterior, middle
-    // and posterior heads. Shallow angular valleys suggest the head transitions
-    // without cutting grooves or changing the connected arm topology.
-    const axial = Math.exp(-(((s - DELTOID_STATION) / 0.041) ** 2));
-    // The cap wraps beyond the purely lateral quadrant, so its anterior,
-    // middle and posterior heads read as one continuous shoulder mass.
-    const lateral = smooth((Math.cos(a) + 0.12) / 1.12);
-    const anteriorHead = Math.exp(-(((n - 0.58) / 0.48) ** 2));
-    const middleHead = Math.exp(-((n / 0.78) ** 2));
-    const posteriorHead = Math.exp(-(((n + 0.58) / 0.48) ** 2));
-    const headBlend = 0.82 + 0.12 * anteriorHead + 0.20 * middleHead + 0.12 * posteriorHead;
-    // Shallow valleys preserve the three-head anatomy without carving grooves.
-    const headValleys = 1 - 0.045 * (
-      Math.exp(-(((n - 0.34) / 0.15) ** 2)) + Math.exp(-(((n + 0.34) / 0.15) ** 2)));
-    const deltoid = H * SHOULDER_MUSCLE_PEAK * shoulderMuscle * axial * lateral
-      * headBlend * headValleys;
-    const r = baseRadius + deltoid;
-    return at(s, r * c, r * n);
+    // The arm-only profile already captures the deltoid taper well. Blend
+    // only the measured residual between it and the full GLB shoulder section:
+    // a little more anterior reach at the joint, less posterior reach there,
+    // then a rapid convergence to the arm profile farther down the humerus.
+    const halfWidth = arm(s, 1) + shoulderMuscle * shoulderSectionCorrection(s, 1);
+    const anterior = arm(s, 2) + shoulderMuscle * shoulderSectionCorrection(s, 2);
+    const posterior = arm(s, 3) + shoulderMuscle * shoulderSectionCorrection(s, 3);
+    const radius = polarRadius(c, n, halfWidth, anterior, posterior, arm(s, 4)) * H;
+    return at(s, radius * c, radius * n);
   };
 
   // Shoulder: Hermite from the trunk surface into the first free arm ring.
@@ -340,7 +345,7 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
     const leave = normalize(mix(normalize(sub(p1, p0)), continuation[j], 0.5 * (0.24 + 0.58 * top)));
     const arrive = normalize(sub(ring(s1 + 1e-4, j), p1));
     const direct = t => hermite(p0, scale(leave, 0.30 * chord), p1, scale(arrive, chord), t);
-    // Upper and outer paths pass through a deltoid ring centred on the joint.
+    // Upper and outer paths pass through the GLB-calibrated shoulder section.
     const weight = smooth((Math.cos(fromHole[j]) + 0.12) / 1.12);
     if (weight === 0) return direct;
     const cap = ring(DELTOID_STATION, j);
@@ -551,7 +556,7 @@ function mirrorArm(mesh, trunkMirror, firstPoint, firstFace) {
  * @param options.seam  optional {points: [168 x [x,y,z]], slopes: [168 x [dx/dz, dy/dz]], z}
  * @param options.stature, options.floorZ  scene units
  * @param options.abductionDegrees  arm angle away from vertical
- * @param options.shoulderMuscle  deltoid mass multiplier, 0..1.5 (default 1)
+ * @param options.shoulderMuscle  GLB shoulder-section blend, 0..1.5 (default 1)
  * @param options.shoulderRelief  clavicle/scapula surface relief, 0..1.5 (default 1)
  */
 export function createUpperBodyGeometry({
