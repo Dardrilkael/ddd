@@ -80,9 +80,9 @@ assert.match(shader.vertexShader, /attribute vec4 aWeight/);
 assert.match(shader.vertexShader, /blendBones\(\)/);
 assert.match(shader.vertexShader, /vec3 transformed = turned\(position \+ aBulge\)/);
 assert.match(shader.vertexShader, /vRest = restPosition/);
-assert.ok(!shader.vertexShader.includes('\\\\n'),
+assert.ok(!shader.vertexShader.includes('\\n'),
   'GPU shader source uses real line breaks, not literal backslash-n tokens');
-assert.ok(shader.vertexShader.includes('uniform vec4 uBoneQ[1];\\n'),
+assert.ok(shader.vertexShader.includes('uniform vec4 uBoneQ[1];\n'),
   'GPU uniforms are inserted as separate GLSL declarations');
 assert.match(shader.fragmentShader, /uniform int markCount/);
 assert.match(shader.fragmentShader, /uniform sampler2D skinMap/);
