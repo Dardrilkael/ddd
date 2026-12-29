@@ -1,0 +1,43 @@
+name: Build published gait reference
+on:
+  push:
+    branches:
+      - fix/head-gait-motion
+  pull_request:
+    branches:
+      - feature/textures
+permissions:
+  contents: write
+jobs:
+  build-gait-reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install gait data dependency
+        run: python -m pip install numpy
+      - name: Download and average published level-walking kinematics
+        run: python tools/build-gait-reference.py
+      - name: Commit generated reference curves
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/fabric/gait-reference.js
+          if ! git diff --cached --quiet; then
+            git commit -m "Add published full-body gait reference curves"
+            git push origin HEAD:fix/head-gait-motion
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run check:syntax
+      - run: npm run test:joints
+      - run: npm run test:hand-reach
+      - run: npm run test:deformation-audit

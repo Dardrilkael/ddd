@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import {attachUpperBody, createUpperBodyGeometry} from '../src/fabric/upper-body/upper-body.js';
 import {createHandRig} from '../src/fabric/hand-rig.js';
 import {createJoints, JOINTS, MOTIONS} from '../src/fabric/joints.js';
+import {GAIT_REFERENCE} from '../src/fabric/gait-reference.js';
 import {createBodyOutline} from '../src/fabric/body-fit.js';
 import {createFollowers} from '../src/fabric/follow.js';
 
@@ -12,9 +13,12 @@ const bodyGroup = new THREE.Group();
 const leg = side => new THREE.CylinderGeometry(0.3, 0.15, 2.4, 40, 80, true)
   .rotateX(Math.PI / 2).translate(side * 0.42, 0.02, -2);
 const meshes = [createUpperBodyGeometry({THREE}), leg(-1), leg(1)].map(g => new THREE.Mesh(g));
-bodyGroup.add(...meshes);
+const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12));
+head.position.set(0, 0, 3.0);
+bodyGroup.add(...meshes, head);
 const before = meshes.map(m => m.geometry.getAttribute('position').array.slice());
-const joints = createJoints({THREE, bodyGroup, meshes});
+const joints = createJoints({THREE, bodyGroup, meshes, head});
+const headRestMatrix = head.matrix.clone();
 
 let time = 0;
 const run = pose => { joints.setPose(pose); for (let i = 0; i < 6; i++) joints.update(time += 1 / 60); };
@@ -170,7 +174,20 @@ assert.ok(afterAxial.rightWrist.distanceTo(beforeAxial.rightWrist) > 0.02,
   'humeral axial rotation changes the bent forearm/wrist orientation');
 
 joints.setPose({bob: 10});
+joints.update(time += 1 / 60);
+assert.ok(Math.abs(head.matrix.elements[14] - headRestMatrix.elements[14] - 0.1) < 1e-6,
+  'the separate head mesh follows the torso root bob');
 assert.ok(Math.abs(joints.posedSkeleton().head.z - rest.head.z - 0.1) < 1e-6, 'body bobs');
+joints.setPose({headPitch: 8});
+joints.update(time += 1 / 60);
+const headTurn = new THREE.Quaternion().setFromRotationMatrix(head.matrix);
+assert.ok(Math.abs(headTurn.x) > 0.05, 'the separate head mesh pitches around the neck');
+joints.setPose({});
+joints.update(time += 1 / 60);
+joints.update(time += 1 / 60);
+assert.ok(Math.abs(head.matrix.elements[14] - headRestMatrix.elements[14]) < 1e-6,
+  'the head mesh returns to its rest transform');
+
 // The hand on screen must stay with the skeleton wrist when the shoulder is raised.
 for (const pose of [{rightShoulder: 85}, {rightShoulder: 60, rightShoulderSwing: 30, rightElbow: 45}]) {
   joints.setPose(pose);
@@ -373,4 +390,20 @@ assert.ok(Math.abs(createBodyOutline([], {points: ring(0.9)}).radiusAt(1, 0, -1)
   for (let i = 0; i < 300; i++) posing.update(clock += 1 / 60);
   hands.forEach((hand, k) => assert.ok(hand.matrix.equals(home[k]), 'hand returns to rest'));
 }
+
+if (GAIT_REFERENCE.available) {
+  assert.ok(GAIT_REFERENCE.participants >= 1, 'reference gait includes participant data');
+  for (const [name, curve] of Object.entries(GAIT_REFERENCE.samples)) {
+    assert.equal(curve.length, 101, name + ' is normalized to 101 gait-cycle samples');
+    assert.ok(curve.every(Number.isFinite), name + ' contains finite gait samples');
+  }
+  const atStart = MOTIONS.walk(0), atEnd = MOTIONS.walk(GAIT_REFERENCE.strideSeconds);
+  for (const key of Object.keys(atStart)) {
+    assert.ok(Math.abs(atStart[key] - atEnd[key]) < 1e-5, key + ' is periodic over one stride');
+  }
+  const phases = Array.from({length: 101}, (_, i) => MOTIONS.walk(i * GAIT_REFERENCE.strideSeconds / 100));
+  assert.ok(Math.max(...phases.map(p => p.headPitch)) - Math.min(...phases.map(p => p.headPitch)) > 0.01,
+    'head pitch follows the measured gait-cycle profile');
+}
+
 console.log('joints: ok', plain.count, seamed.geometry.getAttribute('position').count, fitted.report());
