@@ -34,6 +34,10 @@ assert.ok(SHOULDER[0][1] < -0.008 && SHOULDER[0][2] > 0,
 'proximal shoulder profile preserves its measured medial/anterior centre offset');
 assert.ok(SHOULDER[8].slice(3).some(radius => radius > 0.055),
 'proximal shoulder contour retains the measured outer deltoid reach');
+assert.equal(TRUNK.length, 23, 'trunk profile has dense shoulder/neck height stations');
+assert.ok(TRUNK.every(row => row.length === 27 && row.every(Number.isFinite)
+  && row.slice(2).every(radius => radius > 0)),
+'trunk profile contains 25 measured half-ring radii at 7.5-degree intervals');
 assert.equal(HEAD.length, 31, 'head profile has dense height stations');
 assert.ok(HEAD.every(row => row.length === 27 && row.every(Number.isFinite)
   && row.slice(2).every(radius => radius > 0)),
