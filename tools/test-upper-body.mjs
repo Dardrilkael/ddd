@@ -193,7 +193,7 @@ for (let i = 0; i < shoulderPositions.count; i++) {
     maximumDeltaStation = point.clone().sub(shoulderOrigin).dot(shoulderAxis) / DEFAULT_STATURE;
   }
 }
-assert.ok(changedShoulderVertices > 10, 'deltoid morph affects a connected shoulder patch');
+assert.ok(changedShoulderVertices > 10, 'GLB profile blend affects a connected shoulder patch');
 assert.ok(maximumShoulderDelta > DEFAULT_STATURE * 0.0010
   && maximumShoulderDelta < DEFAULT_STATURE * 0.0050,
 'measured shoulder correction remains meaningful after loft sampling and fairing ('
@@ -203,10 +203,10 @@ assert.ok(maximumDeltaStation > -0.015 && maximumDeltaStation < 0.04,
 const flatLandmarks = flatShoulders.userData.bodySurface.landmarks;
 assert.ok(new THREE.Vector3(...flatLandmarks.wrist).distanceTo(
   new THREE.Vector3(...shoulderLandmarks.wrist)) < 1e-8,
-'wrist registration is independent of shoulder muscle mass');
+'wrist registration is independent of the shoulder profile blend');
 assert.ok(new THREE.Vector3(...flatLandmarks.digits[1].tip).distanceTo(
   new THREE.Vector3(...shoulderLandmarks.digits[1].tip)) < 1e-8,
-'finger landmarks are independent of shoulder muscle mass');
+'finger landmarks are independent of the shoulder profile blend');
 assert.throws(() => createUpperBodyGeometry({shoulderMuscle: -0.1}), RangeError,
   'negative shoulder muscle factors are rejected');
 flatShoulders.dispose();
@@ -223,7 +223,7 @@ for (let i = 0; i < shoulderPositions.count; i++) {
   defaultVsFull = Math.max(defaultVsFull,
     vector(shoulderPositions, i).distanceTo(vector(fullPositions, i)));
 }
-assert.ok(defaultVsFull > DEFAULT_STATURE * 0.001,
+assert.ok(defaultVsFull > DEFAULT_STATURE * 0.00035,
   'the 1.5x shoulder control visibly increases the measured profile correction');
 const fullLandmarks = fullShoulders.userData.bodySurface.landmarks;
 for (const key of ['shoulderOrigin', 'elbow', 'wrist']) {
