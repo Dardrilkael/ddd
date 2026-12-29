@@ -161,7 +161,7 @@ frameFabric();
 
 let skirtVisible = true;
 const joints = createJoints({THREE, bodyGroup, meshes: [...body.meshes, ...upper.meshes],
-  garments: fabric.hosiery.legs.map(leg => leg.cloth), hands: upper.hands, handRig});
+  garments: fabric.hosiery.legs.map(leg => leg.cloth), hands: upper.hands, handRig, head: upper.head});
 let skeletonShown = false;
 // Off by default: compare it against processor posing with this switch.
 joints.anchors = fabric.softSkin.anchors;

@@ -10,6 +10,7 @@ import {createSkeleton, createSkeletonOverlay} from './skeleton.js';
 import {createMuscles, createHingeSwell, createMuscleOverlay} from './muscles.js';
 import {createFollowers} from './follow.js';
 import {createGpuPose} from './gpu-pose.js';
+import {GAIT_REFERENCE} from './gait-reference.js';
 
 // Functional ranges are based on published upper-limb ADL task requirements,
  // not presented as universal clinical ROM limits.
@@ -21,27 +22,44 @@ const PARTS = [['Shoulder', 'shoulder', 0, 90], ['ShoulderSwing', 'shoulder swin
 export const JOINTS = ['left', 'right'].flatMap(side => PARTS.map(([Part, label, min, max]) =>
   ({name: side + Part, label: (side === 'left' ? 'Left ' : 'Right ') + label, min, max})))
   .concat([['bob', 'Pelvis bob', -12, 12], ['turn', 'Pelvis turn', -12, 12], ['tilt', 'Pelvis tilt', -10, 10]]
-    .map(([name, label, min, max]) => ({name, label, min, max})));
+    .map(([name, label, min, max]) => ({name, label, min, max})))
+  .concat([{name: 'headPitch', label: 'Head pitch', min: -15, max: 15}]);
 const wave01 = t => 0.5 - 0.5 * Math.cos(t);
+const sampleGaitCycle = (curve, phase) => {
+  const x = phase * (curve.length - 1), i = Math.floor(x), f = x - i;
+  return curve[i] * (1 - f) + curve[Math.min(i + 1, curve.length - 1)] * f;
+};
 const HAND_DIGITS = ['index', 'middle', 'ring', 'little', 'thumb'];
 const handChain = digit => digit === 'thumb'
   ? [['CMC', 'mcp'], ['MCP', 'pip'], ['IP', 'dip'], ['Tip', 'tip']]
   : [['MCP', 'mcp'], ['PIP', 'pip'], ['DIP', 'dip'], ['Tip', 'tip']];
 export const MOTIONS = {
   walk(t) {
-    // Hips turn and drop with the stride; the body is highest over the standing leg.
-    const pose = {turn: -6 * Math.sin(t * 4), tilt: -4 * Math.cos(t * 4)};
-    for (const [side, phase] of [['left', 0], ['right', Math.PI]]) {
-      const a = t * 4 + phase;
-      pose[side + 'Hip'] = 25 * Math.sin(a);
-      pose[side + 'Knee'] = 5 + 50 * Math.max(0, Math.cos(a)) ** 2;
-      // Standing foot stays level with the floor; the swinging foot moves freely.
-      const stance = smooth(-0.3, 0.3, -Math.cos(a));
-      const level = Math.min(30, Math.max(-30, pose[side + 'Knee'] - pose[side + 'Hip']));
-      pose[side + 'Ankle'] = stance * level + (1 - stance) * 8 * Math.sin(a + 1);
-      pose[side + 'ShoulderSwing'] = -18 * Math.sin(a); // opposes the same-side leg
-      pose[side + 'Elbow'] = 15 + 10 * wave01(a + Math.PI);
+    if (!GAIT_REFERENCE.available) {
+      // Temporary preview fallback until the published curves have been generated.
+      const pose = {turn: 0, tilt: 0};
+      for (const [side, offset] of [['left', 0], ['right', Math.PI]]) {
+        const a = t * 4 + offset;
+        pose[side + 'Hip'] = 25 * Math.sin(a);
+        pose[side + 'Knee'] = 5 + 50 * Math.max(0, Math.cos(a)) ** 2;
+        pose[side + 'Ankle'] = 8 * Math.sin(a + 1);
+        pose[side + 'ShoulderSwing'] = -18 * Math.sin(a);
+        pose[side + 'Elbow'] = 15 + 10 * wave01(a + Math.PI);
+      }
+      pose.headPitch = 0;
+      return pose;
     }
+    const phase = ((t / GAIT_REFERENCE.strideSeconds) % 1 + 1) % 1;
+    const {samples} = GAIT_REFERENCE;
+    const pose = {turn: 0, tilt: 0};
+    for (const side of ['left', 'right']) {
+      pose[side + 'Hip'] = sampleGaitCycle(samples[side + 'Hip'], phase);
+      pose[side + 'Knee'] = sampleGaitCycle(samples[side + 'Knee'], phase);
+      pose[side + 'Ankle'] = sampleGaitCycle(samples[side + 'Ankle'], phase);
+      pose[side + 'ShoulderSwing'] = sampleGaitCycle(samples[side + 'ShoulderSwing'], phase);
+      pose[side + 'Elbow'] = sampleGaitCycle(samples[side + 'Elbow'], phase);
+    }
+    pose.headPitch = sampleGaitCycle(samples.headPitch, phase);
     return pose;
   },
   wave: t => ({rightShoulder: 85 * Math.min(1, t * 1.5), rightElbow: 45 + 35 * Math.sin(t * 6)})
@@ -52,7 +70,7 @@ const KEYS = [12, 42, 72, 102], ITERATIONS = 4;
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const bump = (v, c, h) => Math.max(0, 1 - ((v - c) / h) ** 2) ** 2;
 
-export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], hands = [], handRig = null}) {
+export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], hands = [], handRig = null, head = null}) {
   const V = (...a) => new THREE.Vector3(...a);
   bodyGroup.updateWorldMatrix(true, true);
   const upperMesh = sources.find(m => m.geometry.userData.bodySurface?.kind === 'upper-body');
@@ -570,6 +588,30 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     else gpu?.show(null);
   };
   const bones = Array.from({length: 12}, () => ({q: new THREE.Quaternion(), t: V()}));
+  const headPivot = skeleton.neck?.position.clone() ?? skeleton.head?.position.clone() ?? V();
+  let headRestMatrix = null;
+  if (head) {
+    head.updateMatrix();
+    headRestMatrix = head.matrix.clone();
+    head.matrixAutoUpdate = false;
+  }
+  const headRootMatrix = new THREE.Matrix4();
+  const headPivotMatrix = new THREE.Matrix4();
+  const headTurnMatrix = new THREE.Matrix4();
+  const headUnpivotMatrix = new THREE.Matrix4();
+  const headUnitScale = V(1, 1, 1);
+  const updateHeadPose = () => {
+    if (!head || !headRestMatrix) return;
+    headRootMatrix.compose(bones[0].t, bones[0].q, headUnitScale);
+    headPivotMatrix.makeTranslation(headPivot.x, headPivot.y, headPivot.z);
+    headTurnMatrix.makeRotationX(pose.headPitch * Math.PI / 180);
+    headUnpivotMatrix.makeTranslation(-headPivot.x, -headPivot.y, -headPivot.z);
+    // The head is separate in bodyGroup coordinates: inherit the torso root
+    // transform and pitch around the neck pivot rather than the origin.
+    head.matrix.copy(headRootMatrix).multiply(headPivotMatrix)
+      .multiply(headTurnMatrix).multiply(headUnpivotMatrix).multiply(headRestMatrix);
+    head.matrixWorldNeedsUpdate = true;
+  };
   const X = V(1, 0, 0), Y = V(0, 1, 0), Z = V(0, 0, 1);
   const about = (axis, angle) => new THREE.Quaternion().setFromAxisAngle(axis, angle);
   const setBone = (bone, parent, centre, local) => {
@@ -747,7 +789,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     gpu?.show(null);
     followers.show(on);
     if (!on) for (const {hand, matrix} of carried) { hand.matrix.copy(matrix); hand.matrixWorldNeedsUpdate = true; }
-    if (on) { if (info) KEYS.forEach(shape); updateBones(); previous.set(restFlat); still = 0; last = null; }
+    if (on) { if (info) KEYS.forEach(shape); updateBones(); updateHeadPose(); previous.set(restFlat); still = 0; last = null; }
+    else updateHeadPose();
   };
 
   /** Normals and positions of the processor-posed copies. */
@@ -821,11 +864,14 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
 
   function update(time = performance.now() / 1000) {
     if (!active) {
+      updateBones();
+      updateHeadPose();
       if (overlay.visible) { overlay.update(posedSkeleton()); muscleOverlay.update(muscleBone); }
       return;
     }
     last = time;
     updateBones();
+    updateHeadPose();
     present(wantGpu && !needFull);
     if (onGpu) bendProbe();
     else {
@@ -869,6 +915,9 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     const carry = (name, bone) => out[name]?.applyQuaternion(bone.q).add(bone.t);
     for (const name of ['pelvis', 'leftHip', 'rightHip']) carry(name, bones[11]);
     for (const name of ['spine', 'chest', 'neck', 'head', 'leftShoulder', 'rightShoulder']) carry(name, bones[0]);
+    if (out.head && out.neck) out.head.sub(out.neck)
+      .applyAxisAngle(X, pose.headPitch * Math.PI / 180).add(out.neck);
+    updateHeadPose();
     if (shoulderGirdle) {
       for (const side of ['left', 'right']) {
         const markers = shoulderGirdle.pose(side, pose[side + 'Shoulder'],
