@@ -21,11 +21,10 @@ function simulate(gpuEnabled) {
 
   const position = mesh.geometry.getAttribute('position');
   const rest = position.array.slice();
+  const initialPositionVersion = position.version;
   const bust = [...Array(position.count).keys()].filter(i => skin.regionAt(mesh, i) === 'bust');
   assert.ok(bust.length > 100, 'the test body contains enough bust vertices');
   let peak = 0, peakVertex = -1;
-  let maxProbeTravel = 0;
-  const start = joints.motion?.points?.slice();
 
   for (let frame = 0; frame < FRAMES; frame++) {
     const time = (frame + 1) * STEP;
@@ -46,15 +45,9 @@ function simulate(gpuEnabled) {
       );
       if (moved > peak) { peak = moved; peakVertex = i; }
     }
-    if (start) {
-      for (let i = 0; i < motion.points.length; i += 3) {
-        maxProbeTravel = Math.max(maxProbeTravel,
-          Math.hypot(motion.points[i] - start[i], motion.points[i + 1] - start[i + 1],
-            motion.points[i + 2] - start[i + 2]));
-      }
-    }
   }
-  const result = {gpuEnabled, peak, peakVertex, bustVertices: bust.length, maxProbeTravel,
+  const result = {gpuEnabled, peak, peakVertex, bustVertices: bust.length,
+    positionUploadVersions: position.version - initialPositionVersion,
     usingGpu: joints.usingGpu, anchors: skin.anchors.length};
   skin.dispose();
   joints.setPose({});
@@ -68,6 +61,8 @@ console.log('CPU/GPU secondary-motion comparison:', {cpu, gpu});
 assert.ok(cpu.peak > 0.001, 'CPU reference produces measurable bust jiggle');
 assert.ok(gpu.peak > 0.001, 'GPU mode retains measurable bust jiggle');
 assert.ok(gpu.usingGpu, 'GPU mode is actually active during the test');
+assert.ok(gpu.positionUploadVersions > 0,
+  'GPU-mode momentum writes must mark the shared source position buffer for upload');
 const ratio = gpu.peak / cpu.peak;
 assert.ok(ratio >= 0.9 && ratio <= 1.1,
   'GPU secondary motion should match CPU within 10%; ratio=' + ratio.toFixed(3));
