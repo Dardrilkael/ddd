@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {MODELS, selectedModel} from './models.js';
 import {createScene} from '../core/scene.js';
+import {applySkinTexture} from './skin-texture.js';
 import {createBody, loadBodySurfaceData} from './body.js';
 import {createFabricStudio} from './studio.js';
 import {attachUpperBody} from './upper-body/upper-body.js';
@@ -61,6 +62,7 @@ const bodySource = 'parametric-surface';
 const rig = body.rig;
 const pelvis = body.pelvis;
 const fabric = createFabricStudio({THREE, bodyGroup, rig, limbMaterial: limbMat, pelvis, body, extraSkin: upper.meshes});
+applySkinTexture(THREE, limbMat, bodyGroup);
 document.getElementById('bounceBody').addEventListener('click', () => fabric.softSkin?.bounce());
 for (const leg of fabric.hosiery.legs) leg.skin.visible = false;
 
