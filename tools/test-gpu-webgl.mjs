@@ -72,7 +72,9 @@ try {
   assert.equal(result.gpuNames.length, 3);
   assert.ok(result.materialCount > 0, 'WebGL must compile the GPU skin material');
   assert.equal(result.glError, 0, 'WebGL must render without a GL error');
-  assert.ok(result.pixel[0] > 35, 'the centre torso pixel must be drawn, not the clear colour');
+  assert.ok(result.foregroundPixels > 300, 'the GPU joint-pose meshes must draw visible pixels');
+  assert.ok(result.comparison.worst < 0.002 && result.comparison.mean < 0.0002,
+    'GPU joint positions must match the CPU reference: ' + JSON.stringify(result.comparison));
   assert.deepEqual(errors, [], 'GPU shader compilation and rendering must not log browser errors');
   console.log('GPU skinning WebGL render passed:', JSON.stringify(result));
 } catch (error) {
