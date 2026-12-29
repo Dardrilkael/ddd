@@ -134,10 +134,11 @@ DDD's lower-abduction procedural pose.
 ## Implemented shoulder iterations
 
 1. The shoulder loft ends at 42% of the measured shoulder-to-elbow length (`0.42 * LANDMARKS.elbow`), approximately 0.061 H, with 28 loft rows.
-2. The deltoid crown is centred at 20% of the upper-arm length. Its default peak is 0.009 H with `shoulderMuscle: 1`; the control remains bounded to 0..1.5.
-3. The radial deltoid field blends anterior, middle and posterior lobes over a wider angular envelope. Local fairing is reduced to retain the rounded cap.
-4. The reference-measurement tool now exports the clavicle root and lateral `shoulder01.L` joint as profile landmarks. The clavicle sweep is interpolated between these landmarks; a separate lateral acromial field and posterior neck-to-acromion trapezius field keep all surfaces continuous.
-5. The original torso opening, arm axis, shoulder origin, elbow, wrist and SDF hand registration remain unchanged. `tools/test-upper-body.mjs` checks the enlarged cap, measured girdle landmark ordering, manifold topology and unchanged distal registration.
+2. The bridge crown now passes through the first measured proximal humeral section (about 0.003 H from the joint), not a synthetic deltoid peak placed 20% down the upper arm.
+3. The former 0.009 H symmetric Gaussian deltoid offset has been removed. At six stations from 0.003 H to 0.075 H, the arm-only profile is blended toward the GLB's combined girdle section bounds: lateral half-width, anterior radius and posterior radius. This preserves the measured proximal anterior fullness while the posterior radius remains larger farther down the arm.
+4. The lateral 12% proximal-arm slimming was removed. The original arm profile already matches the GLB section bounds closely after the first 0.015 H, so shrinking it and adding a broad Gaussian was fighting the source measurements.
+5. The clavicle root and lateral `shoulder01.L` joint remain measured rig landmarks. The clavicle sweep is interpolated between them; lateral acromial and posterior neck-to-acromion trapezius fields remain continuous.
+6. The original torso opening, arm axis, shoulder origin, elbow, wrist and SDF hand registration remain unchanged. `tools/test-upper-body.mjs` checks the cap station, the bounded profile blend, manifold topology and unchanged distal registration.
 
 ## Remaining validation
 
