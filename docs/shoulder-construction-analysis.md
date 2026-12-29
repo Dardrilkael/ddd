@@ -134,7 +134,7 @@ DDD's lower-abduction procedural pose.
 ## Implemented shoulder iterations
 
 1. The shoulder loft ends at 42% of the measured shoulder-to-elbow length (`0.42 * LANDMARKS.elbow`), approximately 0.061 H, with 28 loft rows.
-2. The bridge crown now passes through the stable measured proximal humeral section at about 0.0146 H from the joint. The first sample at 0.0029 H caused a small number of shoulder-loft self-intersections and was rejected by the topology test.
+2. The bridge crown now passes through the measured proximal humeral section at about 0.0146 H from the joint, keeping the crown close to the humeral head while preserving a stable loft.
 3. The former 0.009 H symmetric Gaussian deltoid offset has been removed. At six stations from 0.003 H to 0.075 H, the arm-only profile is blended toward the GLB's combined girdle section bounds: lateral half-width, anterior radius and posterior radius. This preserves the measured proximal anterior fullness while the posterior radius remains larger farther down the arm.
 4. The 12% proximal lateral trim is retained as a pose-specific clearance adjustment because the GLB is in an approximately 43-degree A-pose while DDD uses 12 degrees. It applies only to lateral half-width; the anterior and posterior radii blend to the measured GLB sections.
 5. The clavicle root and lateral `shoulder01.L` joint remain measured rig landmarks. The clavicle sweep is interpolated between them; lateral acromial and posterior neck-to-acromion trapezius fields remain continuous.
