@@ -98,7 +98,7 @@ export function buildAtlas(Three, meshes) {
 }
 
 /** Image position of a body point on an island: u and v run 0..1 within it. */
-function project(island, p) {
+export function project(island, p) {
   const d = p.clone().sub(island.centre);
   const u = island.flat ? (d.dot(island.side) - island.uMin) / island.width
     : Math.atan2(d.dot(island.side), d.dot(island.front)) / (2 * Math.PI) + 0.5;

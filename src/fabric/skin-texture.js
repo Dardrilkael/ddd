@@ -1,4 +1,4 @@
-import {buildAtlas, drawTemplate, PARTS, SIZE} from './uv-atlas.js';
+import {buildAtlas, drawTemplate, project, PARTS, SIZE} from './uv-atlas.js';
 
 // Procedural skin texture. It is sampled at each vertex's rest position, so it
 // needs no UVs or image files and does not swim when the body is posed.
@@ -157,7 +157,35 @@ export function applySkinTexture(Three, material, root) {
     islandTall: {value: islands.map(i => i.height)}
   };
 
+  let canvas = null;
+  /** Paints on the unwrapped image; `from` is an optional image to start with. */
+  function startPaint(from) {
+    if (!canvas) canvas = drawTemplate(Three, meshes, islands);
+    // A newly loaded file replaces what was on the canvas.
+    if (from && from !== canvas) canvas.getContext('2d').drawImage(from, 0, 0, SIZE, SIZE);
+  }
+  /** point is in body space, part is the island of the triangle that was hit. */
+  function paintAt(point, part, radius, color) {
+    const island = islands[part], [x, y, w, h] = island.rect;
+    const [u, v] = project(island, point);
+    const rx = radius * w / island.width, ry = radius * h / island.height;
+    const paint = canvas.getContext('2d');
+    paint.save();
+    paint.beginPath(); paint.rect(x, y, w, h); paint.clip();
+    paint.fillStyle = color;
+    // An unrolled island continues on its other edge.
+    for (const shift of island.flat ? [0] : [-1, 0, 1]) {
+      paint.beginPath();
+      paint.ellipse(x + (u + shift) * w, y + (1 - v) * h, rx, ry, 0, 0, 2 * Math.PI);
+      paint.fill();
+    }
+    paint.restore();
+  }
+
   return {
+    startPaint,
+    paintAt,
+    canvas: () => canvas,
     /** Point is in body space. Returns false when all marks are used. */
     addMark(point, radius, color) {
       if (markCount.value >= MAX_MARKS) return false;

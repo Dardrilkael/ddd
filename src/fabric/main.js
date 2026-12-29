@@ -95,6 +95,28 @@ document.getElementById('skinTemplate').addEventListener('click', () => {
   link.download = 'skin-template.png';
   link.click();
 });
+$('paintMode').addEventListener('click', () => {
+  painting = !painting;
+  $('paintMode').textContent = 'Paint mode: ' + (painting ? 'on' : 'off');
+  $('paintMode').setAttribute('aria-pressed', String(painting));
+  if (!painting) return;
+  skin.startPaint(skinSource.value === 'full' ? skinImage?.image : null);
+  paintTexture = new THREE.CanvasTexture(skin.canvas());
+  skin.setImage(paintTexture, true);
+  // Keeps the painting when the texture choice is changed and changed back.
+  skinImage = paintTexture;
+  skinSource.value = 'full';
+});
+$('paintSave').addEventListener('click', () => {
+  if (!skin.canvas()) return setStatus('Nothing painted yet');
+  skin.canvas().toBlob(blob => {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'skin-' + model.id + '.png';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  });
+});
 $('markMode').addEventListener('click', () => {
   marking = !marking;
   $('markMode').textContent = 'Mark mode: ' + (marking ? 'on' : 'off');
@@ -313,6 +335,17 @@ function updatePointer(event) {
 // Mark mode paints on the skin, including under garments, instead of pressing it.
 let marking = false;
 let lastMark = null;
+let painting = false;
+let paintTexture = null;
+function paintAtPointer() {
+  const found = raycaster.intersectObjects(skinMeshes(), false)[0];
+  const hit = found && joints.toRestHit(found);
+  if (!hit) return false;
+  const part = found.object.geometry.getAttribute('skinPart').getX(found.face.c);
+  skin.paintAt(bodyGroup.worldToLocal(hit.point.clone()), part, Number($('paintSize').value), $('paintColor').value);
+  paintTexture.needsUpdate = true;
+  return true;
+}
 function addMarkAtPointer() {
   const found = raycaster.intersectObjects(skinMeshes(), false)[0];
   const hit = found && joints.toRestHit(found);
@@ -327,6 +360,14 @@ function addMarkAtPointer() {
 function beginPointer(event) {
   if (event.button !== 0 || activeDrag) return;
   updatePointer(event);
+  if (painting) {
+    if (paintAtPointer()) {
+      activeDrag = {kind: 'paint'};
+      controls.enabled = false;
+      event.preventDefault();
+    }
+    return;
+  }
   if (marking) {
     lastMark = null;
     if (addMarkAtPointer()) {
@@ -384,6 +425,10 @@ function movePointer(event) {
     return;
   }
   updatePointer(event);
+  if (activeDrag.kind === 'paint') {
+    paintAtPointer();
+    return;
+  }
   if (activeDrag.kind === 'mark') {
     addMarkAtPointer();
     return;
@@ -397,7 +442,7 @@ function movePointer(event) {
 }
 function releasePointer() {
   if (!activeDrag) return;
-  if (activeDrag.kind === 'mark') {
+  if (activeDrag.kind === 'mark' || activeDrag.kind === 'paint') {
     activeDrag = null;
     controls.enabled = true;
     return;
