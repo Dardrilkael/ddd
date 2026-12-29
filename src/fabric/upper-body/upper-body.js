@@ -318,7 +318,11 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
     // only the measured residual between it and the full GLB shoulder section:
     // a little more anterior reach at the joint, less posterior reach there,
     // then a rapid convergence to the arm profile farther down the humerus.
-    const halfWidth = shoulderRadius(s, 1, shoulderMuscle);
+    // Keep the lower-abduction collision trim on lateral width only. The GLB
+    // was measured in an A-pose; the 12-degree DDD pose needs this clearance
+    // where the upper arm passes close to the trunk. Front/back radii stay measured.
+    const halfWidth = shoulderRadius(s, 1, shoulderMuscle)
+      * (1 - 0.12 * (1 - smooth((s - 0.05) / 0.06)));
     const anterior = shoulderRadius(s, 2, shoulderMuscle);
     const posterior = shoulderRadius(s, 3, shoulderMuscle);
     const radius = polarRadius(c, n, halfWidth, anterior, posterior, arm(s, 4)) * H;
