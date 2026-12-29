@@ -301,6 +301,8 @@ export function createBodyStructures({
   const fasciaRegion = new Uint8Array(fascia.count);
   for (let i = 0; i < fascia.count; i++) fasciaRegion[i] = fasciaCandidates[i].region;
   fascia.region = fasciaRegion;
+  baseRegionStiffness.fill(0.5);
+  tune();
 
   let activeNodes = 0;
   let lastEnergy = 0;
