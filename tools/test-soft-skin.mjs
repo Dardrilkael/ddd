@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {createSoftSkin, softSkinTissue, SKIN_TISSUE} from '../src/fabric/soft-skin.js';
+import {createSoftSkin, softSkinTissue, nonlinearResistanceScale, SKIN_TISSUE} from '../src/fabric/soft-skin.js';
 
 const STEP = 1 / 60;
 const COLUMNS = 40;
@@ -117,6 +117,17 @@ const back = makePatch(0.5);
 const restPositions = front.geometry.getAttribute('position').array.slice();
 const restNormals = front.geometry.getAttribute('normal').array.slice();
 const tissue = softSkinTissue(55);
+
+// --- Nonlinear tissue resistance -----------------------------------------------
+assert.equal(nonlinearResistanceScale(0, 0.05), 1, 'The spring is linear at rest');
+assert.ok(nonlinearResistanceScale((0.025) ** 2, 0.05) > 1,
+  'Restoring stiffness increases as tissue deforms');
+assert.ok(nonlinearResistanceScale((0.05) ** 2, 0.05) > nonlinearResistanceScale((0.025) ** 2, 0.05),
+  'Resistance grows progressively with deformation');
+assert.ok(Math.abs(nonlinearResistanceScale((0.05) ** 2, 0.05) - 2.5) < 1e-12,
+  'At maximum dent, cubic hardening adds 1.5x the linear restoring force');
+assert.equal(nonlinearResistanceScale((0.2) ** 2, 0.05), 7,
+  'The nonlinear factor is bounded for extreme displacement');
 
 // --- Construction -------------------------------------------------------------
 const skin = createSoftSkin({THREE, meshes: [front, back], firmness: 55, regionOf: () => 'abdomen'});
