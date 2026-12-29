@@ -35,6 +35,7 @@ node tools/measure-reference.mjs reference-materials/female-base-mesh-base_femal
 | `LANDMARKS` | `f` heights above floor, `s` distances from the shoulder joint | H |
 | `TRUNK` | f, centre depth, 13 radii from front (0°) to back (180°) every 15° | H |
 | `ARM` | s, lateral half-thickness, front half, back half, exponent | H, exponent unitless |
+| `LANDMARKS` | clavicle root, acromion/AC point, humeral joint, elbow, wrist | H |
 | `FINGERS`, `THUMB` | length, radius | H |
 | `DIGIT` | fraction of digit length, radius multiplier | unitless |
 | `HEAD` | height above neck, +Y centreline offset, 25 radial samples from front to back at 7.5° steps | H |
@@ -45,8 +46,8 @@ input; runtime generation uses its extracted profile tables, not its raw mesh.
 
 ## Measured versus adjusted
 
-Measured: trunk radii, joint positions, segment lengths, arm sections, finger
-lengths and radii.
+Measured: trunk radii, clavicle/acromion and limb joint positions, segment lengths,
+arm sections, finger lengths and radii.
 
 Adjusted by hand, so they differ from the reference:
 
@@ -54,12 +55,21 @@ Adjusted by hand, so they differ from the reference:
   lowered from ~43° to 12° (`FLANK_GAP`, `FLANK_SOFTNESS`).
 - The upper arm near the shoulder is slimmed laterally by up to 12%.
 - The shoulder is a Hermite blend through a dense, measured proximal-arm
-  profile, then bi-Laplacian fairing. The deltoid overlay remains a restrained
-  adjustment rather than a copied skin surface.
+  profile, then local bi-Laplacian fairing. Its deltoid cap has separate anterior,
+  middle and posterior influence lobes; the clavicle, acromion and trapezius are
+  blended into the same continuous torso surface.
 - Finger radius is capped to 46% of its knuckle slot and thumb radius to 0.0075 H.
 - Palm breadth comes from knuckle joint spacing.
 - The bust is a smooth forward offset (`BUST`) fitted to a second reference
   scan, assuming 1 STL unit = 1 cm.
+
+## Shoulder form controls
+
+`shoulderMuscle` defaults to `1.0` and accepts `0..1.5`. It controls the
+continuous deltoid displacement over the proximal humerus; `shoulderRelief`
+controls the clavicle, acromion, scapular blade/spine and trapezius surface fields.
+The reference's clavicle root and lateral AC/shoulder landmark are measured from
+the GLB rig and drive the surface ridge instead of fixed guessed positions.
 
 ## Head and shoulder extraction
 
