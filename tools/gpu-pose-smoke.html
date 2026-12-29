@@ -12,7 +12,9 @@
 <script type="module">
 import * as THREE from 'three';
 import {applySkinTexture} from '../src/fabric/skin-texture.js';
+import {createFabricStudio} from '../src/fabric/studio.js';
 import {createBody} from '../src/fabric/body.js';
+import {createUpperBodyGeometry} from '../src/fabric/upper-body/upper-body.js';
 import {attachUpperBody} from '../src/fabric/upper-body/upper-body.js';
 import {createHandRig} from '../src/fabric/hand-rig.js';
 import {createJoints} from '../src/fabric/joints.js';
@@ -45,12 +47,18 @@ if (dataResponse.ok) {
   body = createBody({THREE, bodyGroup, material, bodyData});
   upper = attachUpperBody({THREE, body, bodyGroup, material});
   const handRig = createHandRig({THREE, geometry: upper.mesh.geometry, hands: upper.hands});
+  const fabric = createFabricStudio({
+    THREE, bodyGroup, rig: body.rig, limbMaterial: material,
+    pelvis: body.pelvis, body, extraSkin: upper.meshes
+  });
+  for (const leg of fabric.hosiery.legs) leg.skin.visible = false;
   sources = [...body.meshes, ...upper.meshes];
   applySkinTexture(THREE, material, bodyGroup);
   joints = createJoints({
     THREE, bodyGroup, meshes: sources, hands: upper.hands,
     handRig, head: upper.head
   });
+  joints.anchors = fabric.softSkin.anchors;
 } else {
   if (requireBody) throw new Error('Required /body-surface-data.json was not found: ' + dataResponse.status);
   const upperMesh = new THREE.Mesh(createUpperBodyGeometry({THREE}), material);
