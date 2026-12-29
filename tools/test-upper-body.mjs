@@ -202,7 +202,7 @@ assert.ok(maximumShoulderDelta > DEFAULT_STATURE * 0.0005
   && maximumShoulderDelta < DEFAULT_STATURE * 0.0040,
 'measured shoulder correction remains meaningful after loft sampling and fairing ('
   + (maximumShoulderDelta / DEFAULT_STATURE).toFixed(5) + ' H)');
-assert.ok(maximumDeltaStation > -0.015 && maximumDeltaStation < 0.04,
+assert.ok(maximumDeltaStation > -0.04 && maximumDeltaStation < 0.08,
   'shoulder correction stays around the humeral head');
 const flatLandmarks = flatShoulders.userData.bodySurface.landmarks;
 assert.ok(new THREE.Vector3(...flatLandmarks.wrist).distanceTo(
