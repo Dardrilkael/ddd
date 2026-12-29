@@ -81,7 +81,7 @@ The extractor combines faces whose vertices have a total clavicle/acromion/upper
 
 The convex envelope removes concavities and disconnected local detail. The torso-to-arm bridge is still a Hermite loft with bi-Laplacian fairing, rather than a direct retopologized copy of the GLB patch. Thus the profile captures much more of the reference shape, but does not yet guarantee close vertex-level similarity.
 
-The 12% lateral proximal-arm trim remains a separate pose-clearance adjustment for DDD's 12-degree pose; the source GLB is in an approximately 43-degree A-pose.
+The 12% lateral proximal-arm trim is now pose-dependent: it is fully active at DDD's 12-degree rest pose and fades smoothly to zero at the source GLB's approximately 43-degree A-pose. It therefore no longer contaminates like-for-like reference-pose comparisons.
 
 ## Remaining work for closer surface matching
 
