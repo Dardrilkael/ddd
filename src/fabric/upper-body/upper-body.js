@@ -19,17 +19,16 @@ const FINGER_ROWS = 18;
 const FLANK_GAP = 0.002, FLANK_SOFTNESS = 0.006; // H
 const DELTOID_STATION = ARM[0][0];      // H; first measured humeral-head section
 const SHOULDER_END = 0.42 * L.elbow;      // H; carry the rounded cap into the proximal arm
-// Differences between the arm-only ARM sections and the combined shoulder
-// girdle sections measured directly from the GLB, in fractions of stature.
-// Columns: station along humerus, lateral half-width, anterior radius, posterior radius.
-// Positive n in ring() faces anterior; negative n faces posterior.
-const SHOULDER_SECTION_CORRECTIONS = Object.freeze([
-  [0.00293,  0.00054,  0.00310, -0.00324],
-  [0.01463, -0.00071, -0.00147,  0.00006],
-  [0.02926, -0.00029, -0.00029, -0.00029],
-  [0.04389, -0.00029, -0.00019, -0.00033],
-  [0.06000, -0.00043, -0.00002, -0.00064],
-  [0.07607, -0.00058, -0.00066, -0.00047]
+// Combined shoulder-girdle sections measured directly from the GLB,
+// in fractions of stature. Columns: humeral-axis station, lateral half-width,
+// anterior radius, posterior radius. Positive n in ring() faces anterior.
+const SHOULDER_SECTION = Object.freeze([
+  [0.00293, 0.0312, 0.0527, 0.0359],
+  [0.01500, 0.0311, 0.0463, 0.0377],
+  [0.03000, 0.0295, 0.0282, 0.0324],
+  [0.04500, 0.0272, 0.0265, 0.0283],
+  [0.06000, 0.0247, 0.0249, 0.0262],
+  [0.07500, 0.0239, 0.0237, 0.0261]
 ]);
 const MAX_SHOULDER_MUSCLE = 1.5;
 const CLAVICLE_RELIEF_PEAK = 0.0021;      // H; measured anterior clavicle sweep
@@ -49,14 +48,14 @@ export const SEAM_RANGE = Object.freeze([0.60, 0.68]);
 
 const trunk = createCurve(TRUNK);
 const arm = createCurve(ARM);
-const shoulderSection = createCurve(SHOULDER_SECTION_CORRECTIONS);
+const shoulderSection = createCurve(SHOULDER_SECTION);
 const digit = createCurve(DIGIT);
 
-/** GLB-measured correction to the arm-only section, blended by shoulderMuscle. */
-function shoulderSectionCorrection(s, column) {
-  if (s < SHOULDER_SECTION_CORRECTIONS[0][0]
-      || s > SHOULDER_SECTION_CORRECTIONS.at(-1)[0]) return 0;
-  return shoulderSection(s, column);
+/** Blend the arm-only section toward the complete GLB shoulder section. */
+function shoulderRadius(s, column, blend) {
+  const base = arm(s, column);
+  if (s < SHOULDER_SECTION[0][0] || s > SHOULDER_SECTION.at(-1)[0]) return base;
+  return base + (shoulderSection(s, column) - base) * blend;
 }
 
 /** Radius of an asymmetric superellipse along a direction (cos, sin). */
@@ -319,9 +318,9 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
     // only the measured residual between it and the full GLB shoulder section:
     // a little more anterior reach at the joint, less posterior reach there,
     // then a rapid convergence to the arm profile farther down the humerus.
-    const halfWidth = arm(s, 1) + shoulderMuscle * shoulderSectionCorrection(s, 1);
-    const anterior = arm(s, 2) + shoulderMuscle * shoulderSectionCorrection(s, 2);
-    const posterior = arm(s, 3) + shoulderMuscle * shoulderSectionCorrection(s, 3);
+    const halfWidth = shoulderRadius(s, 1, shoulderMuscle);
+    const anterior = shoulderRadius(s, 2, shoulderMuscle);
+    const posterior = shoulderRadius(s, 3, shoulderMuscle);
     const radius = polarRadius(c, n, halfWidth, anterior, posterior, arm(s, 4)) * H;
     return at(s, radius * c, radius * n);
   };
