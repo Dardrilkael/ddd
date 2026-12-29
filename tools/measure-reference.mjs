@@ -104,6 +104,27 @@ function ray(segments, dx, dy) {
   }
   return best;
 }
+/** Monotone-chain convex hull for projected reference cross-sections. */
+function convexHull2d(points) {
+  const sorted = points.map(p => [p[0], p[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const unique = [];
+  for (const p of sorted) {
+    const last = unique.at(-1);
+    if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-8) unique.push(p);
+  }
+  const turn = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower = [], upper = [];
+  for (const p of unique) {
+    while (lower.length >= 2 && turn(lower.at(-2), lower.at(-1), p) <= 1e-10) lower.pop();
+    lower.push(p);
+  }
+  for (const p of [...unique].reverse()) {
+    while (upper.length >= 2 && turn(upper.at(-2), upper.at(-1), p) <= 1e-10) upper.pop();
+    upper.push(p);
+  }
+  return lower.length + upper.length > 2
+    ? [...lower.slice(0, -1), ...upper.slice(0, -1)] : unique;
+}
 const smoothColumns = (rows, passes) => {
   for (let pass = 0; pass < passes; pass++) {
     const old = rows.map(r => [...r]);
@@ -177,13 +198,17 @@ function section(s) {
   const centred = segments.map(seg => seg.map(p => [p[0] - cx, p[1] - cy]));
   const a = (x1 - x0) / 2, b = (y1 - y0) / 2;
   if (a < 1e-4 || b < 1e-4) return null;
-  // Superellipse exponent from the four diagonal radii.
+  // Fit the superellipse exponent around the section centroid, but preserve
+  // front and back radii measured from the humeral axis. This retains the
+  // reference's anterior shoulder fullness instead of forcing a symmetric tube.
   const diagonal = [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([i, j]) => ray(centred, i * a, j * b))
     .filter(v => v !== null && Number.isFinite(v) && v > 0);
   if (diagonal.length < 3) return null;
-  const k = diagonal.reduce((m, v) => m + v, 0) / diagonal.length; // |k|^n + |k|^n = 1
+  const k = diagonal.reduce((m, v) => m + v, 0) / diagonal.length;
   const n = Math.max(2, Math.min(3.5, Math.log(2) / -Math.log(Math.min(0.99, k))));
-  return [a, b, b, n];
+  const lateral = Math.max(Math.abs(x0), Math.abs(x1));
+  const front = Math.max(y1, 1e-5), back = Math.max(-y0, 1e-5);
+  return [lateral, front, back, n];
 }
 
 const wristS = upper + fore, knuckleS = wristS + palm;
@@ -193,8 +218,12 @@ const wristS = upper + fore, knuckleS = wristS + palm;
 // into the torso. The generated ARM profile therefore carries the measured
 // deltoid-root taper into the loft, just as the leg and foot profiles do.
 const stations = [...new Set([
-  0.08 * upper, 0.12 * upper, 0.16 * upper, 0.20 * upper,
-  0.34 * upper, 0.52 * upper, 0.72 * upper, 0.90 * upper, upper,
+  // Dense samples resolve the deltoid root instead of interpolating across
+  // the previous 20%-to-34% upper-arm gap.
+  0.02 * upper, 0.04 * upper, 0.06 * upper, 0.08 * upper, 0.10 * upper,
+  0.12 * upper, 0.14 * upper, 0.16 * upper, 0.18 * upper, 0.20 * upper,
+  0.22 * upper, 0.24 * upper, 0.26 * upper, 0.28 * upper, 0.30 * upper,
+  0.32 * upper, 0.34 * upper, 0.52 * upper, 0.72 * upper, 0.90 * upper, upper,
   upper + 0.18 * fore, upper + 0.40 * fore, upper + 0.70 * fore,
   upper + 0.90 * fore, wristS, wristS + 0.30 * palm,
   wristS + 0.60 * palm, knuckleS - 0.04 * palm
@@ -211,6 +240,8 @@ for (const row of arm) if (row[0] > wristS / stature + 1e-9) row[2] = row[3] = M
 arm.at(-1)[1] = Math.max(arm.at(-1)[1], 0.0050);
 arm.at(-1)[2] = arm.at(-1)[3] = breadth;
 arm.at(-1)[0] = knuckleS / stature;
+// One light Laplacian pass regularizes section noise while preserving endpoints.
+smoothColumns(arm, 1);
 
 // --- Digits ------------------------------------------------------------------
 function digit(k) {
@@ -267,6 +298,52 @@ const landmarks = {
   fingertip: (knuckleS / stature) + fingers[1].length
 };
 
+// Sample horizontal head contours above the neck-top plane. Convex hulls
+// remove open eye/mouth loops; Laplacian passes reduce triangulation noise
+// without editing or smoothing the reference GLB itself.
+const HEAD_ANGLES = 25;
+const headBaseY = floor + landmarks.neckTop * stature;
+const headBaseSegments = slice(faces, [0, headBaseY, 0], [0, 1, 0]);
+if (headBaseSegments.length < 12) throw new Error('Reference has no stable neck-top contour.');
+const headBaseHull = convexHull2d(headBaseSegments.flat());
+const headBaseDepth = (Math.max(...headBaseHull.map(p => p[1]))
+  + Math.min(...headBaseHull.map(p => p[1]))) / 2;
+const headHeights = Array.from({length: 31}, (_, i) => 0.004 + i * 0.004);
+const head = headHeights.map(height => {
+  const segments = slice(faces, [0, headBaseY + height * stature, 0], [0, 1, 0]);
+  if (segments.length < 12) throw new Error('Head contour is missing at ' + height.toFixed(3) + ' H.');
+  const hull = convexHull2d(segments.flat());
+  if (hull.length < 8) throw new Error('Head contour is unstable at ' + height.toFixed(3) + ' H.');
+  const centre = (Math.max(...hull.map(p => p[1])) + Math.min(...hull.map(p => p[1]))) / 2;
+  const boundary = hull.map((point, i) => [point, hull[(i + 1) % hull.length]]);
+  const radii = Array.from({length: HEAD_ANGLES}, (_, i) => {
+    const angle = Math.PI * i / (HEAD_ANGLES - 1);
+    const hits = [ray(boundary, Math.sin(angle), Math.cos(angle)),
+      ray(boundary, -Math.sin(angle), Math.cos(angle))].filter(v => v !== null && Number.isFinite(v));
+    return hits.length ? hits.reduce((sum, value) => sum + value, 0) / hits.length : null;
+  });
+  for (let i = 0; i < radii.length; i++) {
+    if (radii[i] !== null) continue;
+    let lo = i - 1, hi = i + 1;
+    while (lo >= 0 && radii[lo] === null) lo--;
+    while (hi < radii.length && radii[hi] === null) hi++;
+    if (lo < 0 && hi >= radii.length) throw new Error('Head section has no radial intersections.');
+    if (lo < 0) radii[i] = radii[hi];
+    else if (hi >= radii.length) radii[i] = radii[lo];
+    else radii[i] = radii[lo] + (radii[hi] - radii[lo]) * (i - lo) / (hi - lo);
+  }
+  return [height, (centre - headBaseDepth) / stature, ...radii.map(radius => radius / stature)];
+});
+for (let pass = 0; pass < 2; pass++) {
+  const previous = head.map(row => [...row]);
+  for (let r = 0; r < head.length; r++) {
+    for (let c = 3; c + 1 < head[r].length; c++) {
+      head[r][c] = (previous[r][c - 1] + 2 * previous[r][c] + previous[r][c + 1]) / 4;
+    }
+  }
+}
+smoothColumns(head, 2);
+
 const n = v => +v.toFixed(5);
 const table = rows => rows.map(r => '  [' + r.map(n).join(', ') + ']').join(',\n');
 fs.writeFileSync(output, `/**
@@ -303,6 +380,10 @@ export const THUMB = Object.freeze({length: ${n(thumb.length)}, radius: ${n(thum
 // [fraction of digit length, radius multiplier]
 export const DIGIT = Object.freeze([
   [0, 1.05], [0.2, 1], [0.4, ${n(mean(1))}], [0.55, ${n(mean(2))}], [0.72, ${n(mean(3))}], [0.86, ${n(mean(4))}], [1, ${n(mean(4) * 0.95)}]
+]);
+// [height above neck base, +Y centreline offset, 25 radii from front to back at 7.5° steps]
+export const HEAD = Object.freeze([
+${table(head)}
 ]);
 `);
 console.log('Wrote ' + output);
