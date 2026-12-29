@@ -25,24 +25,48 @@ float skinPores() {
 }
 `;
 
-export function applySkinTexture(Three, material, root) {
-  material.color.set(0xc89478);
-  material.roughness = 0.62;
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 restPosition;\nattribute vec4 skinTone;\nvarying vec3 vRest;\nvarying vec4 vTone;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = restPosition;\nvTone = skinTone;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${NOISE}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
+const GENERATED = `
         float blotch = skinNoise(vRest * 3.0) - 0.5;
         float speckle = skinNoise(vRest * 14.0) - 0.5;
         diffuseColor.rgb *= vec3(1.0 + blotch * 0.16, 1.0 - blotch * 0.04, 1.0 - blotch * 0.07);
         diffuseColor.rgb *= 1.0 + speckle * (0.09 + vTone.y * 0.22) + skinPores() * (0.1 + vTone.y * 0.15);
+        float freckle = smoothstep(0.72, 0.86, skinNoise(vRest * 24.0));
+        diffuseColor.rgb *= 1.0 - freckle * vTone.z * vec3(0.18, 0.28, 0.32);`;
+
+// A loaded image is projected from three sides, so the body needs no UVs.
+const IMAGE = `
+uniform sampler2D skinMap;
+uniform float skinScale;
+vec3 skinImage() {
+  vec3 n = normalize(cross(dFdx(vRest), dFdy(vRest)));
+  vec3 w = pow(abs(n), vec3(4.0));
+  vec3 p = vRest * skinScale;
+  return (texture2D(skinMap, p.yz).rgb * w.x + texture2D(skinMap, p.xz).rgb * w.y
+    + texture2D(skinMap, p.xy).rgb * w.z) / (w.x + w.y + w.z);
+}
+`;
+
+export function applySkinTexture(Three, material, root) {
+  material.color.set(0xc89478);
+  material.roughness = 0.62;
+  // Only the selected variant is compiled, so the other one costs nothing per frame.
+  let image = null;
+  const scale = {value: 1};
+  material.customProgramCacheKey = () => image ? 'skin-image' : 'skin-procedural';
+  material.onBeforeCompile = (shader) => {
+    if (image) {
+      shader.uniforms.skinMap = {value: image};
+      shader.uniforms.skinScale = scale;
+    }
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 restPosition;\nattribute vec4 skinTone;\nvarying vec3 vRest;\nvarying vec4 vTone;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = restPosition;\nvTone = skinTone;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${NOISE}${image ? IMAGE : ''}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        ${image ? 'diffuseColor.rgb *= skinImage();' : GENERATED}
         diffuseColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.76, 0.74), vTone.x);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.76, 0.68), vTone.z);
-        float freckle = smoothstep(0.72, 0.86, skinNoise(vRest * 24.0));
-        diffuseColor.rgb *= 1.0 - freckle * vTone.z * vec3(0.18, 0.28, 0.32);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(1.09, 1.08, 1.07), vTone.w);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = clamp(roughnessFactor + skinPores() * 0.3 + vTone.y * 0.25 - vTone.w * 0.08, 0.0, 1.0);`);
@@ -72,6 +96,23 @@ export function applySkinTexture(Three, material, root) {
     geometry.setAttribute('restPosition', new Three.BufferAttribute(rest, 3));
     geometry.setAttribute('skinTone', new Three.BufferAttribute(tone, 4));
   });
+
+  return {
+    /** Pass a loaded texture to use it, or null for the generated skin. */
+    setImage(texture) {
+      image?.dispose();
+      image = texture;
+      if (image) {
+        image.wrapS = image.wrapT = Three.RepeatWrapping;
+        image.colorSpace = Three.SRGBColorSpace;
+        image.needsUpdate = true;
+      }
+      material.color.set(image ? 0xffffff : 0xc89478);
+      material.needsUpdate = true;
+    },
+    /** Image repeats per scene unit. */
+    setScale(value) { scale.value = value; }
+  };
 }
 
 const clamp = (v) => Math.min(1, Math.max(0, v));

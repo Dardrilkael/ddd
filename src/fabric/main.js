@@ -62,7 +62,34 @@ const bodySource = 'parametric-surface';
 const rig = body.rig;
 const pelvis = body.pelvis;
 const fabric = createFabricStudio({THREE, bodyGroup, rig, limbMaterial: limbMat, pelvis, body, extraSkin: upper.meshes});
-applySkinTexture(THREE, limbMat, bodyGroup);
+const skin = applySkinTexture(THREE, limbMat, bodyGroup);
+// The loaded image is kept while the generated skin is shown, to switch back.
+let skinImage = null;
+const skinSource = document.getElementById('skinSource');
+const skinFile = document.getElementById('skinFile');
+function showSkin() {
+  skin.setImage(skinSource.value === 'image' && skinImage ? skinImage.clone() : null);
+}
+skinSource.addEventListener('change', () => {
+  if (skinSource.value === 'image' && !skinImage) skinFile.click();
+  showSkin();
+});
+skinFile.addEventListener('change', async () => {
+  const file = skinFile.files[0];
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  try {
+    skinImage = await new THREE.TextureLoader().loadAsync(url);
+    skinSource.value = 'image';
+  } catch {
+    skinSource.value = 'procedural';
+    alert('Could not read that image.');
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  showSkin();
+});
+document.getElementById('skinScale').addEventListener('input', event => skin.setScale(Number(event.target.value)));
 document.getElementById('bounceBody').addEventListener('click', () => fabric.softSkin?.bounce());
 for (const leg of fabric.hosiery.legs) leg.skin.visible = false;
 

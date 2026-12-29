@@ -89,6 +89,18 @@
         <span>Skin firmness <output id="skinFirmnessValue">55</output></span>
         <input id="skinFirmness" type="range" min="0" max="100" value="55">
       </label>
+      <label class="field">
+        <span>Skin texture</span>
+        <select id="skinSource">
+          <option value="procedural">Generated</option>
+          <option value="image">Image file</option>
+        </select>
+      </label>
+      <input id="skinFile" type="file" accept="image/*" aria-label="Skin image file">
+      <label class="range-field">
+        <span>Image scale</span>
+        <input id="skinScale" type="range" min="0.25" max="4" step="0.25" value="1">
+      </label>
     </section>
 
     <section class="group">
