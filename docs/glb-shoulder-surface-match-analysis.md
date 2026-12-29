@@ -6,9 +6,9 @@
 
 ## Main finding
 
-The current shoulder is not yet a close geometric reconstruction of the GLB. It matches selected landmark positions and a few cross-section extents, but it does not reproduce the reference's complete shoulder surface.
+The earlier six-radius shoulder approximation was not close enough to the GLB. It matched selected landmarks and section extents but discarded the angular contour and the section's offset from the humeral axis.
 
-The central limitation is the measurement representation: the current generator combines a torso surface and an arm surface, then joins them with a synthetic Hermite shoulder loft. The reference GLB has a continuous, overlapping clavicle/acromion/upper-arm surface. Reducing that surface to a few radial dimensions cannot preserve its full contour.
+The current implementation addresses that limitation with a dense shoulder profile: 26 axial stations, each storing a lateral/anterior section-centre offset and 72 radial contour samples. The target contours come from the combined clavicle, acromion and upper-arm skin-influence region. The remaining torso-to-arm bridge is still a Hermite loft, so this is a much closer surface approximation, not a vertex-identical copy of the reference.
 
 ## Reference rig and landmark measurements
 
@@ -73,25 +73,27 @@ The trunk extractor selects non-arm-dominant faces and samples horizontal height
 
 Those relief fields are useful controls, but their Gaussian shapes are not directly sampled from the GLB. They cannot reproduce the reference's complete upper-back and shoulder-roof contour by themselves.
 
-### 3. The current shoulder target is still low dimensional
+### 3. The new profile is higher dimensional, but still approximated
 
-`SHOULDER_SECTION` in `src/fabric/upper-body/upper-body.js` stores six axial stations with only three radial dimensions per station. It is more faithful than a symmetric Gaussian bump, but it still approximates each complete 2D section with a superellipse. The shoulder loft from the torso opening to the proximal arm remains a Hermite construction, not a fit to the reference shoulder surface.
+`SHOULDER` in `src/fabric/upper-body/profiles.js` stores 26 axial stations. Each row contains two section-centre offsets and 72 radial contour samples at 5-degree intervals. At runtime, angular and axial interpolation reconstruct the section in the humeral local frame.
 
-The current 12% lateral proximal-arm trim is a separate pose-clearance adjustment for DDD's 12-degree pose. It is not a reference shape measurement.
+The extractor combines faces whose vertices have a total clavicle/acromion/upper-arm influence of at least 0.08. It builds a local convex envelope from points within 0.09 H of the humeral-axis section, finds the area centroid, and samples rays from that centroid. This yields a full angular contour for the proximal stations that were previously open around the humeral axis.
 
-## Required next measurement
+The convex envelope removes concavities and disconnected local detail. The torso-to-arm bridge is still a Hermite loft with bi-Laplacian fairing, rather than a direct retopologized copy of the GLB patch. Thus the profile captures much more of the reference shape, but does not yet guarantee close vertex-level similarity.
 
-The next extraction should preserve the complete cross-sectional outline rather than only its extents:
+The 12% lateral proximal-arm trim remains a separate pose-clearance adjustment for DDD's 12-degree pose; the source GLB is in an approximately 43-degree A-pose.
 
-1. Use the GLB's combined shoulder-girdle and proximal-arm surface, selected from the clavicle, shoulder01 and upperarm skin influences. Keep the face/vertex-selection rule explicit and deterministic.
-2. Slice perpendicular to the humeral axis at dense proximal stations. Use the humeral joint as the cross-section frame origin, with local lateral and anterior axes.
-3. For each section, sample the outer contour at many angular directions (at least the 72 angular samples used by the procedural shoulder ring). Use ray/segment intersections against the section contour, not only min/max or percentile bounds.
-4. Detect missing ray intersections and disconnected contours. Do not silently fill large missing angular regions or accept rays that hit the torso on the opposite side.
-5. Export a dense axial-by-angular shoulder surface profile to a dedicated generated data table. Preserve the original GLB measurements and keep the reference asset immutable.
-6. In the DDD generator, interpolate the measured profile in both axial position and angle, then map it into DDD's current humeral frame. Keep the 12-degree pose-clearance correction separate from the reference shape data.
-7. Fit the trunk-to-arm bridge against the measured shoulder contour and test it in front, side, rear and three-quarter views. Keep self-intersection, manifold, shoulder-girdle and distal landmark tests enabled.
+## Remaining work for closer surface matching
 
-A dense radial section table is a practical next step, but it is still a surface approximation. If the goal is near-vertex-level similarity, the eventual target should be a retargeted 3D shoulder patch from the GLB, with a constrained transition to DDD's torso and arm topology.
+The following steps are now implemented:
+
+1. The extractor combines the clavicle, acromion and upper-arm skin-influence region using a total per-vertex weight threshold of 0.08.
+2. It samples perpendicular to the humeral axis at 26 stations from 2% to 52% of upper-arm length.
+3. Each section is converted to a local convex envelope, centred at its area centroid, and sampled at 72 angular directions. The centre offset and radial contour are exported in `SHOULDER`.
+4. The runtime interpolates axially and angularly, then maps the measured section into DDD's 12-degree humeral frame. The pose-specific 12% lateral clearance trim remains separate.
+5. Geometry tests check finite profile data, station order, topology, self-intersections and unchanged distal registration.
+
+The next accuracy steps are to compare the generated surface against the GLB in the same local coordinate frame, identify where the convex envelope is too full, and replace the Hermite torso-to-arm bridge with a constrained surface fit. For near-vertex-level similarity, a retargeted 3D shoulder patch with a topology-aware transition will ultimately outperform radial sections.
 
 ## Acceptance criteria for the next iteration
 
