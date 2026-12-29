@@ -23,7 +23,9 @@ window.addEventListener('error', event => { window.__GPU_POSE_FAILURE__ = event.
 window.addEventListener('unhandledrejection', event => {
   window.__GPU_POSE_FAILURE__ = event.reason?.stack ?? String(event.reason);
 });
-const requireBody = new URL(location.href).searchParams.has('requireBody');
+const query = new URL(location.href).searchParams;
+const requireBody = query.has('requireBody');
+const hasBodyData = query.has('hasBodyData');
 const renderer = new THREE.WebGLRenderer({antialias: false, preserveDrawingBuffer: true});
 renderer.setSize(256, 256);
 renderer.setPixelRatio(1);
@@ -44,8 +46,9 @@ const material = new THREE.MeshPhysicalMaterial({
   color: 0xc89478, roughness: 0.62, side: THREE.DoubleSide
 });
 let sources, joints, bodyDataLoaded = false, body = null, upper = null;
-const dataResponse = await fetch('/body-surface-data.json');
-if (dataResponse.ok) {
+if (hasBodyData) {
+  const dataResponse = await fetch('/body-surface-data.json');
+  if (!dataResponse.ok) throw new Error('Could not load local body-surface-data.json: ' + dataResponse.status);
   bodyDataLoaded = true;
   const bodyData = await dataResponse.json();
   body = createBody({THREE, bodyGroup, material, bodyData});
@@ -64,7 +67,7 @@ if (dataResponse.ok) {
   });
   joints.anchors = fabric.softSkin.anchors;
 } else {
-  if (requireBody) throw new Error('Required /body-surface-data.json was not found: ' + dataResponse.status);
+  if (requireBody) throw new Error('Required local body-surface-data.json was not found.');
   const upperMesh = new THREE.Mesh(createUpperBodyGeometry({THREE}), material);
   upperMesh.name = 'Body skin torso';
   const leg = side => new THREE.Mesh(

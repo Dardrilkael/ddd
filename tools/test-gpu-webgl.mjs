@@ -60,11 +60,16 @@ try {
     'REQUEST FAILED: ' + request.url() + ' :: ' + request.failure()?.errorText
   ));
   const requireBody = process.argv.includes('--require-body');
-  if (requireBody && !fs.existsSync(path.join(root, 'body-surface-data.json'))) {
+  const hasBodyData = fs.existsSync(path.join(root, 'body-surface-data.json'));
+  if (requireBody && !hasBodyData) {
     throw new Error('Missing root body-surface-data.json. Keep this local payload in the project root.');
   }
+  const query = new URLSearchParams();
+  if (requireBody) query.set('requireBody', '1');
+  if (hasBodyData) query.set('hasBodyData', '1');
+  const queryString = query.size ? '?' + query.toString() : '';
   await page.goto('http://127.0.0.1:' + server.address().port
-    + '/tools/gpu-pose-smoke.html' + (requireBody ? '?requireBody=1' : ''), {
+    + '/tools/gpu-pose-smoke.html' + queryString, {
     waitUntil: 'load',
     timeout: 45000
   });
