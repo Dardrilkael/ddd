@@ -97,6 +97,7 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
     const elasticity = Math.max(0.25, Math.min(2, Number(elasticityScale) || 1));
     const frequencyScale = Math.sqrt(stiffnessScale / elasticity);
     const amplitudeScale = Math.sqrt(elasticity);
+    linkCompliance = elasticity;
     for (const node of nodes) {
       let hz = 0, ratio = 0, most = 0;
       for (const i of node.members) {
@@ -151,6 +152,7 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
   const home0 = Float64Array.from({length: size * 3}, (_, i) => rest[anchor[i / 3 | 0] * 3 + i % 3]);
   at.set(home0);
   let driven = false;
+  let linkCompliance = 1;
 
   /** Rotate (x, y, z) by the inverse of the unit quaternion at q[o]. */
   const out = [0, 0, 0];
@@ -221,7 +223,7 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
       v[o + 2] += (sag[o + 2] + az - spring * u[o + 2] - drag * v[o + 2]) * h;
       u[o] += v[o] * h; u[o + 1] += v[o + 1] * h; u[o + 2] += v[o + 2] * h;
     }
-    const alpha = 0.0008 / (h * h);
+    const alpha = 0.0008 * linkCompliance / (h * h);
     for (let l = 0; l < links.length; l += 3) {
       const a = links[l] * 3, b = links[l + 1] * 3;
       const x = home[b] + u[b] - home[a] - u[a], y = home[b + 1] + u[b + 1] - home[a + 1] - u[a + 1];
