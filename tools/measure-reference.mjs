@@ -171,6 +171,9 @@ const upper = norm(sub(elbow, shoulder)), fore = norm(sub(wrist, elbow));
 const proximal = norm(sub(joint('finger3-2.L'), mcp[1]));
 const palm = norm(sub(mcp[1], wrist)) + 0.25 * proximal; // to the finger webs
 const armFaces = select(name => armBone(name) && name.endsWith('.L') && !name.startsWith('finger'));
+const shoulderBone = name => /^(clavicle|shoulder|upperarm)/.test(name) && name.endsWith('.L');
+// Use the combined girdle and upper-arm surface, not only arm-dominant faces.
+const shoulderFaces = faces.filter(face => face.some(i => shoulderBone(bone[i])));
 const broadHand = orth(sub(mcp[0], mcp[3]), handAxis);
 
 /** Point and local frame at arc length s (metres) from the shoulder joint. */
@@ -243,6 +246,66 @@ arm.at(-1)[2] = arm.at(-1)[3] = breadth;
 arm.at(-1)[0] = knuckleS / stature;
 // One light Laplacian pass regularizes section noise while preserving endpoints.
 smoothColumns(arm, 1);
+
+// Dense angular contours of the combined shoulder girdle. Each row is a
+// section perpendicular to the humeral axis, sampled from the actual GLB
+// surface. Angle 0 points laterally, pi/2 anteriorly, pi medially and 3pi/2
+// posteriorly. The procedural ring has the same 72 angular samples.
+const SHOULDER_ANGLES = 72;
+const shoulderStations = [
+  ...Array.from({length: 17}, (_, i) => (0.02 + 0.02 * i) * upper),
+  0.52 * upper
+].map(value => +value.toFixed(8));
+const shoulderProfile = shoulderStations.flatMap(s => {
+  const {origin, direction, front, out} = frameAt(s);
+  const segments = slice(shoulderFaces, origin, direction)
+    .map(segment => segment.map(point => [
+      dot(sub(point, origin), out) / stature,
+      dot(sub(point, origin), front) / stature
+    ]))
+    .filter(segment => {
+      const radii = segment.map(point => Math.hypot(...point));
+      return Math.min(...radii) < 0.085 && Math.max(...radii) < 0.11;
+    });
+  if (segments.length < 12) return [];
+  const radii = Array.from({length: SHOULDER_ANGLES}, (_, i) => {
+    const angle = Math.PI * 2 * i / SHOULDER_ANGLES;
+    return ray(segments, Math.cos(angle), Math.sin(angle));
+  });
+  const valid = radii.reduce((sum, value) => sum + (value !== null && Number.isFinite(value) ? 1 : 0), 0);
+  if (valid < SHOULDER_ANGLES - 8) return [];
+  // Fill only small angular gaps. Large holes reject the section rather than
+  // silently inventing a contour across disconnected geometry.
+  for (let i = 0; i < SHOULDER_ANGLES; i++) {
+    if (radii[i] !== null && Number.isFinite(radii[i])) continue;
+    let before = 1, after = 1;
+    while (before <= SHOULDER_ANGLES && (radii[(i - before + SHOULDER_ANGLES) % SHOULDER_ANGLES] === null
+      || !Number.isFinite(radii[(i - before + SHOULDER_ANGLES) % SHOULDER_ANGLES]))) before++;
+    while (after <= SHOULDER_ANGLES && (radii[(i + after) % SHOULDER_ANGLES] === null
+      || !Number.isFinite(radii[(i + after) % SHOULDER_ANGLES]))) after++;
+    if (before + after - 1 > 9) throw new Error('Shoulder section has a large angular gap at ' + (s / stature).toFixed(4) + ' H.');
+    const a = radii[(i - before + SHOULDER_ANGLES) % SHOULDER_ANGLES];
+    const b = radii[(i + after) % SHOULDER_ANGLES];
+    radii[i] = a + (b - a) * before / (before + after);
+  }
+  if (radii.some(value => !Number.isFinite(value) || value <= 0)) return [];
+  return [[s / stature, ...radii.map(value => value / stature)]];
+});
+if (shoulderProfile.length < 8) {
+  throw new Error('Reference produced too few closed combined-shoulder sections (' + shoulderProfile.length + ').');
+}
+// One axial pass and one circular angular pass suppress triangle-density noise.
+smoothColumns(shoulderProfile, 1);
+for (let pass = 0; pass < 1; pass++) {
+  const previous = shoulderProfile.map(row => [...row]);
+  for (let r = 0; r < shoulderProfile.length; r++) {
+    for (let a = 1; a <= SHOULDER_ANGLES; a++) {
+      const before = 1 + ((a - 2 + SHOULDER_ANGLES) % SHOULDER_ANGLES);
+      const after = 1 + (a % SHOULDER_ANGLES);
+      shoulderProfile[r][a] = (previous[r][before] + 2 * previous[r][a] + previous[r][after]) / 4;
+    }
+  }
+}
 
 // --- Digits ------------------------------------------------------------------
 function digit(k) {
@@ -388,6 +451,12 @@ export const ARM = Object.freeze([
 ${table(arm)}
 ]);
 
+// [s, 72 radial surface samples at 5-degree increments around the humeral axis]
+// Angle 0 is lateral, 90 anterior, 180 medial, 270 posterior.
+export const SHOULDER = Object.freeze([
+${table(shoulderProfile)}
+]);
+
 // Radial (thumb side) to ulnar. Length from the web row.
 export const FINGERS = Object.freeze([
 ${['index', 'middle', 'ring', 'little'].map((name, i) =>
@@ -408,4 +477,6 @@ console.log('Wrote ' + output);
 console.log('Proximal shoulder/upper-arm samples (fraction of stature): '
   + JSON.stringify(arm.filter(row => row[0] <= 0.20 * upper / stature + 1e-8)
     .map(row => row.map(n))));
+console.log('Combined shoulder angular profile: ' + shoulderProfile.length + ' stations x ' + SHOULDER_ANGLES + ' angles');
+console.log('SHOULDER=' + JSON.stringify(shoulderProfile.map(row => row.map(n))));
 console.log(JSON.stringify(Object.fromEntries(Object.entries(landmarks).map(([k, v]) => [k, n(v)]))));
