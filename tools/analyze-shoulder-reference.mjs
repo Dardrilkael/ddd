@@ -225,6 +225,7 @@ console.log(JSON.stringify({
   distances: Object.fromEntries(Object.entries(distances).map(([k, v]) => [k, round(v)])),
   landmarkVectorsH: vectors,
   shoulderRigJoints: boneStats,
+  boneInfluenceRanges,
   shoulderWeightedFaceCount: shoulderFaces.length,
   humeralAxisSections: humeralSections,
   horizontalUpperTorsoSections: horizontalSections,
