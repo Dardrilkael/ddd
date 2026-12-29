@@ -33,11 +33,14 @@ jobs:
       - run: npm run test:hand-rig
       - run: npm run test:sdf-hand
       - run: npm run test:joints
+      - run: npm run test:gpu-pose
       - run: npm run test:hand-reach
       - run: npm run test:shoulder-girdle
       - run: npm run test:hand-motion
       - run: npm run test:deformation-audit
       - run: npx playwright install --with-deps chromium
+      - run: npm run test:gpu-webgl
+      - run: npm run test:gpu-jiggle
       - name: Render GLB shoulder comparison
         run: node tools/render-shoulder-reference.mjs
       - run: npm run test:browser

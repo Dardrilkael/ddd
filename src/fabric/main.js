@@ -165,11 +165,26 @@ const joints = createJoints({THREE, bodyGroup, meshes: [...body.meshes, ...upper
 let skeletonShown = false;
 // Off by default: compare it against processor posing with this switch.
 joints.anchors = fabric.softSkin.anchors;
-$('gpuPose').addEventListener('click', () => {
+const gpuPoseButton = $('gpuPose');
+function syncGpuPoseButton() {
+  const requested = joints.gpu;
+  const drawing = joints.usingGpu;
+  gpuPoseButton.textContent = !requested ? 'GPU pose: off'
+    : drawing ? 'GPU pose: on'
+      : joints.active && joints.needsVertices ? 'GPU pose: on · CPU edit'
+        : 'GPU pose: on · waiting';
+  gpuPoseButton.setAttribute('aria-pressed', String(requested));
+  gpuPoseButton.title = requested && !drawing
+    ? joints.needsVertices
+      ? 'GPU skinning is temporarily paused while an interaction needs every posed vertex.'
+      : 'GPU skinning starts when a body pose is active.'
+    : '';
+}
+gpuPoseButton.addEventListener('click', () => {
   joints.gpu = !joints.gpu;
-  $('gpuPose').textContent = joints.gpu ? 'GPU pose: on' : 'GPU pose: off';
-  $('gpuPose').setAttribute('aria-pressed', String(joints.gpu));
+  syncGpuPoseButton();
 });
+syncGpuPoseButton();
 // Off by default: the 3D hands only press the skin once this is switched on.
 const handContact = createHandContact({softSkin: fabric.softSkin, handRig, hands: upper.hands,
   surfaces: () => joints.active ? joints.meshes : fabric.softSkin.meshes});
@@ -309,7 +324,15 @@ const dragWorld = new THREE.Vector3();
 const skirtTarget = () => skirtVisible ? fabric.skirtMeshes() : [];
 const legwearTarget = () => legwearVisible ? fabric.hosieryMeshes() : [];
 // Bare skin is picked only when no garment sits in front of it.
-const skinMeshes = () => joints.active ? joints.meshes : fabric.softSkin?.meshes ?? [];
+const skinMeshes = () => {
+  if (joints.active) {
+    // GPU draws separate meshes. Refresh the CPU mirror before skin hit-tests,
+    // so paint/mark operations use the exact pose currently visible on screen.
+    joints.sync();
+    return joints.meshes;
+  }
+  return fabric.softSkin?.meshes ?? [];
+};
 const skinNormalMatrix = new THREE.Matrix3();
 const skinToBody = new THREE.Matrix4();
 let skinPointer = null;
@@ -584,6 +607,7 @@ renderer.setAnimationLoop(time => {
   joints.needsVertices = activeDrag?.kind === 'skin' || handContactOn;
   handMotion.step(dt);
   joints.update();
+  syncGpuPoseButton();
   if (handContactOn) handContact.update();
   fabric.softSkin.drive(joints.motion, dt);
   fabric.setPose(joints.posedBody);

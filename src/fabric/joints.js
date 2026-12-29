@@ -859,6 +859,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     if (!active || !onGpu || last === null) return;
     deform();
     follow(target);
+    carry(target);
     write();
   }
 
@@ -994,6 +995,9 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     get gpu() { return wantGpu; },
     /** True while something reads every posed vertex, which needs the processor. */
     set needsVertices(on) { needFull = Boolean(on); },
+    get needsVertices() { return needFull; },
+    /** Whether GPU skinning is currently drawing (it can temporarily fall back to CPU). */
+    get usingGpu() { return onGpu; },
     /** The vertices the soft skin reads motion from: [{mesh, index}]. */
     set anchors(list) {
       const welds = new Map(parts.map(p => [p.source, p.weld]));

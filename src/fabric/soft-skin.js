@@ -406,7 +406,8 @@ export function createSoftSkin({
   const loadTouched = [];
   const retired = [];
   const retiredMark = new Uint8Array(vertexCount);
-  const slotDirty = slots.map(() => false);
+  const slotDirty = slots.map(() => false); // position + normal upload after local deformation
+  const slotPositionDirty = slots.map(() => false); // position-only upload after bulk dynamics
   const point = new Three.Vector3();
 
   // --- Tissue of each vertex ------------------------------------------------------
@@ -538,6 +539,9 @@ export function createSoftSkin({
   function writeDynamics() {
     // The momentum field is smooth over centimetres, so it moves positions and
     // keeps the normals; only dented vertices pay for a refit.
+    // GPU-pose meshes share these source BufferAttributes. Upload the position
+    // arrays even when no press woke a vertex and therefore no normal was refit.
+    slotPositionDirty.fill(true);
     const swelling = zones.active;
     for (let i = 0; i < vertexCount; i++) {
       dynamics.offset(i, offset);
@@ -895,6 +899,10 @@ export function createSoftSkin({
       zones.shown();
     }
     slots.forEach((slot, s) => {
+      if (slotPositionDirty[s]) {
+        slot.position.needsUpdate = true;
+        slotPositionDirty[s] = false;
+      }
       if (!slotDirty[s]) return;
       slot.position.needsUpdate = true;
       slot.normal.needsUpdate = true;
@@ -1071,11 +1079,14 @@ export function createSoftSkin({
     presses.length = 0;
     accumulator = 0;
     maxDisplacement = 0;
-    for (const slot of slots) {
+    for (let s = 0; s < slots.length; s++) {
+      const slot = slots[s];
       slot.position.array.set(rest.subarray(slot.base * 3, (slot.base + slot.count) * 3));
       slot.normal.array.set(restNormal.subarray(slot.base * 3, (slot.base + slot.count) * 3));
       slot.position.needsUpdate = true;
       slot.normal.needsUpdate = true;
+      slotPositionDirty[s] = false;
+      slotDirty[s] = false;
     }
   }
 
