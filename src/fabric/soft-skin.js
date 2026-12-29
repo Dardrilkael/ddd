@@ -481,7 +481,11 @@ export function createSoftSkin({
   assignTissue();
 
   // Whole-body momentum, layered under the fine press and garment response.
-  const dynamics = createBodyDynamics(rest, vertexCount, i => scales[0][i] * (1 - 0.5 * scales[1][i]));
+  const dynamics = createBodyDynamics(rest, vertexCount, i => TISSUE_NAMES[regionOfVertex[i]],
+    neighbourStart, neighbour);
+  dynamics.tune(tissue.stiffnessScale);
+  // Momentum and volume offsets on top of the per-vertex layer.
+  const bulk = new Float32Array(vertexCount * 3);
   const offset = [0, 0, 0];
   let dynamicsShown = false;
 
@@ -529,14 +533,17 @@ export function createSoftSkin({
   }
 
   function writeDynamics() {
+    // The momentum field is smooth over centimetres, so it moves positions and
+    // keeps the normals; only dented vertices pay for a refit.
+    const swelling = zones.active;
     for (let i = 0; i < vertexCount; i++) {
-      const slot = slots[slotIndex[i]];
-      const w = (i - slot.base) * 3;
-      // Rewrite the fine layer first so the bulk offset never accumulates.
-      writeVertex(i, awake[i] === 1);
       dynamics.offset(i, offset);
-      zones.offset(i, offset);
-      for (let k = 0; k < 3; k++) slot.position.array[w + k] += offset[k];
+      if (swelling) zones.offset(i, offset);
+      const o = i * 3;
+      bulk[o] = offset[0]; bulk[o + 1] = offset[1]; bulk[o + 2] = offset[2];
+      if (awake[i]) { writeVertex(i, true); continue; }
+      const slot = slots[slotIndex[i]], w = (i - slot.base) * 3, out = slot.position.array;
+      for (let k = 0; k < 3; k++) out[w + k] = rest[o + k] + displacement[o + k] + bulk[o + k];
     }
   }
 
@@ -789,9 +796,9 @@ export function createSoftSkin({
       normals[w] = restNormal[o]; normals[w + 1] = restNormal[o + 1]; normals[w + 2] = restNormal[o + 2];
       return;
     }
-    out[w] = rest[o] + displacement[o];
-    out[w + 1] = rest[o + 1] + displacement[o + 1];
-    out[w + 2] = rest[o + 2] + displacement[o + 2];
+    out[w] = rest[o] + displacement[o] + bulk[o];
+    out[w + 1] = rest[o + 1] + displacement[o + 1] + bulk[o + 1];
+    out[w + 2] = rest[o + 2] + displacement[o + 2] + bulk[o + 2];
 
     // A surface lifted by a along its normal has normal n - grad(a) to first
     // order. The gradient is fitted in the tangent plane from the neighbours.
@@ -892,7 +899,6 @@ export function createSoftSkin({
       applyPresses(FIXED_STEP);
       integrate(FIXED_STEP);
       dynamics.step(FIXED_STEP);
-      zones.step(FIXED_STEP);
       accumulator -= FIXED_STEP;
       iterations++;
     }
@@ -925,7 +931,6 @@ export function createSoftSkin({
     buildRegion(press);
     presses.push(press);
     dynamics.impulse(press.center, press.direction, 0.5 * press.strength);
-    if (press.tissueIndex >= 0) zones.impulse(press.tissueIndex, press.direction, 0.5 * press.strength);
     return press.id;
   }
 
@@ -1031,6 +1036,7 @@ export function createSoftSkin({
     dynamics.reset();
     zones.reset();
     dynamicsShown = false;
+    bulk.fill(0);
     displacement.fill(0);
     velocity.fill(0);
     pressWeight.fill(0);
@@ -1061,9 +1067,24 @@ export function createSoftSkin({
     }
   }
 
+  /**
+   * Feed this frame's skeleton motion (createJoints().motion, or null in the
+   * fitting pose) into the momentum layer.
+   */
+  function drive(motion, dt) {
+    if (disposed) return;
+    if (!motion) return dynamics.drive(null, dt);
+    const welds = new Map(motion.parts.map(part => [part.source, part.weld]));
+    dynamics.drive(i => {
+      const slot = slots[slotIndex[i]], weld = welds.get(slot.mesh);
+      return weld ? {points: motion.points, rotation: motion.rotation, index: weld[i - slot.base]} : null;
+    }, dt);
+  }
+
   function setFirmness(value) {
     tissue = softSkinTissue(value);
     rebuildTissue();
+    dynamics.tune(tissue.stiffnessScale);
     return tissue.firmness;
   }
 
@@ -1078,6 +1099,7 @@ export function createSoftSkin({
       entry[key] = value;
     }
     assignTissue();
+    dynamics.tune(tissue.stiffnessScale);
   }
 
   /** Name of the body part one vertex belongs to; see SKIN_TISSUE. */
@@ -1116,7 +1138,8 @@ export function createSoftSkin({
     reset,
     setFirmness,
     setTissue,
-    bounce: () => { dynamics.bounce(); zones.bounce(); },
+    bounce: () => dynamics.bounce(),
+    drive,
     zoneAt: (mesh, local) => zones.at(slotOf.get(mesh).base + local),
     get zones() { return zones.sizes; },
     regionAt,

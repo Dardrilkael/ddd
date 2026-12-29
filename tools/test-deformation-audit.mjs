@@ -141,3 +141,43 @@ test('a 3D fingertip presses the skin and releases it', () => {
   assert.equal(skin.metrics.pressCount, 0);
   assert.deepEqual(b.position.array, rest);
 });
+
+// Carry the whole body sideways and forwards at a steady speed, stop it dead,
+// and follow the bust apex.
+function jolt(fps) {
+  const b = body(), skin = createSoftSkin({THREE, meshes: [b.mesh]});
+  const count = b.position.count, start = b.position.array.slice();
+  const points = start.slice(), rotation = new Float32Array(count * 4);
+  for (let i = 0; i < count; i++) rotation[i * 4 + 3] = 1;
+  const motion = {points, rotation, parts: [{source: b.mesh, weld: Uint32Array.from({length: count}, (_, i) => i)}]};
+  const track = [];
+  for (let frame = 1; frame <= fps * 3; frame++) {
+    const travel = 1.5 * Math.min(frame / fps, 0.5);
+    for (let i = 0; i < count; i++) points[i * 3 + 1] = start[i * 3 + 1] + travel;
+    skin.drive(motion, 1 / fps);
+    skin.step(1 / fps);
+    if (frame / fps > 0.5) track.push(b.position.array[b.apex * 3 + 1] - start[b.apex * 3 + 1]);
+  }
+  skin.drive(null, 1 / fps);
+  return {b, start, skin, track};
+}
+
+test('bust tissue carries on when the body stops, then rings near 4 Hz', () => {
+  const {track} = jolt(60);
+  assert.ok(Math.max(...track.slice(0, 15)) > 0.01, 'carries on ' + Math.max(...track));
+  const rising = [];
+  for (let i = 1; i < track.length; i++) if (track[i - 1] <= 0 && track[i] > 0) rising.push(i / 60);
+  assert.ok(Math.min(...track) < -0.002, 'swings back past rest');
+  if (rising.length > 1) assert.ok(rising[1] - rising[0] > 0.18 && rising[1] - rising[0] < 0.36, 'period ' + (rising[1] - rising[0]));
+});
+
+test('momentum is about the same at 30 and 60 frames per second', () => {
+  const peak = fps => Math.max(...jolt(fps).track);
+  assert.ok(Math.abs(peak(30) / peak(60) - 1) < 0.25, peak(30) + ' vs ' + peak(60));
+});
+
+test('after moving, the skin returns to the exact rest shape', () => {
+  const {b, start, skin} = jolt(60);
+  for (let i = 0; i < 600; i++) { skin.drive(null, 1 / 60); skin.step(1 / 60); }
+  assert.deepEqual(b.position.array, start);
+});

@@ -1,6 +1,7 @@
 /**
  * Posing with layered tissue: bones (dual quaternion blend), muscle bulge,
- * skin relaxation (delta mush) and a fat spring. Studio axes: Z up, +Y front.
+ * skin relaxation (delta mush). Secondary
+ * motion belongs to the soft skin, fed through `motion`. Studio axes: Z up, +Y front.
  * The source meshes are never written; posed copies are shown instead.
  */
 import {createUpperBodyGeometry} from './upper-body/upper-body.js';
@@ -46,7 +47,7 @@ export const MOTIONS = {
 };
 
 // Arm angles (from vertical) at which the generator authors a shoulder shape.
-const KEYS = [12, 42, 72, 102], ITERATIONS = 4, STEP = 1 / 120, STIFFNESS = 320, DAMPING = 14, MAX_JIGGLE = 0.07;
+const KEYS = [12, 42, 72, 102], ITERATIONS = 4;
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const bump = (v, c, h) => Math.max(0, 1 - ((v - c) / h) ** 2) ** 2;
 
@@ -281,16 +282,6 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   };
   const detail = relax(restFlat.slice()).map((v, i) => restFlat[i] - v);
 
-  // Fat: soft where thighs, seat and upper arm are.
-  const fat = rest.map((p, i) => {
-    const {hip, knee} = limbs[1];
-    const thigh = bump(p.z, (hip.z + knee.z) / 2 + 0.3, 0.75);
-    const l = shoulderOf(i);
-    const upper = info && arm[i] ? bump(p.clone().sub(l.shoulder).dot(l.axis), 0.08 * l.H, 0.07 * l.H) : 0;
-    const seat = bump(p.z, hip.z, 0.6) * (p.y < 0 ? 1 : 0.35);
-    return Math.min(1, Math.max(seat, thigh * (p.y < 0 ? 1 : 0.6)) + upper * 0.5);
-  });
-
   // Breast tissue: centred on the most forward point of each side of the chest.
   const chest = [], bust = [];
   if (info) {
@@ -308,7 +299,6 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
         if (arm[i] || p.x * side <= 0) return;
         const weight = bump(p.distanceTo(apex), 0, 0.065 * H) * smooth(apex.y - 0.06 * H, apex.y - 0.025 * H, p.y);
         if (weight < 0.01) return;
-        fat[i] = Math.max(fat[i], weight * 0.9);
         chest.push([i, side < 0 ? 'left' : 'right', weight]);
       });
     }
@@ -607,11 +597,11 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   };
 
   const target = new Float32Array(n * 3), rotation = new Float32Array(n * 4);
-  const lag = new Float32Array(n * 3), speed = new Float32Array(n * 3), normals = new Float32Array(n * 3);
+  const normals = new Float32Array(n * 3);
   const soft = new Float32Array(n * 3), q = new THREE.Quaternion(), v = V(), d = V(), t = V();
-  // Posed soft-skin displacement, and the pose without it. Soft-skin has its own
-  // springs, so the fat spring must follow only the pose.
-  const touch = new Float32Array(n * 3), bare = new Float32Array(n * 3);
+  // Posed soft-skin displacement, and the pose without it: the skeleton motion
+  // that drives the soft skin must not contain the soft skin's own answer.
+  const touch = new Float32Array(n * 3), bare = new Float32Array(n * 3), previous = new Float32Array(n * 3);
   const deform = () => {
     soft.fill(0);
     for (const {source, weld, original} of parts) {
@@ -664,9 +654,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     }
   };
 
-  const springs = Uint32Array.from([...fat.keys()].filter(i => fat[i] > 0).flatMap(i => [i * 3, i * 3 + 1, i * 3 + 2]));
   const busy = new Uint8Array(n);
-  for (let i = 0; i < n; i++) busy[i] = mask[i] > 0.01 || fat[i] > 0 ? 1 : 0;
+  for (let i = 0; i < n; i++) busy[i] = mask[i] > 0.01 ? 1 : 0;
   for (const [i] of swell.list) busy[i] = 1;
   for (const {skin: list} of muscles.list) for (const [i] of list) busy[i] = 1;
   for (const [i] of chest) busy[i] = 1;
@@ -683,7 +672,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   // Feet and chest never reach a garment at the hips, so they are left out.
   const trunk = Uint32Array.from(rest.keys()).filter(i => !armWeld.has(i) && rest[i].z > -3.2 && rest[i].z < 0.6);
   const followers = createFollowers({THREE, bodyGroup, garments, rest, allowed: i => !armWeld.has(i)});
-  let active = false, last = null, accumulator = 0;
+  let active = false, last = null, still = 0;
   const show = on => {
     if (on === active) return;
     active = on;
@@ -693,7 +682,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     }
     followers.show(on);
     if (!on) for (const {hand, matrix} of carried) { hand.matrix.copy(matrix); hand.matrixWorldNeedsUpdate = true; }
-    if (on) { if (info) KEYS.forEach(shape); updateBones(); lag.set(restFlat); speed.fill(0); last = null; }
+    if (on) { if (info) KEYS.forEach(shape); updateBones(); previous.set(restFlat); still = 0; last = null; }
   };
 
   function update(time = performance.now() / 1000) {
@@ -701,27 +690,16 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       if (overlay.visible) { overlay.update(posedSkeleton()); muscleOverlay.update(muscleBone); }
       return;
     }
-    const dt = last === null ? 0 : Math.min(0.05, time - last);
     last = time;
     updateBones();
     deform();
-    for (const i of springs) bare[i] = target[i] - touch[i];
-    accumulator += dt;
-    for (; accumulator >= STEP; accumulator -= STEP) {
-      for (const i of springs) {
-        speed[i] += (STIFFNESS * (bare[i] - lag[i]) - DAMPING * speed[i]) * STEP;
-        lag[i] += speed[i] * STEP;
-      }
-    }
-    let moving = 0;
-    for (let i = 0; i < n; i++) {
-      if (fat[i] > 0) t.fromArray(lag, i * 3).sub(v.fromArray(bare, i * 3));
-      else t.set(0, 0, 0);
-      moving = Math.max(moving, t.length() * fat[i], Math.abs(speed[i * 3 + 2]) * fat[i]);
-      t.multiplyScalar(fat[i]).clampLength(0, MAX_JIGGLE);
-      target[i * 3] += t.x; target[i * 3 + 1] += t.y; target[i * 3 + 2] += t.z;
-    }
+    for (let i = 0; i < n * 3; i++) bare[i] = target[i] - touch[i];
     follow(target);
+    follow(bare);
+    let travel = 0;
+    for (let i = 0; i < n * 3; i++) travel = Math.max(travel, Math.abs(bare[i] - previous[i]));
+    previous.set(bare);
+    still = travel < 1e-4 ? still + 1 : 0;
     carry(target);
     normals.fill(0);
     const e = V(), f = V();
@@ -765,7 +743,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     // Read the hand rig after both its phalanx pose and the wrist carry are current.
     if (overlay.visible) { overlay.update(posedSkeleton()); muscleOverlay.update(muscleBone); }
     // Once back at the fitting pose and settled, hand over to the source meshes.
-    if (Object.values(pose).every(a => a === 0) && moving < 0.002) show(false);
+    if (Object.values(pose).every(a => a === 0) && still >= 2) show(false);
   }
 
   function setPose(next = {}) {
@@ -848,6 +826,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   }
 
   return {muscles: () => muscles.state(muscleBone), report: () => report, skeleton, posedSkeleton, showSkeleton, pose, setPose, update, toRestHit, meshes: parts.map(p => p.mesh),
+    /** Skeleton motion of every welded vertex, without soft-skin offsets. */
+    get motion() { return active && last !== null ? {parts, points: bare, rotation} : null; },
     /** Posed hips and legs without the arms, and the pelvis motion, for garment collision. */
     get posedBody() { return active && last !== null ? {pelvis: bones[11], points: target, ids: trunk} : null; }, get active() { return active; }};
 }

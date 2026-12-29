@@ -437,6 +437,7 @@ renderer.setAnimationLoop(time => {
   handMotion.step(dt);
   joints.update();
   if (handContactOn) handContact.update();
+  fabric.softSkin.drive(joints.motion, dt);
   fabric.setPose(joints.posedBody);
   fabric.step(dt);
   renderer.render(scene, camera);

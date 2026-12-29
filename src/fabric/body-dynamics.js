@@ -1,83 +1,218 @@
 /**
- * Whole-body XPBD. Skin vertices are clustered into particles joined by distance
- * constraints and tethered to their fitting position (the skeleton). The fitting
- * shape is the equilibrium under gravity, so only changes in motion move tissue.
+ * The single momentum layer of the soft body. Skin vertices are clustered into
+ * particles; each swings about its place on the skeleton as a damped spring with
+ * the natural frequency of its tissue. It is forced by the skeleton's own
+ * acceleration and by the change in gravity direction as a limb turns, so there
+ * are no per-motion gains. Offsets are in the fitting frame (Z up).
  * Skinning weights depend on position only, so mesh seams cannot tear.
  */
-const CELL = 0.09, SUBSTEPS = 8, MAX_OFFSET = 0.05, DAMPING = 3.5;
+const CELL = 0.11, SUBSTEPS = 4, INFLUENCES = 4;
+export const UNITS_PER_METRE = 4.5;
+const GRAVITY = 9.81 * UNITS_PER_METRE;
+const MAX_KICK = 5;      // velocity change per frame, units/s
+// Heel pad and joints soften footfalls before they reach the tissue. Without
+// this the walk cycle's change of standing foot arrives as a 5 g blow.
+const CUSHION_HZ = 4;
+const TELEPORT = 0.5;    // a jump this far is a reset, not a motion
 
-export function createBodyDynamics(rest, count, softnessOf) {
-  const key = (x, y, z) => x + ',' + y + ',' + z;
-  const cells = new Map(), nodes = [];
+/**
+ * hz: natural frequency, damping: ratio, limit: largest swing in scene units.
+ * Bust follows published free-vibration figures (about 4 Hz, 0.22); leg values
+ * are estimates below those measured on runners' tensed muscles (15-23 Hz).
+ * The others are estimates.
+ */
+export const TISSUE_DYNAMICS = {
+  bust: {hz: 4, damping: 0.22, limit: 0.18},
+  abdomen: {hz: 6.5, damping: 0.3, limit: 0.1},
+  hips: {hz: 7, damping: 0.3, limit: 0.1},
+  waist: {hz: 9, damping: 0.35, limit: 0.06},
+  thigh: {hz: 10, damping: 0.3, limit: 0.06},
+  arm: {hz: 10, damping: 0.35, limit: 0.04},
+  calf: {hz: 14, damping: 0.35, limit: 0.04},
+  back: {hz: 12, damping: 0.5, limit: 0.025},
+  chest: {hz: 12, damping: 0.5, limit: 0.025},
+  knee: {hz: 20, damping: 0.7, limit: 0.006},
+  ankle: {hz: 20, damping: 0.7, limit: 0.006},
+  foot: {hz: 20, damping: 0.7, limit: 0.004}
+};
+
+/** neighbourStart/neighbour: vertex adjacency of the skin, seams stitched. */
+export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighbour) {
+  // One particle per connected patch of skin in a cell. An arm resting against
+  // the waist shares the cell but not the particle.
+  const cell = Array.from({length: count}, (_, i) =>
+    [0, 1, 2].map(k => Math.floor(rest[i * 3 + k] / CELL)).join(','));
+  const parent = Int32Array.from({length: count}, (_, i) => i);
+  const root = i => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
+    return i;
+  };
+  const eachEdge = visit => {
+    for (let i = 0; i < count; i++) {
+      for (let p = neighbourStart[i]; p < neighbourStart[i + 1]; p++) visit(i, neighbour[p]);
+    }
+  };
+  eachEdge((i, j) => { if (cell[i] === cell[j]) parent[root(i)] = root(j); });
+  const nodes = [], nodeOf = new Int32Array(count), byRoot = new Map();
   for (let i = 0; i < count; i++) {
-    const c = [0, 1, 2].map(k => Math.floor(rest[i * 3 + k] / CELL));
-    let node = cells.get(key(...c));
+    const r = root(i);
+    let node = byRoot.get(r);
     if (!node) {
-      node = {c, id: nodes.length, sum: [0, 0, 0], soft: 0, n: 0};
-      cells.set(key(...c), node);
+      node = {id: nodes.length, sum: [0, 0, 0], members: [], near: new Set()};
+      byRoot.set(r, node);
       nodes.push(node);
     }
+    nodeOf[i] = node.id;
     for (let k = 0; k < 3; k++) node.sum[k] += rest[i * 3 + k];
-    node.soft += softnessOf(i);
-    node.n++;
+    node.members.push(i);
   }
+  eachEdge((i, j) => {
+    if (nodeOf[i] === nodeOf[j]) return;
+    nodes[nodeOf[i]].near.add(nodeOf[j]);
+    nodes[nodeOf[j]].near.add(nodeOf[i]);
+  });
   const size = nodes.length;
   const home = new Float64Array(size * 3), u = new Float64Array(size * 3);
   const v = new Float64Array(size * 3), before = new Float64Array(size * 3);
-  const tether = new Float64Array(size), links = [];
-  const near = (c, visit) => {
-    for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) {
-      const other = cells.get(key(c[0] + x, c[1] + y, c[2] + z));
-      if (other) visit(other);
-    }
-  };
+  const omega = new Float64Array(size), zeta = new Float64Array(size), limit = new Float64Array(size);
+  const links = [];
+  // The vertex nearest each particle reports how the skeleton moves it.
+  const anchor = new Int32Array(size);
   for (const node of nodes) {
-    for (let k = 0; k < 3; k++) home[node.id * 3 + k] = node.sum[k] / node.n;
-    // Compliance: soft tissue hangs loosely from the bone, firm tissue tightly.
-    tether[node.id] = 0.0004 + 0.006 * (node.soft / node.n) ** 2;
-  }
-  for (const a of nodes) near(a.c, b => {
-    if (b.id <= a.id) return;
-    const length = Math.hypot(...[0, 1, 2].map(k => home[b.id * 3 + k] - home[a.id * 3 + k]));
-    if (length > 1e-4 && length < 1.8 * CELL) links.push(a.id, b.id, length);
-  });
-
-  const ids = new Int32Array(count * 6), weights = new Float32Array(count * 6);
-  for (let i = 0; i < count; i++) {
-    const found = [];
-    near([0, 1, 2].map(k => Math.floor(rest[i * 3 + k] / CELL)), node => {
+    for (let k = 0; k < 3; k++) home[node.id * 3 + k] = node.sum[k] / node.members.length;
+    let best = Infinity;
+    for (const i of node.members) {
       const d = Math.hypot(...[0, 1, 2].map(k => rest[i * 3 + k] - home[node.id * 3 + k]));
-      const w = Math.max(0, 1 - d / (1.6 * CELL)) ** 3;
-      if (w > 0) found.push([w, node.id]);
-    });
-    found.sort((a, b) => b[0] - a[0]);
-    found.length = Math.min(found.length, 6);
-    const total = found.reduce((sum, f) => sum + f[0], 0) || 1;
-    found.forEach(([w, id], k) => { ids[i * 6 + k] = id; weights[i * 6 + k] = w / total; });
+      if (d < best) { best = d; anchor[node.id] = i; }
+    }
+  }
+  /** Re-read the tissue of every particle; firmness scales the stiffness. */
+  function tune(stiffnessScale = 1) {
+    for (const node of nodes) {
+      let hz = 0, ratio = 0, most = 0;
+      for (const i of node.members) {
+        const tissue = TISSUE_DYNAMICS[tissueOf(i)];
+        hz += tissue.hz; ratio += tissue.damping; most += tissue.limit;
+      }
+      const n = node.members.length;
+      omega[node.id] = 2 * Math.PI * hz / n * Math.sqrt(stiffnessScale);
+      zeta[node.id] = ratio / n;
+      limit[node.id] = most / n;
+    }
+  }
+  tune();
+  for (const a of nodes) {
+    for (const id of a.near) {
+      if (id <= a.id) continue;
+      const length = Math.hypot(...[0, 1, 2].map(k => home[id * 3 + k] - home[a.id * 3 + k]));
+      if (length > 1e-4) links.push(a.id, id, length);
+    }
+  }
+
+  // A vertex follows the particles within two steps of its own, over the skin.
+  const ring = nodes.map(node => {
+    const found = new Set([node.id, ...node.near]);
+    for (const id of node.near) for (const next of nodes[id].near) found.add(next);
+    return [...found];
+  });
+  const ids = new Int32Array(count * INFLUENCES), weights = new Float32Array(count * INFLUENCES);
+  const best = new Float64Array(INFLUENCES);
+  for (let i = 0; i < count; i++) {
+    const at = i * INFLUENCES;
+    best.fill(0);
+    for (const id of ring[nodeOf[i]]) {
+      const d = Math.hypot(rest[i * 3] - home[id * 3], rest[i * 3 + 1] - home[id * 3 + 1],
+        rest[i * 3 + 2] - home[id * 3 + 2]);
+      let w = Math.max(0, 1 - d / (1.6 * CELL)) ** 3, node = id;
+      for (let k = 0; k < INFLUENCES && w > 0; k++) {
+        if (w <= best[k]) continue;
+        const nextW = best[k], nextNode = ids[at + k];
+        best[k] = w; ids[at + k] = node;
+        w = nextW; node = nextNode;
+      }
+    }
+    const total = best.reduce((sum, w) => sum + w, 0);
+    if (total > 0) for (let k = 0; k < INFLUENCES; k++) weights[at + k] = best[k] / total;
+    else { ids[at] = nodeOf[i]; weights[at] = 1; }
+  }
+
+  // Skeleton motion of each particle: last position and velocity, and the change
+  // of gravity seen in its own frame.
+  const at = new Float64Array(size * 3), moving = new Float64Array(size * 3), sag = new Float64Array(size * 3);
+  const home0 = Float64Array.from({length: size * 3}, (_, i) => rest[anchor[i / 3 | 0] * 3 + i % 3]);
+  at.set(home0);
+  let driven = false;
+
+  /** Rotate (x, y, z) by the inverse of the unit quaternion at q[o]. */
+  const out = [0, 0, 0];
+  function unturn(q, o, x, y, z) {
+    const qx = -q[o], qy = -q[o + 1], qz = -q[o + 2], qw = q[o + 3];
+    const tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x);
+    out[0] = x + qw * tx + qy * tz - qz * ty;
+    out[1] = y + qw * ty + qz * tx - qx * tz;
+    out[2] = z + qw * tz + qx * ty - qy * tx;
+    return out;
   }
 
   let active = false, hop = 0, clock = 0;
+  /**
+   * sample(vertex) returns {points, rotation, index} of the posed skeleton
+   * motion, or null for a vertex that is at its fitting position.
+   */
+  function drive(sample, dt) {
+    if (!(dt > 0)) return;
+    let any = false;
+    const soften = 1 - Math.exp(-2 * Math.PI * CUSHION_HZ * dt);
+    for (let n = 0; n < size; n++) {
+      const o = n * 3, pose = sample?.(anchor[n]);
+      let dx = 0, dy = 0, dz = 0;
+      for (let k = 0; k < 3; k++) {
+        const x = pose ? pose.points[pose.index * 3 + k] : home0[o + k];
+        const step = x - at[o + k];
+        if (k === 0) dx = step; else if (k === 1) dy = step; else dz = step;
+        at[o + k] = x;
+      }
+      if (Math.hypot(dx, dy, dz) > TELEPORT) { moving.fill(0, o, o + 3); continue; }
+      let kx = (dx / dt - moving[o]) * soften, ky = (dy / dt - moving[o + 1]) * soften;
+      let kz = (dz / dt - moving[o + 2]) * soften;
+      moving[o] += kx; moving[o + 1] += ky; moving[o + 2] += kz;
+      const kick = Math.hypot(kx, ky, kz);
+      if (kick > MAX_KICK) { const s = MAX_KICK / kick; kx *= s; ky *= s; kz *= s; }
+      if (pose) {
+        const q = pose.index * 4;
+        const k = unturn(pose.rotation, q, kx, ky, kz);
+        kx = k[0]; ky = k[1]; kz = k[2];
+        const g = unturn(pose.rotation, q, 0, 0, -GRAVITY);
+        sag[o] = g[0]; sag[o + 1] = g[1]; sag[o + 2] = g[2] + GRAVITY;
+      } else sag.fill(0, o, o + 3);
+      // The tissue lags: it receives the opposite of the skeleton's velocity change.
+      v[o] -= kx; v[o + 1] -= ky; v[o + 2] -= kz;
+      if (kick > 1e-3 || Math.hypot(sag[o], sag[o + 1], sag[o + 2]) > 0.05) any = true;
+    }
+    driven = any;
+    if (any) active = true;
+  }
+
   function substep(h) {
-    let ay = 0, az = 0;
+    let az = 0;
     if (hop > 0) {
       hop -= h;
       clock += h;
-      // Body frame acceleration of a small double hop, felt as -a by the tissue.
-      az = -2.2 * Math.sin(clock * 16);
-      ay = -0.5 * Math.sin(clock * 8);
+      // A small hop on the spot: 2.5 Hz, about 0.27 g of body acceleration.
+      az = 12 * Math.sin(clock * 2 * Math.PI * 2.5);
     }
     before.set(u);
-    const drag = Math.exp(-DAMPING * h);
-    for (let i = 0; i < size * 3; i++) {
-      v[i] = v[i] * drag + (i % 3 === 2 ? az : i % 3 === 1 ? ay : 0) * h;
-      u[i] += v[i] * h;
+    for (let n = 0; n < size; n++) {
+      const o = n * 3, w = omega[n];
+      // Tissue stiffens as it stretches.
+      const stretch = (u[o] ** 2 + u[o + 1] ** 2 + u[o + 2] ** 2) / limit[n] ** 2;
+      const spring = w * w * (1 + 2 * stretch), drag = 2 * zeta[n] * w;
+      v[o] += (sag[o] - spring * u[o] - drag * v[o]) * h;
+      v[o + 1] += (sag[o + 1] - spring * u[o + 1] - drag * v[o + 1]) * h;
+      v[o + 2] += (sag[o + 2] + az - spring * u[o + 2] - drag * v[o + 2]) * h;
+      u[o] += v[o] * h; u[o + 1] += v[o + 1] * h; u[o + 2] += v[o + 2] * h;
     }
-    const h2 = h * h;
-    for (let i = 0; i < size; i++) {
-      const s = 1 / (1 + tether[i] / h2);
-      for (let k = 0; k < 3; k++) u[i * 3 + k] -= u[i * 3 + k] * s;
-    }
-    const alpha = 0.0008 / h2;
+    const alpha = 0.0008 / (h * h);
     for (let l = 0; l < links.length; l += 3) {
       const a = links[l] * 3, b = links[l + 1] * 3;
       const x = home[b] + u[b] - home[a] - u[a], y = home[b + 1] + u[b + 1] - home[a + 1] - u[a + 1];
@@ -88,9 +223,11 @@ export function createBodyDynamics(rest, count, softnessOf) {
       u[b] -= x * s; u[b + 1] -= y * s; u[b + 2] -= z * s;
     }
     let energy = 0;
-    for (let i = 0; i < size * 3; i += 3) {
+    for (let n = 0; n < size; n++) {
+      const i = n * 3;
       const length = Math.hypot(u[i], u[i + 1], u[i + 2]);
-      const scale = length > MAX_OFFSET ? MAX_OFFSET / length : 1;
+      const most = 1.5 * limit[n];
+      const scale = length > most ? most / length : 1;
       for (let k = 0; k < 3; k++) {
         u[i + k] *= scale;
         v[i + k] = (u[i + k] - before[i + k]) / h;
@@ -100,21 +237,30 @@ export function createBodyDynamics(rest, count, softnessOf) {
     return energy;
   }
 
+  function reset() {
+    u.fill(0); v.fill(0); sag.fill(0); moving.fill(0); at.set(home0);
+    hop = 0; active = false; driven = false;
+  }
+
   return {
     get active() { return active; },
     get size() { return size; },
+    tune,
+    drive,
     step(dt) {
       if (!active) return false;
       let energy = 0;
       for (let s = 0; s < SUBSTEPS; s++) energy = substep(dt / SUBSTEPS);
-      if (hop <= 0 && energy < 2e-4) this.reset();
+      if (hop <= 0 && !driven && energy < 2e-4) { u.fill(0); v.fill(0); active = false; }
       return true;
     },
     offset(i, out) {
-      out[0] = out[1] = out[2] = 0;
-      for (let k = i * 6; k < i * 6 + 6; k++) {
-        for (let a = 0; a < 3; a++) out[a] += u[ids[k] * 3 + a] * weights[k];
+      let x = 0, y = 0, z = 0;
+      for (let k = i * INFLUENCES, end = k + INFLUENCES; k < end; k++) {
+        const o = ids[k] * 3, w = weights[k];
+        x += u[o] * w; y += u[o + 1] * w; z += u[o + 2] * w;
       }
+      out[0] = x; out[1] = y; out[2] = z;
       return out;
     },
     impulse(point, direction, speed = 0.6, radius = 0.2) {
@@ -127,6 +273,6 @@ export function createBodyDynamics(rest, count, softnessOf) {
       }
     },
     bounce() { hop = 0.8; clock = 0; active = true; },
-    reset() { u.fill(0); v.fill(0); hop = 0; active = false; }
+    reset
   };
 }
