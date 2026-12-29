@@ -27,7 +27,7 @@ stature `H`. Scene units = fraction × `H`.
 `profiles.js` is generated. Do not edit it by hand:
 
 ```bash
-node tools/measure-reference.mjs path/to/reference.glb
+node tools/measure-reference.mjs reference-materials/female-base-mesh-base_female.glb
 ```
 
 | Table | Columns | Unit |
@@ -39,8 +39,9 @@ node tools/measure-reference.mjs path/to/reference.glb
 | `DIGIT` | fraction of digit length, radius multiplier | unitless |
 | `HEAD` | height above neck, +Y centreline offset, 25 radial samples from front to back at 7.5° steps | H |
 
-Reference: `female-base-mesh-base_female.glb` (Innerscene Corp, CC0 1.0 per its
-metadata), 1.592 m. It is measured only and is not part of the repository.
+Reference: `reference-materials/female-base-mesh-base_female.glb` (Innerscene
+Corp, CC0 1.0 per its metadata), 1.592 m. The GLB is retained as measurement
+input; runtime generation uses its extracted profile tables, not its raw mesh.
 
 ## Measured versus adjusted
 
