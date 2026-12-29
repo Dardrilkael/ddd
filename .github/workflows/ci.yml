@@ -20,6 +20,8 @@ jobs:
       - run: npm run test:geometry
       - run: npm run test:soft-skin
       - run: npm run test:upper-body
+      - name: Analyze reference GLB shoulder
+        run: node tools/analyze-shoulder-reference.mjs reference-materials/female-base-mesh-base_female.glb
       - run: npm run test:hand-rig
       - run: npm run test:sdf-hand
       - run: npm run test:joints
