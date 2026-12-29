@@ -269,7 +269,7 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
   const holeAngle = v => {
     const point = mesh.points[v];
     const lateral = (point[0] - mid[0]) * out[0] + (point[2] - mid[2]) * out[2];
-    return Math.atan2(point[1] - mid[1], lateral);
+    return Math.atan2(mid[1] - point[1], lateral);
   };
   const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
   const start = 80 * Math.PI / 180;
