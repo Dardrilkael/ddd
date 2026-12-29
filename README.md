@@ -81,6 +81,21 @@ Released tissue springs back past its rest shape and rings out: at the default f
 
 The Skin firmness slider in the Materials panel moves every part together: firmer skin dents less and comes to rest sooner, and the differences between parts remain. The default of 55 leaves every part exactly as listed in `SKIN_TISSUE`. To tune a single part in code, call `setTissue` on the skin, for example `window.__FABRIC_APP__.softSkin.setTissue('thigh', {elasticity: 0.7, bounce: 0.6})`; scales that are not listed keep their values.
 
+
+## Future direction: biomechanics-informed calibration
+
+A useful next step is to use [evolved-bra](https://github.com/Yu-muimi/evolved-bra) as an **offline biomechanics reference**, not as a replacement for DDD's real-time solver. Its finite-element model accounts for internal tissue materials, inertia, nonlinear resistance and garment contact; DDD currently approximates these effects with region-specific damped springs and surface loads.
+
+A practical path for DDD:
+
+1. Build repeatable reference scenarios (rest, drop/rebound, walk, run and jump) and record tissue displacement over time.
+2. Compare DDD's response by region—especially natural frequency, damping, peak displacement and recovery time—with reference trajectories and published measurements.
+3. Tune the existing `TISSUE_DYNAMICS` and `SKIN_TISSUE` parameters from those comparisons, then consider bounded nonlinear stiffening and more consistent garment-to-skin force transfer.
+4. Keep the expensive FEM work offline; retain DDD's fixed-step, real-time spring/particle layers for interactive use.
+
+This is a research direction, **not an implemented FEM feature**. Values from another model should not be copied directly: geometry, units, boundary conditions and solver behavior differ. The goal is to calibrate DDD's simpler model against measured or higher-fidelity behavior.
+
+
 ## Project layout
 
 - `src/fabric/body.js` — public factory and local data loader for the parametric fitting surface.
