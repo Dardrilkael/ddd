@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>GPU skinning WebGL regression</title>
+  <title>Full joint-pose GPU regression</title>
   <script type="importmap">
     {"imports":{"three":"/node_modules/three/build/three.module.js"}}
   </script>
@@ -12,20 +12,21 @@
 <script type="module">
 import * as THREE from 'three';
 import {applySkinTexture} from '../src/fabric/skin-texture.js';
-import {createGpuPose} from '../src/fabric/gpu-pose.js';
+import {createUpperBodyGeometry} from '../src/fabric/upper-body/upper-body.js';
+import {createJoints} from '../src/fabric/joints.js';
 
 const bodyGroup = new THREE.Group();
 const material = new THREE.MeshPhysicalMaterial({
   color: 0xc89478, roughness: 0.62, side: THREE.DoubleSide
 });
-const sources = [
-  new THREE.Mesh(new THREE.SphereGeometry(0.48, 24, 16).translate(0, 0, 4.2), material),
-  new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 1.05, 20, 12)
-    .rotateX(Math.PI / 2).translate(-0.23, 0, 3.45), material),
-  new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 1.05, 20, 12)
-    .rotateX(Math.PI / 2).translate(0.23, 0, 3.45), material)
-];
-sources[0].name = 'Body skin torso';
+const upper = new THREE.Mesh(createUpperBodyGeometry({THREE}), material);
+upper.name = 'Body skin torso';
+const leg = side => new THREE.Mesh(
+  new THREE.CylinderGeometry(0.3, 0.15, 2.4, 40, 80, true)
+    .rotateX(Math.PI / 2).translate(side * 0.42, 0.02, -2),
+  material
+);
+const sources = [upper, leg(-1), leg(1)];
 sources[1].name = 'Left leg skin';
 sources[2].name = 'Right leg skin';
 bodyGroup.add(...sources);
@@ -39,95 +40,73 @@ scene.add(new THREE.HemisphereLight(0xffffff, 0x777777, 1.5));
 const key = new THREE.DirectionalLight(0xffffff, 2);
 key.position.set(2, -3, 5);
 scene.add(key);
-const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 20);
+
+const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
 camera.up.set(0, 0, 1);
-camera.position.set(0, -4.5, 4.05);
-camera.lookAt(0, 0, 4.05);
+camera.position.set(0, 14, -0.5);
+camera.lookAt(0, 0, -0.5);
 const renderer = new THREE.WebGLRenderer({antialias: false, preserveDrawingBuffer: true});
 renderer.setSize(256, 256);
 renderer.setPixelRatio(1);
 renderer.setClearColor(0x202020, 1);
 document.body.appendChild(renderer.domElement);
 if (!renderer.extensions.has('EXT_color_buffer_float')) {
-  throw new Error('EXT_color_buffer_float is required for the stage-two GPU pose path');
+  throw new Error('EXT_color_buffer_float is required for GPU joint posing');
 }
 
-let total = 0;
-const parts = sources.map(source => {
-  const count = source.geometry.getAttribute('position').count;
-  const weld = Uint32Array.from({length: count}, (_, i) => total + i);
-  total += count;
-  return {source, weld};
+const joints = createJoints({THREE, bodyGroup, meshes: sources});
+joints.renderer = renderer;
+joints.gpu = true;
+joints.setPose({
+  rightShoulder: 52,
+  rightElbow: 34,
+  leftShoulderSwing: 28,
+  leftElbow: 18,
+  leftHip: 15,
+  rightHip: -10,
+  rightKnee: 42,
+  bob: 2
 });
-const rest = new Float32Array(total * 3);
-const restNormal = new Float32Array(total * 3);
-const boneIds = new Uint8Array(total * 4);
-const weights = new Float32Array(total * 4);
-const faces = Array.from({length: total}, () => []);
-for (const {source, weld} of parts) {
-  const p = source.geometry.getAttribute('position').array;
-  const n = source.geometry.getAttribute('normal').array;
-  for (let i = 0; i < weld.length; i++) {
-    const w = weld[i];
-    rest.set(p.subarray(i * 3, i * 3 + 3), w * 3);
-    restNormal.set(n.subarray(i * 3, i * 3 + 3), w * 3);
-    boneIds[w * 4] = 0;
-    weights[w * 4] = 1;
-  }
-  const index = source.geometry.index?.array
-    ?? Uint32Array.from({length: weld.length}, (_, i) => i);
-  for (let i = 0; i < index.length; i += 3) {
-    const a = weld[index[i]], b = weld[index[i + 1]], c = weld[index[i + 2]];
-    faces[a].push([b, c]);
-    faces[b].push([c, a]);
-    faces[c].push([a, b]);
-  }
+for (let frame = 0; frame < 3; frame++) joints.update((frame + 1) / 60);
+if (!joints.usingGpu) throw new Error('createJoints did not activate the GPU path');
+
+const comparison = joints.compareGpu();
+if (!comparison || !Number.isFinite(comparison.worst) || !Number.isFinite(comparison.mean)) {
+  throw new Error('GPU/CPU comparison did not return finite errors');
 }
-const bones = [{q: new THREE.Quaternion(), t: new THREE.Vector3()}];
-const gpu = createGpuPose({THREE, renderer, bodyGroup, parts, bones, data: {
-  count: total,
-  rest, restNormal,
-  detail: new Float32Array(total * 3),
-  mask: new Float32Array(total),
-  bent: new Float32Array(total),
-  boneIds, weights,
-  neighbours: Array.from({length: total}, () => null),
-  faces,
-  ties: Array.from({length: total}, () => null),
-  iterations: 4
-}});
-sources.forEach(source => { source.visible = false; });
-gpu.show(() => true);
-gpu.update(new Float32Array(total * 3), new Float32Array(total * 3));
-// Positions outside the default low-precision sampler range must survive the
-// float render-target passes unchanged. The actual avatar is about 7.7 units tall.
-const readback = gpu.read();
-let positionError = 0, highestZ = -Infinity;
-for (let i = 0; i < total; i++) {
-  const expected = rest.subarray(i * 3, i * 3 + 3);
-  const actual = readback.subarray(i * 3, i * 3 + 3);
-  positionError = Math.max(positionError,
-    Math.hypot(actual[0] - expected[0], actual[1] - expected[1], actual[2] - expected[2]));
-  highestZ = Math.max(highestZ, actual[2]);
+if (comparison.worst > 0.002 || comparison.mean > 0.0002) {
+  throw new Error('GPU joint pose diverges from CPU: worst='
+    + comparison.worst + ', mean=' + comparison.mean);
 }
-if (highestZ < 2.5 || positionError > 0.01) {
-  throw new Error('Full-scale GPU positions lost precision: maxZ=' + highestZ + ', error=' + positionError);
+
+const gpuMeshes = bodyGroup.children.filter(mesh => mesh.name.endsWith('(gpu posed)'));
+const posedCpuMeshes = bodyGroup.children.filter(mesh => mesh.name.endsWith('(posed)'));
+if (gpuMeshes.length !== sources.length || !gpuMeshes.every(mesh => mesh.visible)) {
+  throw new Error('Not all real joint-pose GPU meshes are visible');
+}
+if (posedCpuMeshes.some(mesh => mesh.visible)) {
+  throw new Error('CPU posed copies must be hidden while GPU posing is active');
+}
+if (sources.some(mesh => mesh.visible)) {
+  throw new Error('Source meshes must be hidden while GPU posing is active');
 }
 
 renderer.compile(scene, camera);
 renderer.render(scene, camera);
-
 const gl = renderer.getContext();
 const pixel = new Uint8Array(4);
 gl.readPixels(128, 128, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
 window.__GPU_POSE_SMOKE__ = {
   sourceVisible: sources.map(mesh => mesh.visible),
-  gpuNames: gpu.meshes.map(mesh => mesh.name),
-  gpuVisible: gpu.meshes.map(mesh => mesh.visible),
+  gpuNames: gpuMeshes.map(mesh => mesh.name),
+  gpuVisible: gpuMeshes.map(mesh => mesh.visible),
+  cpuVisible: posedCpuMeshes.map(mesh => mesh.visible),
   materialCount: renderer.info.programs?.length ?? 0,
   pixel: Array.from(pixel),
   glError: gl.getError(),
-  highestZ, positionError
+  comparison,
+  weldedVertices: joints.meshes.reduce((sum, mesh) =>
+    sum + mesh.geometry.getAttribute('position').count, 0)
 };
 </script>
 </body>
