@@ -60,6 +60,9 @@ const SLEEP_DISPLACEMENT_SQ = 1e-4 * 1e-4;
 const SLEEP_VELOCITY_SQ = 2e-3 * 2e-3;
 const SETTLED = 5e-5; // displacement change too small to redraw
 const WAKE_DISPLACEMENT_SQ = 0.002 * 0.002;
+// Progressive tissue hardening: the cubic term reaches 1.5x the linear
+// restoring force at the configured maximum dent, without changing damping.
+const NONLINEAR_STIFFENING = 1.5;
 // Physics behind the 0..1 tissue scales. RESTORE_RANGE is read at the
 // stiffness scale (firm tissue pushes back hardest); TENSION_RANGE and
 // DEPTH_RANGE are read at the elasticity scale (firm tissue is tightly
@@ -100,6 +103,13 @@ export const SKIN_TISSUE = {
 };
 const TISSUE_NAMES = Object.keys(SKIN_TISSUE);
 const TISSUE_KEYS = ['elasticity', 'stiffness', 'bounce'];
+
+/** Dimensionless cubic hardening factor for the local tissue spring. */
+export function nonlinearResistanceScale(displacementSq, maxDepth) {
+  if (!(maxDepth > 0) || !(displacementSq > 0)) return 1;
+  const strain = Math.min(2, Math.sqrt(displacementSq) / maxDepth);
+  return 1 + NONLINEAR_STIFFENING * strain * strain;
+}
 
 function smoothstep(edge0, edge1, value) {
   const t = clamp((value - edge0) / (edge1 - edge0), 0, 1);
@@ -703,9 +713,11 @@ export function createSoftSkin({
       const nz = restNormal[o + 2];
       // Tissue pushed in gives way; tissue pulled back out past its rest shape
       // is held far more firmly, so a rebound stays short.
-      const restore = dx * nx + dy * ny + dz * nz > 0
+      const deformationSq = dx * dx + dy * dy + dz * dz;
+      const nonlinear = nonlinearResistanceScale(deformationSq, maxDepth);
+      const restore = (dx * nx + dy * ny + dz * nz > 0
         ? restoreOf[index] * REBOUND_STIFFNESS
-        : restoreOf[index];
+        : restoreOf[index]) * nonlinear;
       const tension = tensionOf[index];
       const damping = dampingOf[index];
       let meanX = 0;
