@@ -678,6 +678,7 @@ export function createNeckCapGeometry(upper, Three = THREE) {
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   geometry.name = 'Parametric neck cap';
+  geometry.userData.bodySurface = {kind: 'neck-cap'};
   return geometry;
 }
 
