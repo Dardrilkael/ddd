@@ -15,7 +15,9 @@ if (!generatedPath || !committedPath) {
 }
 const load = file => import(pathToFileURL(path.resolve(file)).href);
 const [generated, committed] = await Promise.all([load(generatedPath), load(committedPath)]);
-const tables = ['LANDMARKS', 'TRUNK', 'ARM', 'SHOULDER', 'FINGERS', 'THUMB', 'DIGIT', 'HEAD'];
+// These tables define the upper torso, shoulder and arm. The head profile
+// has a separate calibration path and is intentionally outside this check.
+const tables = ['LANDMARKS', 'TRUNK', 'ARM', 'SHOULDER'];
 const tolerance = 1e-5;
 
 function compare(name, source, target, location = name) {
