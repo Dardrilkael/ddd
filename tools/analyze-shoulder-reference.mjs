@@ -85,9 +85,13 @@ let out = unit(cross(front, axis));
 if (out[0] < 0) out = scale(out, -1);
 const upperLength = norm(sub(elbow, shoulder));
 const relative = (a, b) => scale(sub(a, b), 1 / stature);
-const shoulderJointNames = names.filter(name => /^(clavicle|shoulder|scapula|upperarm)/i.test(name));
+const shoulderJointNames = names.filter(name => /^(clavicle|shoulder|scapula|upperarm)/i.test(name) && name.endsWith('.L'));
 const shoulderJointSet = new Set(shoulderJointNames);
 const shoulderFaces = faces.filter(face => face.some(i => shoulderJointSet.has(dominant[i])));
+const armBone = name => /^(upperarm|lowerarm|wrist|metacarpal|finger)/.test(name);
+// Match the reference-profile extractor's face ownership rule for torso-only cuts.
+// This keeps A-pose upper-arm triangles from inflating the girdle breadth.
+const torsoFaces = faces.filter(face => !armBone(dominant[face[0]]));
 
 function slice(list, origin, normal) {
   const segments = [];
@@ -116,6 +120,27 @@ const boneStats = shoulderJointNames.map(name => {
   return {joint: name, weightedVertices: vertices, dominantVertices, weightSum: round(totalWeight, 1)};
 });
 
+const boneInfluenceRanges = shoulderJointNames.map(name => {
+  const jointSlot = names.indexOf(name);
+  const thresholds = [0.05, 0.15, 0.30];
+  const bands = thresholds.map(threshold => {
+    const points = V.filter((_, i) => joints[i].reduce((sum, jointId, k) =>
+      sum + (jointId === jointSlot ? weights[i][k] : 0), 0) >= threshold);
+    if (!points.length) return {minimumWeight: threshold, vertices: 0};
+    const coordinates = points.map(p => [
+      p[0] / stature, (p[1] - floor) / stature, p[2] / stature
+    ]);
+    return {
+      minimumWeight: threshold,
+      vertices: points.length,
+      xH: [round(quantile(coordinates.map(p => p[0]), 0.02)), round(quantile(coordinates.map(p => p[0]), 0.98))],
+      heightH: [round(quantile(coordinates.map(p => p[1]), 0.02)), round(quantile(coordinates.map(p => p[1]), 0.98))],
+      frontDepthH: [round(quantile(coordinates.map(p => p[2]), 0.02)), round(quantile(coordinates.map(p => p[2]), 0.98))]
+    };
+  });
+  return {joint: name, bands};
+});
+
 const sectionStations = [-0.075, -0.060, -0.045, -0.030, -0.015, 0,
   0.015, 0.030, 0.045, 0.060, 0.075, 0.090, 0.120].map(v => v * stature);
 const humeralSections = sectionStations.map(s => {
@@ -135,32 +160,42 @@ const humeralSections = sectionStations.map(s => {
 
 const heightStations = [0.735, 0.750, 0.765, 0.780, 0.795, 0.810, 0.825, 0.840, 0.855, 0.870];
 const horizontalSections = heightStations.map(f => {
-  const points = slice(faces, [0, floor + f * stature, 0], [0, 1, 0]).flat();
-  if (!points.length) return {heightH: f, points: 0};
-  const side = points.filter(p => p[0] >= 0);
-  const outerBand = side.filter(p => p[0] / stature >= 0.035 && p[0] / stature <= 0.19);
+  const origin = [0, floor + f * stature, 0], normal = [0, 1, 0];
+  const combined = slice(faces, origin, normal).flat();
+  const torso = slice(torsoFaces, origin, normal).flat();
+  const side = points => points.filter(p => p[0] >= 0);
+  const combinedSide = side(combined), torsoSide = side(torso);
+  const shoulderBand = torsoSide.filter(p => p[0] / stature >= 0.035 && p[0] / stature <= 0.19);
   return {
     heightH: f,
-    points: points.length,
-    halfWidthH: round(Math.max(...side.map(p => p[0])) / stature),
-    shoulderBandFrontH: outerBand.length ? round(Math.max(...outerBand.map(p => p[2])) / stature) : null,
-    shoulderBandBackH: outerBand.length ? round(Math.min(...outerBand.map(p => p[2])) / stature) : null
+    combinedPoints: combined.length,
+    combinedHalfWidthH: combinedSide.length ? round(Math.max(...combinedSide.map(p => p[0])) / stature) : null,
+    torsoPoints: torso.length,
+    torsoHalfWidthH: torsoSide.length ? round(Math.max(...torsoSide.map(p => p[0])) / stature) : null,
+    torsoShoulderBandFrontH: shoulderBand.length ? round(Math.max(...shoulderBand.map(p => p[2])) / stature) : null,
+    torsoShoulderBandBackH: shoulderBand.length ? round(Math.min(...shoulderBand.map(p => p[2])) / stature) : null
   };
 });
 
 const lateralOffsets = [-0.035, -0.020, -0.005, 0.010, 0.025, 0.040, 0.055, 0.075].map(v => v * stature);
 const sagittalSections = lateralOffsets.map(dx => {
-  const x = acromion[0] + dx;
-  const points = slice(faces, [x, 0, 0], [1, 0, 0]).flat()
-    .filter(p => (p[1] - floor) / stature >= 0.72 && (p[1] - floor) / stature <= 0.88);
-  if (!points.length) return {xFromAcromionH: round(dx / stature), points: 0};
-  return {
-    xFromAcromionH: round(dx / stature),
-    points: points.length,
+  const x = acromion[0] + dx, origin = [x, 0, 0], normal = [1, 0, 0];
+  const filterBand = points => points.filter(p =>
+    (p[1] - floor) / stature >= 0.72 && (p[1] - floor) / stature <= 0.88);
+  const combined = filterBand(slice(faces, origin, normal).flat());
+  const torso = filterBand(slice(torsoFaces, origin, normal).flat());
+  const span = points => points.length ? {
     heightRangeH: [round((Math.min(...points.map(p => p[1])) - floor) / stature),
       round((Math.max(...points.map(p => p[1])) - floor) / stature)],
     posteriorAnteriorH: [round(Math.min(...points.map(p => p[2])) / stature),
       round(Math.max(...points.map(p => p[2])) / stature)]
+  } : null;
+  return {
+    xFromAcromionH: round(dx / stature),
+    combinedPoints: combined.length,
+    combined: span(combined),
+    torsoPoints: torso.length,
+    torso: span(torso)
   };
 });
 
