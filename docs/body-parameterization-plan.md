@@ -51,6 +51,7 @@ All initial controls use a bounded 0.75–1.25 multiplier range. A value of 100%
 - [x] Pass the same normalized object into `createUpperBodyGeometry`.
 - [x] Parameterize trunk width/depth, waist, chest, shoulder envelope, and arm radial sections without changing measured source tables.
 - [x] Continue to use the parameterized lower torso seam as the upper-body attachment boundary.
+- [x] Test the lower and upper generators together with the same non-default parameter snapshot, including seam normals and tangents.
 - [x] Add regression tests for seam position, valid normals, and measurable parameter response.
 - [x] Keep arm width/depth influence tapered out before the measured wrist rim so the separately generated SDF hand retains its reference attachment profile.
 - [ ] Validate hand/wrist registration at parameter extremes in CI; the extremal test previously detected a wrist-fit error and now verifies the tapered attachment.

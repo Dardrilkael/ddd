@@ -7,6 +7,7 @@ import {createUpperBodyGeometry, createNeckCapGeometry, attachUpperBody, readTor
   COLUMNS, DEFAULT_FLOOR_Z, DEFAULT_STATURE, createHeadGeometry} from '../src/fabric/upper-body/upper-body.js';
 import {ARM, HEAD, LANDMARKS as L, SHOULDER, TRUNK} from '../src/fabric/upper-body/profiles.js';
 import {createCurve} from '../src/fabric/upper-body/spline.js';
+import {applyBodyParameterMorph} from '../src/fabric/body-parameters.js';
 import {findSelfIntersections} from './surface-checks.mjs';
 
 const vector = (attribute, i) => new THREE.Vector3().fromBufferAttribute(attribute, i);
@@ -358,20 +359,23 @@ for (const f of [0.60, 0.643, 0.68]) {
 
 {
   const torso = syntheticTorso(0.643);
+  const bodyParameters = {
+    torsoWidth: 1.14,
+    torsoDepth: 1.08,
+    waistWidth: 0.9,
+    chestWidth: 1.16,
+    chestDepth: 1.12,
+    shoulderWidth: 1.12,
+    armWidth: 1.1,
+    armDepth: 0.92
+  };
+  const lowerMorph = applyBodyParameterMorph(torso, bodyParameters, 'lower-torso');
+  assert.equal(lowerMorph.applied, true, 'lower torso morph should use the shared parameter object');
   const upper = createUpperBodyGeometry({
     seam: readTorsoSeam(torso),
-    bodyParameters: {
-      torsoWidth: 1.14,
-      torsoDepth: 1.08,
-      waistWidth: 0.9,
-      chestWidth: 1.16,
-      chestDepth: 1.12,
-      shoulderWidth: 1.12,
-      armWidth: 1.1,
-      armDepth: 0.92
-    }
+    bodyParameters
   });
-  checkTopology(upper, 'parameterized upper-body seam');
+  checkTopology(upper, 'parameterized lower/upper body seam');
   checkSeam(upper, torso);
   upper.dispose();
 }
