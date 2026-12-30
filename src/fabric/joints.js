@@ -1044,6 +1044,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     get gpuError() { return gpuError; },
     /** Maximum and mean positional difference between GPU output and CPU reference. */
     compareGpu,
+    /** Per-pass GPU buffer summaries for hardware diagnostics. */
+    inspectGpu: () => gpu?.inspect?.() ?? null,
     /** Bend the drawn body on the graphics card. */
     set gpu(on) {
       const next = Boolean(on);
