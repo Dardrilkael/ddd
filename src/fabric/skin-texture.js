@@ -268,7 +268,8 @@ export function applySkinTexture(Three, material, root) {
         // Knees and elbows darken; palms and soles turn paler and pinker.
         diffuseColor.rgb *= 1.0 - min(vZone.x * joints, 1.5) * vec3(0.14, 0.25, 0.27);
         diffuseColor.rgb *= 1.0 + min(vZone.y * palms, 1.5) * vec3(0.16, 0.07, 0.06);
-        applyCreases(diffuseColor.rgb);\n        applyNippleDetail(diffuseColor.rgb);`)
+        applyCreases(diffuseColor.rgb);
+        applyNippleDetail(diffuseColor.rgb);`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = skinBump(normal);')
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
         for (int i = 0; i < ${MAX_MARKS}; i++) {
@@ -276,13 +277,15 @@ export function applySkinTexture(Three, material, root) {
           if (distance(vRest, marks[i].xyz) < marks[i].w) gl_FragColor.rgb = markColors[i];
         }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor + skinPores() * 0.08 + vTone.y * 0.25 - vTone.w * 0.03\n          + (1.0 - smoothstep(0.45, 1.0, nippleRadius())) * vNipple.z * nippleDetail * 0.035, roughnessFactor - 0.04, 1.0);`);
+        roughnessFactor = clamp(roughnessFactor + skinPores() * 0.08 + vTone.y * 0.25 - vTone.w * 0.03
+          + (1.0 - smoothstep(0.45, 1.0, nippleRadius())) * vNipple.z * nippleDetail * 0.035, roughnessFactor - 0.04, 1.0);`);
   };
   material.needsUpdate = true;
 
   // Call while the body is still in its rest pose.
   root.updateMatrixWorld(true);
-  const toBody = root.matrixWorld.clone().invert();\n  const nippleCenters = findNippleCenters(Three, root, material, toBody);
+  const toBody = root.matrixWorld.clone().invert();
+  const nippleCenters = findNippleCenters(Three, root, material, toBody);
   root.traverse((object) => {
     if (object.material !== material || object.geometry.getAttribute('restPosition')) return;
     const geometry = object.geometry;
@@ -294,7 +297,8 @@ export function applySkinTexture(Three, material, root) {
     const rest = new Float32Array(position.count * 3);
     const tone = new Float32Array(position.count * 4);
     const vein = new Float32Array(position.count * 3);
-    const zone = new Float32Array(position.count * 2);\n    const nipple = new Float32Array(position.count * 3);
+    const zone = new Float32Array(position.count * 2);
+    const nipple = new Float32Array(position.count * 3);
     const hand = object.name.includes('hand');
     const p = new Three.Vector3(), n = new Three.Vector3();
     for (let i = 0; i < position.count; i++) {
