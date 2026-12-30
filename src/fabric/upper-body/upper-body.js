@@ -343,7 +343,12 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle, bo
     let a = uniform[j] + (knuckle[j] - uniform[j]) * shape;
     a = fromHole[j] + (a - fromHole[j]) * smooth((s - 0.05) / 0.08);
     const c = Math.cos(a), n = Math.sin(a);
-    const radiusScale = ellipseScale(c, n, bodyParameters.armWidth, bodyParameters.armDepth);
+    // Preserve the measured wrist rim used by the independent SDF hand. Arm
+    // proportion changes fade out before the palm/wrist attachment boundary.
+    const armShape = 1 - smoothBetween(L.wrist - 0.06, L.wrist + 0.008, s);
+    const radialWidth = 1 + (bodyParameters.armWidth - 1) * armShape;
+    const radialDepth = 1 + (bodyParameters.armDepth - 1) * armShape;
+    const radiusScale = ellipseScale(c, n, radialWidth, radialDepth);
     const baseRadius = polarRadius(c, n, arm(s, 1), arm(s, 2), arm(s, 3), arm(s, 4)) * radiusScale;
     const measured = shoulderSectionAt(s);
     const lateralTrim = 1 - shoulderPoseTrim * (1 - smooth((s - 0.05) / 0.06));
@@ -358,8 +363,8 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle, bo
     const targetRadius = (r0 + (r1 - r0) * angleT) * radiusScale;
     const blend = shoulderMuscle * measured.blend;
     const radius = baseRadius + (targetRadius - baseRadius) * blend;
-    const centreX = measured.centreX * blend * bodyParameters.armWidth;
-    const centreY = measured.centreY * blend * bodyParameters.armDepth;
+    const centreX = measured.centreX * blend * radialWidth;
+    const centreY = measured.centreY * blend * radialDepth;
     return at(s, centreX * H + radius * c * lateralTrim * H,
       centreY * H + radius * n * H);
   };
