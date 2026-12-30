@@ -11,7 +11,7 @@ import {createHandRig} from './hand-rig.js';
 import {createHandMotionController} from './hand-motion.js';
 import {
   BODY_PARAMETER_FIELDS, readBodyParameters, writeBodyParameters, resetBodyParameters,
-  normalizeBodyParameters
+  normalizeBodyParameters, bodyParameterSnapshot
 } from './body-parameters.js';
 const $ = id => document.getElementById(id);
 const app = createScene(THREE, {alpha: true});
@@ -179,6 +179,35 @@ $('bodyParametersApply').addEventListener('click', () => {
 $('bodyParametersReset').addEventListener('click', () => {
   resetBodyParameters();
   location.reload();
+});
+$('bodyParametersExport').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(bodyParameterSnapshot(bodyParameters), null, 2)], {
+    type: 'application/json'
+  });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = 'cloth-form-body-shape.json';
+  anchor.click();
+  URL.revokeObjectURL(url);
+});
+$('bodyParametersImportButton').addEventListener('click', () => $('bodyParametersImport').click());
+$('bodyParametersImport').addEventListener('change', async ({target}) => {
+  const [file] = target.files;
+  if (!file) return;
+  try {
+    const imported = normalizeBodyParameters(JSON.parse(await file.text()));
+    if (!writeBodyParameters(imported)) {
+      $('bodyParameterStatus').textContent = 'Browser storage is unavailable; the imported shape was not saved.';
+      return;
+    }
+    $('bodyParameterStatus').textContent = 'Shape imported · rebuilding fitted systems…';
+    location.reload();
+  } catch (error) {
+    $('bodyParameterStatus').textContent = 'Invalid body shape file: ' + error.message;
+  } finally {
+    target.value = '';
+  }
 });
 
 const rig = body.rig;

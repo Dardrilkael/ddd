@@ -60,10 +60,12 @@ All 16 initial controls use a bounded 0.75–1.25 multiplier range. A value of 1
 - [x] Add grouped body-shape sliders and percentage readouts.
 - [x] Save the selected shape to local storage and apply it with an explicit rebuild action.
 - [x] Add a reset-to-reference action and expose the active parameter snapshot on `window.__FABRIC_APP__`.
+- [x] Add versioned JSON shape export/import with the same validation and bounds as the editor controls.
 - [x] Keep body parameters separate from skin appearance and simulation settings.
 
 ### Phase 5 — Validation and refinement
-- Run project checks, syntax checks, body parameter tests, body geometry tests, upper-body tests, bridge tests, and browser coverage.
+- [ ] Run project checks, syntax checks, body parameter tests, body geometry tests, upper-body tests, bridge tests, and browser coverage.
+- [x] Add shape JSON export/import; imported files are validated before persistence and trigger a full rebuild.
 - Compare default geometry against the branch baseline.
 - Test asymmetric invalid inputs, min/max values, non-finite values, seam continuity, and garment fit after rebuild.
 - Measure startup and frame-rate impact; do not add per-frame parameter work.
