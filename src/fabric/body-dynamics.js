@@ -122,6 +122,8 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
     }
   }
 
+  const linkLambda = new Float64Array(links.length / 3);
+
   // A vertex follows the particles within two steps of its own, over the skin.
   const ring = nodes.map(node => {
     const found = new Set([node.id, ...node.near]);
@@ -228,7 +230,7 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
     // Edge-based compressible Neo-Hookean strain constraints, projected with XPBD.
     // The log strain and tangent stiffness resist compression and extension;
     // compliance keeps the solve stable across frame rates and tissue scales.
-    solveNeoHookeanXPBD(u, home, links, h, linkCompliance, 3);
+    solveNeoHookeanXPBD(u, home, links, h, linkCompliance, 3, linkLambda);
     let energy = 0;
     for (let n = 0; n < size; n++) {
       const i = n * 3;
