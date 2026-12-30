@@ -103,7 +103,7 @@ float skinHeight(float frequency) {
 }
 vec3 skinBump(vec3 n) {
   float height = poreRelief * (0.0008 * skinHeight(90.0) + 0.0009 * skinHeight(38.0));
-  height += veins * 0.002 * skinVeins();
+  height += veins * 0.002 * skinVeins();\n  height += nippleHeight();
   vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition);
   vec3 r1 = cross(dy, n), r2 = cross(n, dx);
   float det = dot(dx, r1);
@@ -138,6 +138,43 @@ void applyCreases(inout vec3 color) {
 }
 `;
 
+const NIPPLES = `
+uniform float nippleDetail;
+varying vec3 vNipple;
+
+// Normalized rest-space coordinates produce a soft, irregular pigment edge;
+// a small central height field gives the papilla readable form under light.
+float nippleRadius() {
+  vec2 uv = vec2(vNipple.x / 0.105, vNipple.y / 0.085);
+  float edgeNoise = (skinNoise(vec3(uv * 5.5, 2.7)) - 0.5) * 0.055;
+  return length(uv) + edgeNoise;
+}
+float nippleHeight() {
+  vec2 uv = vec2(vNipple.x / 0.105, vNipple.y / 0.085);
+  float d2 = dot(uv, uv);
+  float mound = exp(-d2 * 1.65);
+  float papilla = exp(-d2 * 19.0);
+  return nippleDetail * vNipple.z * (0.0015 * mound + 0.00055 * papilla);
+}
+void applyNippleDetail(inout vec3 color) {
+  float d = nippleRadius();
+  float front = vNipple.z;
+  float areola = 1.0 - smoothstep(0.60, 1.04, d);
+  float pigmentHalo = exp(-d * d * 0.9) * 0.24;
+  float papilla = 1.0 - smoothstep(0.16, 0.38, d);
+  float rim = exp(-pow((d - 0.62) / 0.12, 2.0));
+  float grain = skinNoise(vec3(vNipple.xy * 155.0, 5.3)) - 0.5;
+  float glands = smoothstep(0.83, 0.98, skinNoise(vec3(vNipple.xy * 230.0, 11.7)));
+  float strength = clamp(nippleDetail, 0.0, 2.0) * front;
+  color *= 1.0 - strength * areola * vec3(0.18, 0.30, 0.34);
+  color *= 1.0 - strength * pigmentHalo * vec3(0.10, 0.19, 0.22);
+  color *= 1.0 - strength * papilla * vec3(0.08, 0.16, 0.18);
+  color *= 1.0 + strength * rim * vec3(0.018, 0.012, 0.008);
+  color *= 1.0 + strength * areola * grain * vec3(0.035, 0.027, 0.025);
+  color *= 1.0 - strength * areola * glands * 0.035;
+}
+`;
+
 const MAX_MARKS = 128;
 const MARKS = `
 uniform vec4 marks[${MAX_MARKS}];
@@ -148,8 +185,8 @@ uniform int markCount;
 /** The values that make up one saved skin. */
 export const SKIN_DEFAULTS = Object.freeze(
   {tone: '#c89478', roughness: 0.62, redness: 1, mottling: 1, poreRelief: 1,
-    joints: 0.5, palms: 0.5, veins: 0.8, sunSpots: 0.4, creases: 1});
-const SKIN_RANGES = {roughness: [0.35, 0.9], redness: [0, 2], mottling: [0, 2], poreRelief: [0, 2], veins: [0, 2], joints: [0, 2], palms: [0, 2], sunSpots: [0, 1], creases: [0, 2]};
+    joints: 0.5, palms: 0.5, veins: 0.8, sunSpots: 0.4, creases: 1, nipples: 1});
+const SKIN_RANGES = {roughness: [0.35, 0.9], redness: [0, 2], mottling: [0, 2], poreRelief: [0, 2], veins: [0, 2], joints: [0, 2], palms: [0, 2], sunSpots: [0, 1], creases: [0, 2], nipples: [0, 2]};
 
 /** Makes a complete, in-range skin from loaded data; unknown or bad values keep the default. */
 export function readSkinSettings(data) {
@@ -159,6 +196,29 @@ export function readSkinSettings(data) {
     if (Number.isFinite(data?.[name])) result[name] = Math.min(high, Math.max(low, data[name]));
   }
   return result;
+}
+
+/** Finds the most forward chest-surface vertex on each side in body space. */
+export function findNippleCenters(Three, root, material, toBody) {
+  const centers = [
+    new Three.Vector3(0, -1e3, 0),
+    new Three.Vector3(0, -1e3, 0)
+  ];
+  const point = new Three.Vector3();
+  root.traverse(object => {
+    if (object.material !== material) return;
+    const position = object.geometry.getAttribute('position');
+    if (!position) return;
+    const matrix = toBody.clone().multiply(object.matrixWorld);
+    for (let i = 0; i < position.count; i++) {
+      point.fromBufferAttribute(position, i).applyMatrix4(matrix);
+      const reach = Math.abs(point.x);
+      if (reach <= 0.12 || reach >= 0.7 || point.z <= 0.3 || point.z >= 1.4 || point.y <= 0) continue;
+      const center = centers[point.x < 0 ? 0 : 1];
+      if (point.y > center.y) center.copy(point);
+    }
+  });
+  return centers;
 }
 
 export function applySkinTexture(Three, material, root) {
@@ -176,13 +236,14 @@ export function applySkinTexture(Three, material, root) {
   const veins = {value: settings.veins};
   const joints = {value: settings.joints};
   const palms = {value: settings.palms};
+  const nippleDetail = {value: settings.nipples};
   // Marks are points in body space, so they never stretch and stay put when posed.
   const marks = {value: Array.from({length: MAX_MARKS}, () => new Three.Vector4())};
   const markColors = {value: Array.from({length: MAX_MARKS}, () => new Three.Color())};
   const markCount = {value: 0};
   material.customProgramCacheKey = () => image ? (full ? 'skin-full' : 'skin-image') : 'skin-procedural';
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, {marks, markColors, markCount, creaseStrength, sunSpots, redness, mottling, poreRelief, veins, joints, palms});
+    Object.assign(shader.uniforms, {marks, markColors, markCount, creaseStrength, sunSpots, redness, mottling, poreRelief, veins, joints, palms, nippleDetail});
     if (image) {
       shader.uniforms.skinMap = {value: image};
       shader.uniforms.skinScale = scale;
@@ -194,10 +255,10 @@ export function applySkinTexture(Three, material, root) {
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = skinPart;');
     }
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 restPosition;\nattribute vec4 skinTone;\nattribute vec4 detail;\nattribute vec3 handVein;\nattribute vec2 skinZone;\nvarying vec2 vZone;\nvarying vec3 vVein;\nvarying vec4 vJoint;\nvarying vec3 vRest;\nvarying vec4 vTone;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = restPosition;\nvTone = skinTone;\nvJoint = detail;\nvVein = handVein;\nvZone = skinZone;');
+      .replace('#include <common>', '#include <common>\nattribute vec3 restPosition;\nattribute vec4 skinTone;\nattribute vec4 detail;\nattribute vec3 handVein;\nattribute vec2 skinZone;\nattribute vec3 skinNipple;\nvarying vec2 vZone;\nvarying vec3 vVein;\nvarying vec4 vJoint;\nvarying vec3 vRest;\nvarying vec4 vTone;\nvarying vec3 vNipple;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = restPosition;\nvTone = skinTone;\nvJoint = detail;\nvVein = handVein;\nvZone = skinZone;\nvNipple = skinNipple;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${NOISE}\nuniform float sunSpots;\nuniform float redness;\nuniform float mottling;\nuniform float joints;\nuniform float palms;\nvarying vec2 vZone;${VEINS}${RELIEF}${CREASES}${MARKS}${image ? (full ? FULL : IMAGE) : ''}`)
+      .replace('#include <common>', `#include <common>\n${NOISE}\n${NIPPLES}\nuniform float sunSpots;\nuniform float redness;\nuniform float mottling;\nuniform float joints;\nuniform float palms;\nvarying vec2 vZone;${VEINS}${RELIEF}${CREASES}${MARKS}${image ? (full ? FULL : IMAGE) : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${image ? 'diffuseColor.rgb *= skinImage();' : GENERATED}
         ${image && full ? '' : `diffuseColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.76, 0.74), clamp(vTone.x * redness, 0.0, 1.0));
@@ -207,7 +268,7 @@ export function applySkinTexture(Three, material, root) {
         // Knees and elbows darken; palms and soles turn paler and pinker.
         diffuseColor.rgb *= 1.0 - min(vZone.x * joints, 1.5) * vec3(0.14, 0.25, 0.27);
         diffuseColor.rgb *= 1.0 + min(vZone.y * palms, 1.5) * vec3(0.16, 0.07, 0.06);
-        applyCreases(diffuseColor.rgb);`)
+        applyCreases(diffuseColor.rgb);\n        applyNippleDetail(diffuseColor.rgb);`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = skinBump(normal);')
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
         for (int i = 0; i < ${MAX_MARKS}; i++) {
@@ -215,13 +276,13 @@ export function applySkinTexture(Three, material, root) {
           if (distance(vRest, marks[i].xyz) < marks[i].w) gl_FragColor.rgb = markColors[i];
         }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor + skinPores() * 0.08 + vTone.y * 0.25 - vTone.w * 0.03, roughnessFactor - 0.04, 1.0);`);
+        roughnessFactor = clamp(roughnessFactor + skinPores() * 0.08 + vTone.y * 0.25 - vTone.w * 0.03\n          + (1.0 - smoothstep(0.45, 1.0, nippleRadius())) * vNipple.z * nippleDetail * 0.035, roughnessFactor - 0.04, 1.0);`);
   };
   material.needsUpdate = true;
 
   // Call while the body is still in its rest pose.
   root.updateMatrixWorld(true);
-  const toBody = root.matrixWorld.clone().invert();
+  const toBody = root.matrixWorld.clone().invert();\n  const nippleCenters = findNippleCenters(Three, root, material, toBody);
   root.traverse((object) => {
     if (object.material !== material || object.geometry.getAttribute('restPosition')) return;
     const geometry = object.geometry;
@@ -233,7 +294,7 @@ export function applySkinTexture(Three, material, root) {
     const rest = new Float32Array(position.count * 3);
     const tone = new Float32Array(position.count * 4);
     const vein = new Float32Array(position.count * 3);
-    const zone = new Float32Array(position.count * 2);
+    const zone = new Float32Array(position.count * 2);\n    const nipple = new Float32Array(position.count * 3);
     const hand = object.name.includes('hand');
     const p = new Three.Vector3(), n = new Three.Vector3();
     for (let i = 0; i < position.count; i++) {
@@ -245,10 +306,21 @@ export function applySkinTexture(Three, material, root) {
       const fade = hand ? step(0.42, -1.6, position.getY(i)) : 1;
       tone.set(regionTone(p, n, hand).map(value => value * fade), i * 4);
       zone.set(regionZones(p, n, hand, normal.getZ(i)).map(value => value * fade), i * 2);
+      const nippleCenter = nippleCenters[p.x < 0 ? 0 : 1];
+      if (nippleCenter.y > -999) {
+        nipple.set([
+          p.x - nippleCenter.x,
+          p.z - nippleCenter.z,
+          step(0.08, 0.65, n.y)
+        ], i * 3);
+      } else {
+        nipple.set([1e3, 1e3, 0], i * 3);
+      }
     }
     geometry.setAttribute('restPosition', new Three.BufferAttribute(rest, 3));
     geometry.setAttribute('handVein', new Three.BufferAttribute(vein, 3));
     geometry.setAttribute('skinZone', new Three.BufferAttribute(zone, 2));
+    geometry.setAttribute('skinNipple', new Three.BufferAttribute(nipple, 3));
     geometry.setAttribute('skinTone', new Three.BufferAttribute(tone, 4));
   });
 
@@ -340,6 +412,7 @@ export function applySkinTexture(Three, material, root) {
       veins.value = settings.veins;
       joints.value = settings.joints;
       palms.value = settings.palms;
+      nippleDetail.value = settings.nipples;
       sunSpots.value = settings.sunSpots;
       creaseStrength.value = settings.creases;
     },

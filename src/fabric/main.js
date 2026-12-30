@@ -175,7 +175,7 @@ $('markSave').addEventListener('click', () => {
 document.getElementById('skinScale').addEventListener('input', event => skin.setScale(Number(event.target.value)));
 const skinInputs = {tone: 'skinTone', roughness: 'skinRoughness', redness: 'skinRedness',
   mottling: 'skinMottling', poreRelief: 'skinPoreRelief',
-  veins: 'skinVeins', joints: 'skinJoints', palms: 'skinPalms', sunSpots: 'skinSunSpots', creases: 'skinCreases'};
+  veins: 'skinVeins', joints: 'skinJoints', palms: 'skinPalms', sunSpots: 'skinSunSpots', creases: 'skinCreases', nipples: 'skinNipples'};
 function showSkinSettings() {
   for (const [name, value] of Object.entries(skin.getSettings())) $(skinInputs[name]).value = value;
 }
