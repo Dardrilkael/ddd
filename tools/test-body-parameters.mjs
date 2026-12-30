@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import {createUpperBodyGeometry} from '../src/fabric/upper-body/upper-body.js';
 import {
   BODY_PARAMETER_FIELDS,
   BODY_PARAMETERS_SCHEMA,
@@ -108,8 +109,40 @@ for (let i = 0; i < normal.count; i++) {
   assert.ok(Math.abs(length - 1) < 1e-4, 'Morph produced a non-unit normal');
 }
 
+const upperReference = createUpperBodyGeometry();
+const upperVariant = createUpperBodyGeometry({
+  bodyParameters: {
+    torsoWidth: 1.12,
+    torsoDepth: 1.08,
+    waistWidth: 0.9,
+    chestWidth: 1.18,
+    chestDepth: 1.12,
+    shoulderWidth: 1.1,
+    armWidth: 1.12,
+    armDepth: 0.9
+  }
+});
+const referencePositions = upperReference.getAttribute('position').array;
+const variantPositions = upperVariant.getAttribute('position').array;
+assert.equal(referencePositions.length, variantPositions.length);
+let upperMaximumDelta = 0, upperChangedVertices = 0;
+for (let i = 0; i < referencePositions.length; i += 3) {
+  const delta = Math.hypot(
+    variantPositions[i] - referencePositions[i],
+    variantPositions[i + 1] - referencePositions[i + 1],
+    variantPositions[i + 2] - referencePositions[i + 2]);
+  if (delta > 1e-7) upperChangedVertices++;
+  upperMaximumDelta = Math.max(upperMaximumDelta, delta);
+}
+assert.ok(upperChangedVertices > 0, 'Upper-body parameters did not change any vertices');
+assert.ok(upperMaximumDelta > 0.001, 'Upper-body parameter response is too small');
+assert.ok([...variantPositions].every(Number.isFinite), 'Upper-body parameterization generated non-finite positions');
+upperReference.dispose();
+upperVariant.dispose();
+
 console.log(JSON.stringify({
   status: 'valid',
   parameters: BODY_PARAMETER_FIELDS.map(field => field.key),
-  lowerBodyMorph: result
+  lowerBodyMorph: result,
+  upperBodyMorph: {changedVertices: upperChangedVertices, maximumDisplacement: upperMaximumDelta}
 }, null, 2));

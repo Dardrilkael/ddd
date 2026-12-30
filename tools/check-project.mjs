@@ -7,7 +7,8 @@ import {fileURLToPath} from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const required = [
   'index.html', 'styles.css', 'package.json', 'src/core/scene.js',
-  'src/fabric/body.js', 'src/fabric/parametric-body.js', 'src/fabric/geometry.js',
+  'src/fabric/body.js', 'src/fabric/parametric-body.js', 'src/fabric/body-parameters.js', 'src/fabric/geometry.js',
+  'tools/test-body-parameters.mjs', 'docs/body-parameterization-plan.md',
   'src/fabric/drape.js', 'src/fabric/hosiery.js', 'src/fabric/studio.js',
   'src/fabric/main.js', 'src/fabric/fold-profile.js', 'src/fabric/soft-skin.js',
   'src/fabric/hand-rig.js', 'src/fabric/hand-motion.js', 'src/fabric/upper-body/sdf-hand.js',
@@ -46,9 +47,21 @@ assert.match(parametricBody, /const SCENE_UNITS_PER_METER = REFERENCE_CM \* 100/
 assert.match(parametricBody, /maximumDisplacementMeters:/);
 assert.match(parametricBody, /maximumCentralBlendDisplacementMeters:/);
 
+const bodyParameters = fs.readFileSync(path.join(root, 'src/fabric/body-parameters.js'), 'utf8');
+assert.match(bodyParameters, /body-parameters-v1/);
+assert.match(bodyParameters, /applyBodyParameterMorph/);
+assert.match(bodyParameters, /DEFAULT_BODY_PARAMETERS/);
+
+const parameterPlan = fs.readFileSync(path.join(root, 'docs/body-parameterization-plan.md'), 'utf8');
+assert.match(parameterPlan, /Acceptance criteria/);
+assert.match(parameterPlan, /Default is a strict no-op/);
+
 const main = fs.readFileSync(path.join(root, 'src/fabric/main.js'), 'utf8');
 assert.match(main, /loadBodySurfaceData/);
 assert.match(main, /createBody/);
+assert.match(main, /bodyParameters/);
+assert.match(html, /id="bodyParameterControls"/);
+assert.match(html, /id="bodyParametersApply"/);
 assert.match(main, /createHandRig/);
 assert.match(main, /createHandMotionController/);
 assert.match(main, /handMotion\.step\(dt\);\s*joints\.update\(\)/);

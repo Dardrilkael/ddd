@@ -9,6 +9,10 @@ import {createJoints, JOINTS, MOTIONS} from './joints.js';
 import {createHandContact} from './hand-contact.js';
 import {createHandRig} from './hand-rig.js';
 import {createHandMotionController} from './hand-motion.js';
+import {
+  BODY_PARAMETER_FIELDS, readBodyParameters, writeBodyParameters, resetBodyParameters,
+  normalizeBodyParameters
+} from './body-parameters.js';
 const $ = id => document.getElementById(id);
 const app = createScene(THREE, {alpha: true});
 const {scene, camera, renderer, controls, limbMat, bodyGroup} = app;
@@ -117,11 +121,68 @@ modelSelect.addEventListener('change', () => {
   url.searchParams.set('model', modelSelect.value);
   location.assign(url);
 });
+const bodyParameters = readBodyParameters();
 const bodyData = await loadBodySurfaceData(new URL(model.data, import.meta.url));
 setStartupStage('Generating the body geometry', 23, 'Building the fitted legs, feet, pelvis and torso surface…');
 await yieldToBrowser();
-const body = createBody({THREE, bodyGroup, material: limbMat, bodyData});
+const body = createBody({THREE, bodyGroup, material: limbMat, bodyData, bodyParameters});
 const bodySource = 'parametric-surface';
+
+// Body proportions are deliberately applied on rebuild, so garments, rig anchors,
+// and soft-tissue rest shapes are created against the same geometry.
+const bodyParameterDraft = {...bodyParameters};
+const bodyParameterInputs = new Map();
+const bodyParameterRoot = $('bodyParameterControls');
+let activeParameterGroup = '';
+for (const field of BODY_PARAMETER_FIELDS) {
+  if (field.group !== activeParameterGroup) {
+    activeParameterGroup = field.group;
+    const heading = document.createElement('h3');
+    heading.className = 'body-parameter-group-title';
+    heading.textContent = activeParameterGroup;
+    bodyParameterRoot.append(heading);
+  }
+  const label = document.createElement('label');
+  label.className = 'range-field body-parameter-field';
+  const caption = document.createElement('span');
+  caption.textContent = field.label + ' ';
+  const output = document.createElement('output');
+  output.textContent = Math.round(bodyParameters[field.key] * 100) + '%';
+  caption.append(output);
+  const input = document.createElement('input');
+  input.type = 'range';
+  input.min = String(field.min);
+  input.max = String(field.max);
+  input.step = String(field.step);
+  input.value = String(Math.round(bodyParameters[field.key] * 100));
+  input.setAttribute('aria-label', field.label + ' percentage');
+  input.addEventListener('input', () => {
+    bodyParameterDraft[field.key] = Number(input.value) / 100;
+    output.textContent = input.value + '%';
+    $('bodyParameterStatus').textContent = 'Unapplied changes · select Apply & rebuild.';
+  });
+  label.append(caption, input);
+  bodyParameterRoot.append(label);
+  bodyParameterInputs.set(field.key, input);
+}
+$('bodyParametersApply').addEventListener('click', () => {
+  try {
+    const next = normalizeBodyParameters(bodyParameterDraft);
+    if (!writeBodyParameters(next)) {
+      $('bodyParameterStatus').textContent = 'Browser storage is unavailable; the shape was not saved.';
+      return;
+    }
+    $('bodyParameterStatus').textContent = 'Saved · rebuilding body and fitted systems…';
+    location.reload();
+  } catch (error) {
+    $('bodyParameterStatus').textContent = error.message;
+  }
+});
+$('bodyParametersReset').addEventListener('click', () => {
+  resetBodyParameters();
+  location.reload();
+});
+
 const rig = body.rig;
 const pelvis = body.pelvis;
 
@@ -155,7 +216,8 @@ const upper = attachUpperBody({
   THREE,
   body,
   bodyGroup,
-  material: limbMat
+  material: limbMat,
+  bodyParameters
 });
 startupMetrics.upperBodyReadyAt = Number((performance.now() - startupMetrics.startedAt).toFixed(1));
 setStartupStage('Building hand articulation', 55, 'Creating the hand rig and finger motion controls…');
@@ -795,6 +857,7 @@ addEventListener('resize', () => {
 
 window.__FABRIC_APP__ = {
   scene, camera, renderer, controls, bodyGroup, body, bodySource, bodyMesh: body.bodyMesh, rig, fabric, handRig, handMotion,
+  bodyParameters,
   startup: startupMetrics,
   get skirtMesh() { return fabric.skirt.mesh; },
   get hosieryMeshes() { return fabric.hosieryMeshes(); },

@@ -93,6 +93,23 @@
       </div>
     </section>
 
+    <details class="control-section" id="bodyShapeControls">
+      <summary>
+        <span class="section-symbol">01</span>
+        <span class="summary-copy">Body shape<small>Proportions and regional dimensions</small></span>
+        <span class="summary-chevron">⌄</span>
+      </summary>
+      <div class="accordion-body">
+        <p class="section-description">Values are percentages of the current reference shape. Changes are applied by rebuilding the body and its fitted systems.</p>
+        <div id="bodyParameterControls" class="body-parameter-controls"></div>
+        <div class="button-row">
+          <button type="button" id="bodyParametersApply" class="button-primary">Apply &amp; rebuild</button>
+          <button type="button" id="bodyParametersReset">Reset shape</button>
+        </div>
+        <p id="bodyParameterStatus" class="section-description" role="status" aria-live="polite">100% keeps the original measured shape.</p>
+      </div>
+    </details>
+
     <details class="control-section" id="fabricControls">
       <summary>
         <span class="section-symbol">01</span>
