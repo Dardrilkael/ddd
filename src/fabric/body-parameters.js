@@ -127,7 +127,8 @@ function parameterScales(region, row, rows, centerZ, parameters) {
     const sourceHeight = centerZ + 4;
     const hip = smoothstep(2.72, 3.02, sourceHeight) * (1 - smoothstep(3.52, 3.88, sourceHeight));
     const thigh = smoothstep(1.88, 2.18, sourceHeight) * (1 - smoothstep(2.82, 3.12, sourceHeight));
-    const calf = smoothstep(0.94, 1.18, sourceHeight) * (1 - smoothstep(1.72, 1.98, sourceHeight));
+    // Keep the foot/ankle attachment unchanged; calf shaping fades in above it.
+    const calf = smoothstep(1.16, 1.42, sourceHeight) * (1 - smoothstep(1.72, 1.98, sourceHeight));
     const width = 1
       + (parameters.hipWidth - 1) * hip
       + (parameters.thighWidth - 1) * thigh

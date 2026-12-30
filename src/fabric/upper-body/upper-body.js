@@ -6,6 +6,7 @@
  */
 import {applyNailTexture} from '../nail-texture.js';
 import * as THREE from 'three';
+import {DEFAULT_BODY_PARAMETERS, normalizeBodyParameters} from '../body-parameters.js';
 import {ARM, DIGIT, FINGERS, HEAD, LANDMARKS as L, SHOULDER, THUMB, TRUNK} from './profiles.js';
 import {createCurve} from './spline.js';
 import {add, sub, scale, mix, length, normalize, cross, smooth, hermite,
@@ -42,6 +43,17 @@ const shoulderSurface = createCurve(SHOULDER);
 const digit = createCurve(DIGIT);
 
 /** Radius of an asymmetric superellipse along a direction (cos, sin). */
+function smoothBetween(a, b, value) {
+  const t = Math.max(0, Math.min(1, (value - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+/** Directional radial scale for lateral width and front/back depth controls. */
+function ellipseScale(c, s, width, depth) {
+  return 1 / Math.sqrt(c * c / (width * width) + s * s / (depth * depth));
+}
+
+/** Radius of an asymmetric superellipse along a direction (cos, sin). */
 function polarRadius(c, s, a, front, back, n) {
   const b = s >= 0 ? front : back;
   return Math.pow(Math.pow(Math.abs(c) / a, n) + Math.pow(Math.abs(s) / b, n), -1 / n);
@@ -52,14 +64,24 @@ function polarRadius(c, s, a, front, back, n) {
  * positive turns toward +X. Catmull-Rom between the 7.5-degree samples,
  * mirrored at the front and back so the midline stays smooth.
  */
-function trunkPoint(f, angle, H) {
+function trunkPoint(f, angle, H, parameters = DEFAULT_BODY_PARAMETERS) {
   const last = TRUNK[0].length - 3;
   const position = Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle))) / Math.PI * last;
   const i = Math.min(last - 1, Math.floor(position)), t = position - i, t2 = t * t, t3 = t2 * t;
   const sample = k => trunk(f, 2 + (k < 0 ? -k : k > last ? 2 * last - k : k));
   const [a, b, c, d] = [i - 1, i, i + 1, i + 2].map(sample);
   const r = H * 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (3 * b - a - 3 * c + d) * t3);
-  return [r * Math.sin(angle), r * Math.cos(angle) + trunk(f, 1) * H, 0];
+  const waist = smoothBetween(0.60, 0.66, f) * (1 - smoothBetween(0.70, 0.75, f));
+  const chest = smoothBetween(BUST.fadeIn[0], BUST.fadeIn[1], f)
+    * (1 - smoothBetween(BUST.fadeOut[0], BUST.fadeOut[1], f));
+  const shoulder = smoothBetween(L.armpit, L.shoulderJoint, f);
+  const width = parameters.torsoWidth
+    * (1 + (parameters.waistWidth - 1) * waist)
+    * (1 + (parameters.chestWidth - 1) * chest)
+    * (1 + (parameters.shoulderWidth - 1) * shoulder);
+  const depth = parameters.torsoDepth * (1 + (parameters.chestDepth - 1) * chest);
+  return [r * Math.sin(angle) * width,
+    trunk(f, 1) * H + r * Math.cos(angle) * depth, 0];
 }
 
 // Bust correction, fitted to the front surface of a reference scan (left and
@@ -162,19 +184,20 @@ function trunkHeights(f0) {
  * The reference was measured with its arms out (~43 degrees). Lowering them
  * presses the flank, so ease the trunk's side inward below the armpit.
  */
-function besideArm(x, f, H, abduction) {
+function besideArm(x, f, H, abduction, parameters) {
   const weight = smooth((L.armpit + 0.02 - f) / 0.02);
   if (weight === 0) return x;
   const alpha = abduction * Math.PI / 180;
   const s = Math.max(ARM[0][0], (L.shoulderJoint - f) / Math.cos(alpha));
-  const limit = (L.shoulderJointX + s * Math.sin(alpha) - arm(s, 1) / Math.cos(alpha) - FLANK_GAP) * H;
+  const limit = (L.shoulderJointX + s * Math.sin(alpha)
+    - arm(s, 1) * parameters.armWidth / Math.cos(alpha) - FLANK_GAP) * H;
   const knee = limit - FLANK_SOFTNESS * H, size = Math.abs(x);
   if (size <= knee) return x;
   const eased = limit - FLANK_SOFTNESS * H * Math.exp(-(size - knee) / (FLANK_SOFTNESS * H));
   return Math.sign(x) * (size + (eased - size) * weight);
 }
 
-function buildTrunk(mesh, {H, floorZ, offsetY, seam, abduction, shoulderRelief}) {
+function buildTrunk(mesh, {H, floorZ, offsetY, seam, abduction, shoulderRelief, bodyParameters}) {
   const f0 = seam ? (seam.z - floorZ) / H : 0.62;
   if (f0 < SEAM_RANGE[0] - 1e-5 || f0 > SEAM_RANGE[1] + 1e-5) {
     throw new Error('Seam is at ' + f0.toFixed(3) + ' H; supported range is '
@@ -195,14 +218,14 @@ function buildTrunk(mesh, {H, floorZ, offsetY, seam, abduction, shoulderRelief})
     return uniform.map((angle, c) => {
       if (seam && row === 0) return mesh.vertex([...seam.points[c]]);
       const a = seamAngles[c] + (angle - seamAngles[c]) * smooth(t);
-      const p = trunkPoint(f, a, H);
+      const p = trunkPoint(f, a, H, bodyParameters);
       p[1] += offsetY;
-      p[0] = besideArm(p[0], f, H, abduction);
+      p[0] = besideArm(p[0], f, H, abduction, bodyParameters);
       p[2] = floorZ + f * H;
       if (seam && t < 1) {
         // Hermite correction: matches the seam position and dP/dz, vanishes C1.
-        const base = trunkPoint(f0, seamAngles[c], H);
-        const ahead = trunkPoint(f0 + 1e-5, seamAngles[c], H);
+        const base = trunkPoint(f0, seamAngles[c], H, bodyParameters);
+        const ahead = trunkPoint(f0 + 1e-5, seamAngles[c], H, bodyParameters);
         const t2 = t * t, t3 = t2 * t;
         for (let k = 0; k < 2; k++) {
           const delta = seam.points[c][k] - base[k] - (k ? offsetY : 0);
@@ -212,8 +235,8 @@ function buildTrunk(mesh, {H, floorZ, offsetY, seam, abduction, shoulderRelief})
       }
       const xH = p[0] / H;
       p[0] += Math.sign(p[0]) * shoulderRelief * acromionRelief(xH, f, a) * H;
-      p[1] += (bust(xH, f, a)
-        + (Math.cos(a) > 0 ? nipple(xH, f) : 0)
+      p[1] += (bodyParameters.chestDepth * (bust(xH, f, a)
+        + (Math.cos(a) > 0 ? nipple(xH, f) : 0))
         + shoulderRelief * clavicleRelief(xH, f, a)
         - shoulderRelief * (scapularRelief(xH, f, a) + trapeziusRelief(xH, f, a))) * H;
       return mesh.vertex(p);
@@ -249,7 +272,7 @@ function buildTrunk(mesh, {H, floorZ, offsetY, seam, abduction, shoulderRelief})
 }
 
 /** Right arm, hand and digits (+X); the left side is mirrored afterwards. */
-function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
+function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle, bodyParameters}) {
   const alpha = abduction * Math.PI / 180;
   const axis = [Math.sin(alpha), 0, -Math.cos(alpha)];
   const out = [Math.cos(alpha), 0, Math.sin(alpha)];
@@ -257,7 +280,8 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
   // The source GLB is an approximately 43-degree A-pose. Apply the proximal
   // lateral clearance only as the arm is lowered toward DDD's 12-degree rest pose.
   const shoulderPoseTrim = 0.12 * (1 - smooth((abduction - 12) / (43 - 12)));
-  const origin = [L.shoulderJointX * H, offsetY + L.shoulderJointDepth * H, floorZ + L.shoulderJoint * H];
+  const origin = [L.shoulderJointX * H * bodyParameters.shoulderWidth,
+    offsetY + L.shoulderJointDepth * H, floorZ + L.shoulderJoint * H];
   const at = (s, x, y) => add(add(add(origin, scale(axis, s * H)), scale(out, x)), scale(front, y));
 
   // A section is cached because every vertex in one loft ring uses the same s.
@@ -319,7 +343,8 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
     let a = uniform[j] + (knuckle[j] - uniform[j]) * shape;
     a = fromHole[j] + (a - fromHole[j]) * smooth((s - 0.05) / 0.08);
     const c = Math.cos(a), n = Math.sin(a);
-    const baseRadius = polarRadius(c, n, arm(s, 1), arm(s, 2), arm(s, 3), arm(s, 4));
+    const radiusScale = ellipseScale(c, n, bodyParameters.armWidth, bodyParameters.armDepth);
+    const baseRadius = polarRadius(c, n, arm(s, 1), arm(s, 2), arm(s, 3), arm(s, 4)) * radiusScale;
     const measured = shoulderSectionAt(s);
     const lateralTrim = 1 - shoulderPoseTrim * (1 - smooth((s - 0.05) / 0.06));
     if (!measured || measured.blend <= 0) return at(s, baseRadius * c * lateralTrim * H, baseRadius * n * H);
@@ -330,11 +355,11 @@ function buildArm(mesh, hole, {H, floorZ, offsetY, abduction, shoulderMuscle}) {
     const angleIndex = Math.floor(anglePosition), angleT = anglePosition - angleIndex;
     const r0 = measured.radii[angleIndex];
     const r1 = measured.radii[(angleIndex + 1) % 72];
-    const targetRadius = r0 + (r1 - r0) * angleT;
+    const targetRadius = (r0 + (r1 - r0) * angleT) * radiusScale;
     const blend = shoulderMuscle * measured.blend;
     const radius = baseRadius + (targetRadius - baseRadius) * blend;
-    const centreX = measured.centreX * blend;
-    const centreY = measured.centreY * blend;
+    const centreX = measured.centreX * blend * bodyParameters.armWidth;
+    const centreY = measured.centreY * blend * bodyParameters.armDepth;
     return at(s, centreX * H + radius * c * lateralTrim * H,
       centreY * H + radius * n * H);
   };
@@ -578,7 +603,8 @@ function mirrorArm(mesh, trunkMirror, firstPoint, firstFace) {
  */
 export function createUpperBodyGeometry({
   THREE: Three = THREE, seam = null, stature = DEFAULT_STATURE, floorZ = DEFAULT_FLOOR_Z,
-  abductionDegrees = DEFAULT_ABDUCTION, shoulderMuscle = 1, shoulderRelief = 1
+  abductionDegrees = DEFAULT_ABDUCTION, shoulderMuscle = 1, shoulderRelief = 1,
+  bodyParameters = DEFAULT_BODY_PARAMETERS
 } = {}) {
   if (!Number.isFinite(shoulderMuscle) || shoulderMuscle < 0 || shoulderMuscle > MAX_SHOULDER_MUSCLE) {
     throw new RangeError('shoulderMuscle must be between 0 and ' + MAX_SHOULDER_MUSCLE + '.');
@@ -586,12 +612,16 @@ export function createUpperBodyGeometry({
   if (!Number.isFinite(shoulderRelief) || shoulderRelief < 0 || shoulderRelief > 1.5) {
     throw new RangeError('shoulderRelief must be between 0 and 1.5.');
   }
+  const parameters = normalizeBodyParameters(bodyParameters);
   // Align the reference depth axis with the seam midline when there is one.
   const offsetY = seam
     ? (Math.max(...seam.points.map(p => p[1])) + Math.min(...seam.points.map(p => p[1]))) / 2
       - trunk((seam.z - floorZ) / stature, 1) * stature
     : DEPTH_OFFSET * stature;
-  const frame = {H: stature, floorZ, offsetY, seam, abduction: abductionDegrees, shoulderMuscle, shoulderRelief};
+  const frame = {
+    H: stature, floorZ, offsetY, seam, abduction: abductionDegrees,
+    shoulderMuscle, shoulderRelief, bodyParameters: parameters
+  };
   const mesh = createBuilder();
   const {rows, hole, mirror, f0} = buildTrunk(mesh, frame);
   const firstPoint = mesh.points.length, firstFace = mesh.faces.length;
@@ -626,7 +656,8 @@ export function createUpperBodyGeometry({
   geometry.computeBoundingSphere();
   geometry.name = 'Parametric upper body';
   geometry.userData.bodySurface = {
-    kind: 'upper-body', columns: COLUMNS, stature, floorZ, seamHeightH: f0, shoulderMuscle, shoulderRelief,
+    kind: 'upper-body', columns: COLUMNS, stature, floorZ, seamHeightH: f0,
+    shoulderMuscle, shoulderRelief, bodyParameters: {...parameters},
     shoulderPoseTrim: right.shoulderPoseTrim,
     shoulderLoftEndH: right.shoulderEnd, deltoidStationH: right.deltoidStation,
     // Kept so that other arm angles can be generated with the same layout.
