@@ -189,7 +189,7 @@ $('bodyParametersExport').addEventListener('click', () => {
   anchor.href = url;
   anchor.download = 'cloth-form-body-shape.json';
   anchor.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 $('bodyParametersImportButton').addEventListener('click', () => $('bodyParametersImport').click());
 $('bodyParametersImport').addEventListener('change', async ({target}) => {

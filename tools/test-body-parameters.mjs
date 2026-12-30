@@ -27,6 +27,9 @@ assert.throws(() => normalizeBodyParameters({thighWidth: null}), /finite number/
 assert.throws(() => { BODY_PARAMETER_FIELDS[0].label = 'mutated'; }, TypeError);
 assert.throws(() => normalizeBodyParameters({thighWidth: 1.5}), /between 0.75 and 1.25/);
 assert.throws(() => normalizeBodyParameters([]), /must be an object/);
+assert.throws(() => normalizeBodyParameters({
+  schema: 'body-parameters-v0', values: {thighWidth: 1.1}
+}), /Unsupported body parameter schema/);
 assert.deepEqual(bodyParameterSnapshot({calfWidth: 1.1}), {
   schema: BODY_PARAMETERS_SCHEMA,
   values: {...DEFAULT_BODY_PARAMETERS, calfWidth: 1.1}

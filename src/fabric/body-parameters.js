@@ -58,6 +58,9 @@ function finiteScale(value, key) {
 
 /** Validate and freeze a complete parameter snapshot; omitted values use the reference shape. */
 export function normalizeBodyParameters(input = {}) {
+  if (input?.schema !== undefined && input.schema !== BODY_PARAMETERS_SCHEMA) {
+    throw new Error('Unsupported body parameter schema: ' + input.schema);
+  }
   const source = input?.schema === BODY_PARAMETERS_SCHEMA ? input.values : input?.values ?? input;
   if (source === null || typeof source !== 'object' || Array.isArray(source)) {
     throw new TypeError('Body parameters must be an object.');
