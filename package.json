@@ -10,6 +10,7 @@
     "test:deformation-audit": "node tools/test-deformation-audit.mjs",
     "test:geometry": "node tools/test-geometry.mjs",
     "test:soft-skin": "node tools/test-soft-skin.mjs",
+    "test:xpbd-neo-hookean": "node tools/test-xpbd-neo-hookean.mjs",
     "test:body-structures": "node tools/test-body-structures.mjs",
     "test:browser": "node tools/test-browser.mjs",
     "test": "npm run check && npm run check:syntax && npm run test:geometry && npm run test:soft-skin && npm run test:body-structures && npm run test:browser && npm run test:upper-body && npm run test:joints && npm run test:gpu-pose && npm run test:gpu-webgl && npm run test:gpu-jiggle && npm run test:hand-reach && npm run test:shoulder-girdle && npm run test:hand-rig && npm run test:hand-motion && npm run test:sdf-hand && npm run test:body-surface && npm run test:inner-bridge && npm run test:deformation-audit",
