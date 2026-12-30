@@ -14,7 +14,7 @@ import {
   resetBodyParameters
 } from '../src/fabric/body-parameters.js';
 
-assert.equal(BODY_PARAMETER_FIELDS.length, 14);
+assert.equal(BODY_PARAMETER_FIELDS.length, 16);
 assert.equal(BODY_PARAMETERS_SCHEMA, 'body-parameters-v1');
 assert.deepEqual(BODY_REFERENCE_FRAME, {floorZ: -4.54, stature: 7.68, sourceHeightOffset: 4});
 assert.equal(normalizeBodyParameters({hipWidth: 0.75}).hipWidth, 0.75);
@@ -120,6 +120,15 @@ for (let i = 0; i < normal.count; i++) {
   assert.ok(Math.abs(length - 1) < 1e-4, 'Morph produced a non-unit normal');
 }
 
+function geometryDepthAtRow(geometry, row) {
+  const position = geometry.getAttribute('position');
+  const columns = 17;
+  let centerY = 0;
+  for (let column = 0; column < 16; column++) centerY += position.getY(row * columns + column);
+  centerY /= 16;
+  return Math.abs(position.getY(row * columns + 4) - centerY);
+}
+
 function assertValidSurfaceGeometry(geometry, label) {
   const position = geometry.getAttribute('position');
   const normal = geometry.getAttribute('normal');
@@ -157,7 +166,7 @@ function geometryRadiusAtRow(geometry, row) {
 const lowerTorsoReference = ringGeometry([3.6, 3.9, 4.2, 4.4, 4.65]);
 const lowerTorso = ringGeometry([3.6, 3.9, 4.2, 4.4, 4.65]);
 const lowerTorsoResult = applyBodyParameterMorph(lowerTorso, {
-  torsoWidth: 1.1, torsoDepth: 1.15, waistWidth: 1.2
+  torsoWidth: 1.1, torsoDepth: 1.15, abdomenWidth: 1.2, abdomenDepth: 1.1, waistWidth: 1.2
 }, 'lower-torso');
 assert.ok(lowerTorsoResult.applied, 'Lower torso parameters did not change the torso surface');
 const lowerTorsoReferenceRadius = geometryRadiusAtRow(lowerTorsoReference, 3);
@@ -166,11 +175,15 @@ assert.ok(lowerTorsoVariantRadius > lowerTorsoReferenceRadius * 1.25,
   'Waist width was not applied at the waist/upper-body boundary');
 assert.ok(geometryRadiusAtRow(lowerTorso, 0) > geometryRadiusAtRow(lowerTorsoReference, 0) * 1.05,
   'Torso width did not apply to the lower torso');
+assert.ok(geometryRadiusAtRow(lowerTorso, 1) > geometryRadiusAtRow(lowerTorsoReference, 1) * 1.25,
+  'Abdomen width did not affect the abdominal region');
 const pelvisReference = ringGeometry([3.5, 3.7, 3.9]);
 const pelvisVariant = ringGeometry([3.5, 3.7, 3.9]);
 assert.equal(applyBodyParameterMorph(pelvisVariant, {pelvisWidth: 1.2, pelvisDepth: 1.1}, 'pelvis').applied, true);
 assert.ok(geometryRadiusAtRow(pelvisVariant, 1) > geometryRadiusAtRow(pelvisReference, 1) * 1.15,
   'Pelvis width parameter did not expand its cross-section');
+assert.ok(geometryDepthAtRow(lowerTorso, 1) > geometryDepthAtRow(lowerTorsoReference, 1) * 1.05,
+  'Abdomen depth did not affect the abdominal region');
 assertValidSurfaceGeometry(lowerTorso, 'lower torso');
 assertValidSurfaceGeometry(pelvisVariant, 'pelvis');
 

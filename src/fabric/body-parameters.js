@@ -13,13 +13,15 @@ const MAX_SCALE = 1.25;
 
 const REGION_PARAMETER_KEYS = Object.freeze({
   legs: ['hipWidth', 'thighWidth', 'calfWidth', 'legDepth'],
-  'lower-torso': ['torsoWidth', 'torsoDepth', 'waistWidth'],
+  'lower-torso': ['torsoWidth', 'torsoDepth', 'abdomenWidth', 'abdomenDepth', 'waistWidth'],
   pelvis: ['pelvisWidth', 'pelvisDepth']
 });
 
 export const BODY_PARAMETER_FIELDS = Object.freeze([
   {key: 'torsoWidth', label: 'Torso width', group: 'Torso', min: 75, max: 125, step: 1},
   {key: 'torsoDepth', label: 'Torso depth', group: 'Torso', min: 75, max: 125, step: 1},
+  {key: 'abdomenWidth', label: 'Abdomen width', group: 'Torso', min: 75, max: 125, step: 1},
+  {key: 'abdomenDepth', label: 'Abdomen depth', group: 'Torso', min: 75, max: 125, step: 1},
   {key: 'waistWidth', label: 'Waist width', group: 'Torso', min: 75, max: 125, step: 1},
   {key: 'chestWidth', label: 'Chest width', group: 'Torso', min: 75, max: 125, step: 1},
   {key: 'chestDepth', label: 'Chest depth', group: 'Torso', min: 75, max: 125, step: 1},
@@ -154,9 +156,13 @@ function parameterScales(region, row, rows, centerZ, parameters) {
     const normalizedHeight = (centerZ - BODY_REFERENCE_FRAME.floorZ) / BODY_REFERENCE_FRAME.stature;
     const waist = smoothstep(0.60, 0.66, normalizedHeight)
       * (1 - smoothstep(0.70, 0.75, normalizedHeight));
+    const abdomen = smoothstep(0.50, 0.56, normalizedHeight)
+      * (1 - smoothstep(0.61, 0.66, normalizedHeight));
     return {
-      width: parameters.torsoWidth * (1 + (parameters.waistWidth - 1) * waist),
-      depth: parameters.torsoDepth
+      width: parameters.torsoWidth
+        * (1 + (parameters.abdomenWidth - 1) * abdomen)
+        * (1 + (parameters.waistWidth - 1) * waist),
+      depth: parameters.torsoDepth * (1 + (parameters.abdomenDepth - 1) * abdomen)
     };
   }
   if (region === 'pelvis') {

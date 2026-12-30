@@ -21,12 +21,12 @@ Give Cloth & Form Studio one validated, persistent body-shape parameter model th
 
 | Region | Parameters | Intended effect |
 |---|---|---|
-| Torso | `torsoWidth`, `torsoDepth`, `waistWidth`, `chestWidth`, `chestDepth` | Smooth cross-section changes while preserving the waist attachment ring |
+| Torso | `torsoWidth`, `torsoDepth`, `abdomenWidth`, `abdomenDepth`, `waistWidth`, `chestWidth`, `chestDepth` | Smooth abdominal and upper-torso cross-section changes while preserving the waist attachment ring |
 | Pelvis | `pelvisWidth`, `pelvisDepth` | Pelvic/waist surface proportions |
 | Legs | `hipWidth`, `thighWidth`, `calfWidth`, `legDepth` | Localized bilateral cross-section changes, fading out at the ankle and bridge boundaries |
 | Shoulders and arms | `shoulderWidth`, `armWidth`, `armDepth` | Upper-trunk shoulder envelope and arm cross-section |
 
-All initial controls use a bounded 0.75–1.25 multiplier range. A value of 100% means the current reference shape.
+All 16 initial controls use a bounded 0.75–1.25 multiplier range. A value of 100% means the current reference shape.
 
 ## Implementation phases
 
