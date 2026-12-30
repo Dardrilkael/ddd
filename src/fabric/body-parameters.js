@@ -66,6 +66,13 @@ export function normalizeBodyParameters(input = {}) {
   if (input?.schema !== undefined && input.schema !== BODY_PARAMETERS_SCHEMA) {
     throw new Error('Unsupported body parameter schema: ' + input.schema);
   }
+  if (input && typeof input === 'object' && Object.hasOwn(input, 'values')) {
+    for (const key of Object.keys(input)) {
+      if (key !== 'schema' && key !== 'values') {
+        throw new RangeError('Unknown body parameter field: "' + key + '".');
+      }
+    }
+  }
   const source = input?.schema === BODY_PARAMETERS_SCHEMA ? input.values : input?.values ?? input;
   if (source === null || typeof source !== 'object' || Array.isArray(source)) {
     throw new TypeError('Body parameters must be an object.');
