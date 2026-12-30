@@ -247,10 +247,10 @@ function syncGpuPoseButton() {
   const failure = joints.gpuError;
   gpuPoseButton.textContent = failure ? 'GPU pose: CPU fallback'
     : !requested ? 'GPU pose: off'
-      : drawing ? 'GPU pose: on'
+      : drawing ? 'GPU pose: ' + (requested === 'fast' ? 'fast' : 'smooth')
         : joints.active && joints.needsVertices ? 'GPU pose: on · CPU edit'
           : 'GPU pose: on · waiting';
-  gpuPoseButton.setAttribute('aria-pressed', String(requested));
+  gpuPoseButton.setAttribute('aria-pressed', String(Boolean(requested)));
   gpuPoseButton.title = failure
     ? 'GPU/CPU positional mismatch: max ' + failure.worst.toFixed(5)
       + ', mean ' + failure.mean.toFixed(5) + '. CPU posing is active.'
@@ -261,7 +261,8 @@ function syncGpuPoseButton() {
       : '';
 }
 gpuPoseButton.addEventListener('click', () => {
-  joints.gpu = !joints.gpu;
+  // off, fast, smooth. Smooth needs float render targets.
+  joints.gpu = !joints.gpu ? 'fast' : joints.gpu === 'fast' && joints.canUseGpu;
   syncGpuPoseButton();
 });
 syncGpuPoseButton();

@@ -216,6 +216,15 @@ assert.equal(joints.usingGpu, true, 'GPU posing resumes after the full-vertex in
 joints.gpu = false;
 joints.update(time += 1 / 60);
 assert.equal(joints.usingGpu, false, 'GPU off returns drawing to the CPU posed meshes');
+joints.gpu = 'fast';
+joints.update(time += 1 / 60);
+assert.equal(joints.usingGpu, 'fast', 'fast mode bends the drawn body on the GPU');
+joints.needsVertices = true;
+joints.update(time += 1 / 60);
+assert.equal(joints.usingGpu, false, 'fast mode also yields to full-vertex interaction');
+joints.needsVertices = false;
+joints.gpu = false;
+joints.update(time += 1 / 60);
 joints.setPose({});
 for (let i = 0; i < 4; i++) joints.update(time += 1 / 60);
 

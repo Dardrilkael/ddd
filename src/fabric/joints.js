@@ -10,6 +10,7 @@ import {createSkeleton, createSkeletonOverlay} from './skeleton.js';
 import {createMuscles, createHingeSwell, createMuscleOverlay} from './muscles.js';
 import {createFollowers} from './follow.js';
 import {createGpuPose} from './gpu-pose.js';
+import {createGpuBend} from './gpu-bend.js';
 import {GAIT_REFERENCE} from './gait-reference.js';
 
 // Functional ranges are based on published upper-limb ADL task requirements,
@@ -548,7 +549,9 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   // other systems read: jiggle anchors, wrists, garments and the skirt outline.
   let trunkSample = null; // every third trunk vertex, made on first use
   let anchorIds = [], probe = null, probeKey = '';
-  let wantGpu = false, needFull = false, onGpu = false, gpu = null, renderer = null;
+  // wantGpu: false, true (every step, checked against the processor) or 'fast'
+  // (bend only, while drawing).
+  let wantGpu = false, needFull = false, onGpu = false, gpu = null, bendRig = null, renderer = null;
   let gpuValidationPending = false, gpuError = null;
   const probeList = () => {
     trunkSample ??= trunk.filter((_, i) => i % 3 === 0);
@@ -589,13 +592,34 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     }});
     return gpu;
   };
+  const fastRig = () => {
+    if (bendRig) return bendRig;
+    // The bridge has no bones of its own here: it blends those of the legs it joins.
+    const ids = boneIds.slice(), shares = weights.slice();
+    for (const [i, links, linkWeights] of tied) {
+      const total = new Map();
+      links.forEach((l, k) => {
+        for (let e = l / 3 * 4; e < l / 3 * 4 + 4; e++) {
+          total.set(boneIds[e], (total.get(boneIds[e]) ?? 0) + weights[e] * linkWeights[k]);
+        }
+      });
+      const top = [...total].sort((a, b) => b[1] - a[1]).slice(0, 4);
+      const sum = top.reduce((s, [, w]) => s + w, 0) || 1;
+      for (let k = 0; k < 4; k++) { ids[i * 4 + k] = top[k]?.[0] ?? 0; shares[i * 4 + k] = (top[k]?.[1] ?? 0) / sum; }
+    }
+    bendRig = createGpuBend({THREE, bodyGroup, parts, boneIds: ids, weights: shares, bones});
+    return bendRig;
+  };
   /** Draw either the processor-posed copies or the card-posed source meshes. */
   const present = useGpu => {
     if (useGpu === onGpu) return;
     onGpu = useGpu;
     for (const part of parts) part.mesh.visible = !useGpu && part.wasVisible;
-    if (useGpu) rig().show(k => parts[k].wasVisible);
+    const visible = k => parts[k].wasVisible;
+    if (useGpu === true) rig().show(visible);
     else gpu?.show(null);
+    if (useGpu === 'fast') fastRig().show(visible);
+    else bendRig?.show(null);
   };
   const bones = Array.from({length: 12}, () => ({q: new THREE.Quaternion(), t: V()}));
   const headPivot = skeleton.neck?.position.clone() ?? skeleton.head?.position.clone() ?? V();
@@ -801,6 +825,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     }
     onGpu = false;
     gpu?.show(null);
+    bendRig?.show(null);
     followers.show(on);
     if (!on) for (const {hand, matrix} of carried) { hand.matrix.copy(matrix); hand.matrixWorldNeedsUpdate = true; }
     if (on) { if (info) KEYS.forEach(shape); updateBones(); updateHeadPose(); previous.set(restFlat); still = 0; last = null; }
@@ -855,7 +880,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   const bendProbe = () => {
     gatherSoft();
     const bulge = shapeOffsets();
-    rig().update(bulge, soft);
+    if (onGpu === 'fast') fastRig().update(bulge);
+    else rig().update(bulge, soft);
     for (const i of probeList()) {
       blend(i, bulge);
       const j = i * 3;
@@ -874,7 +900,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
 
   /** Compare every GPU-produced welded position with the CPU reference. */
   const compareGpu = () => {
-    if (!onGpu || !gpu) return null;
+    if (onGpu !== true || !gpu) return null;
     const card = gpu.read();
     deform(false);
     follow(target);
@@ -906,10 +932,10 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     last = time;
     updateBones();
     updateHeadPose();
-    present(wantGpu && !needFull && renderer !== null);
+    present(!needFull && (wantGpu === 'fast' || renderer !== null) ? wantGpu : false);
     if (onGpu) {
       bendProbe();
-      if (gpuValidationPending) {
+      if (onGpu === true && gpuValidationPending) {
         gpuValidationPending = false;
         const error = compareGpu();
         if (error && (error.worst > 0.002 || error.mean > 0.0002)) {
@@ -1048,8 +1074,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     inspectGpu: () => gpu?.inspect?.() ?? null,
     /** Bend the drawn body on the graphics card. */
     set gpu(on) {
-      const next = Boolean(on);
-      if (next && !wantGpu) {
+      const next = on === 'fast' ? 'fast' : Boolean(on);
+      if (next === true && wantGpu !== true) {
         gpuError = null;
         gpuValidationPending = Boolean(renderer?.isWebGLRenderer);
       }
