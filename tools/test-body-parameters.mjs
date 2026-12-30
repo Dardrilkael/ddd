@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import {
+  BODY_PARAMETER_FIELDS,
+  BODY_PARAMETERS_SCHEMA,
+  DEFAULT_BODY_PARAMETERS,
+  applyBodyParameterMorph,
+  bodyParameterSnapshot,
+  normalizeBodyParameters,
+  readBodyParameters,
+  writeBodyParameters,
+  resetBodyParameters
+} from '../src/fabric/body-parameters.js';
+
+assert.equal(BODY_PARAMETER_FIELDS.length, 14);
+assert.equal(BODY_PARAMETERS_SCHEMA, 'body-parameters-v1');
+assert.deepEqual({...normalizeBodyParameters()}, {...DEFAULT_BODY_PARAMETERS});
+assert.equal(Object.isFrozen(normalizeBodyParameters()), true);
+assert.equal(normalizeBodyParameters({values: {thighWidth: 1.1}}).thighWidth, 1.1);
+assert.throws(() => normalizeBodyParameters({thighWidth: NaN}), /finite number/);
+assert.throws(() => normalizeBodyParameters({thighWidth: 1.5}), /between 0.75 and 1.25/);
+assert.throws(() => normalizeBodyParameters([]), /must be an object/);
+assert.deepEqual(bodyParameterSnapshot({calfWidth: 1.1}), {
+  schema: BODY_PARAMETERS_SCHEMA,
+  values: {...DEFAULT_BODY_PARAMETERS, calfWidth: 1.1}
+});
+
+const values = new Map();
+const storage = {
+  getItem: key => values.get(key) ?? null,
+  setItem: (key, value) => values.set(key, value),
+  removeItem: key => values.delete(key)
+};
+assert.equal(writeBodyParameters({thighWidth: 1.12}, storage), true);
+assert.equal(readBodyParameters(storage).thighWidth, 1.12);
+values.set('cloth-form.body-parameters.v1', '{bad json');
+assert.equal(readBodyParameters(storage).thighWidth, 1);
+values.set('cloth-form.body-parameters.v1', JSON.stringify({schema: 'old-schema', values: {thighWidth: 1.2}}));
+assert.equal(readBodyParameters(storage).thighWidth, 1);
+assert.equal(writeBodyParameters({calfWidth: 1.08}, storage), true);
+assert.equal(readBodyParameters(storage).calfWidth, 1.08);
+assert.equal(resetBodyParameters(storage), true);
+assert.equal(readBodyParameters(storage).calfWidth, 1);
+
+function ringGeometry(heights) {
+  const angularSegments = 16;
+  const columns = angularSegments + 1;
+  const positions = [];
+  const indices = [];
+  for (const height of heights) {
+    for (let column = 0; column <= angularSegments; column++) {
+      const angle = column / angularSegments * Math.PI * 2;
+      positions.push(0.4 + Math.cos(angle) * 0.1, Math.sin(angle) * 0.08, height - 4);
+    }
+  }
+  for (let row = 0; row < heights.length - 1; row++) {
+    for (let column = 0; column < angularSegments; column++) {
+      const a = row * columns + column, b = a + columns;
+      indices.push(a, a + 1, b + 1, a, b + 1, b);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.userData.bodySurface = {
+    kind: 'leg-skin',
+    angularSegments,
+    verticalRows: heights.length - 1
+  };
+  return geometry;
+}
+
+const heights = [0.8, 1.4, 2.5, 2.95, 3.18];
+const untouched = ringGeometry(heights);
+const original = untouched.getAttribute('position').array.slice();
+const noOp = applyBodyParameterMorph(untouched, DEFAULT_BODY_PARAMETERS, 'legs');
+assert.equal(noOp.applied, false);
+assert.deepEqual([...untouched.getAttribute('position').array], [...original]);
+
+const shaped = ringGeometry(heights);
+const before = shaped.getAttribute('position').array.slice();
+const result = applyBodyParameterMorph(shaped, {
+  thighWidth: 1.2,
+  calfWidth: 0.8,
+  hipWidth: 1.1,
+  legDepth: 1.15
+}, 'legs');
+assert.equal(result.applied, true);
+assert.ok(result.changedVertices > 0);
+assert.ok(result.maximumDisplacement > 0);
+assert.ok(result.maximumDisplacement < 0.05);
+const position = shaped.getAttribute('position');
+const radiusAtRow = row => {
+  const centerX = Array.from({length: 16}, (_, c) => position.getX(row * 17 + c)).reduce((a, b) => a + b, 0) / 16;
+  const centerY = Array.from({length: 16}, (_, c) => position.getY(row * 17 + c)).reduce((a, b) => a + b, 0) / 16;
+  return Math.hypot(position.getX(row * 17) - centerX, position.getY(row * 17) - centerY);
+};
+assert.ok(radiusAtRow(2) > 0.1, 'thigh width parameter did not expand the thigh ring');
+assert.ok(radiusAtRow(0) < 0.14, 'ankle/foot transition changed unexpectedly');
+for (let i = 0; i < position.count; i++) {
+  assert.ok(Number.isFinite(position.getX(i)) && Number.isFinite(position.getY(i))
+    && Number.isFinite(position.getZ(i)), 'Morph produced a non-finite vertex');
+}
+const normal = shaped.getAttribute('normal');
+for (let i = 0; i < normal.count; i++) {
+  const length = Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i));
+  assert.ok(Math.abs(length - 1) < 1e-4, 'Morph produced a non-unit normal');
+}
+
+console.log(JSON.stringify({
+  status: 'valid',
+  parameters: BODY_PARAMETER_FIELDS.map(field => field.key),
+  lowerBodyMorph: result
+}, null, 2));
