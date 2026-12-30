@@ -75,7 +75,7 @@ function trunkPoint(f, angle, H, parameters = DEFAULT_BODY_PARAMETERS) {
   const chest = smoothBetween(BUST.fadeIn[0], BUST.fadeIn[1], f)
     * (1 - smoothBetween(BUST.fadeOut[0], BUST.fadeOut[1], f));
   const shoulder = smoothBetween(L.armpit, L.shoulderJoint, f);
-  const neck = smoothBetween(0.84, 0.94, f);
+  const neck = smoothBetween(L.shoulderTop, L.neckTop, f);
   const width = parameters.torsoWidth
     * (1 + (parameters.waistWidth - 1) * waist)
     * (1 + (parameters.chestWidth - 1) * chest)
