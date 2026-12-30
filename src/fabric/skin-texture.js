@@ -73,6 +73,26 @@ vec3 skinImage() {
 }
 `;
 
+// Veins on the back of the hand, in hand template units: x across, y from the
+// wrist (0) down to the knuckles (-2.3). handVein.z is 0 off the back of a hand.
+const VEINS = `
+uniform float veins;
+varying vec3 vVein;
+float skinVeinLine(float wristX, float knuckleX, float phase) {
+  float y = vVein.y;
+  float x = mix(wristX, knuckleX, smoothstep(0.0, 1.0, -y / 2.2))
+    + 0.07 * sin(3.6 * y + phase) + 0.025 * sin(9.0 * y + 2.0 * phase);
+  float d = (vVein.x - x) / 0.05;
+  return exp(-d * d);
+}
+float skinVeins() {
+  float along = smoothstep(0.2, -0.5, vVein.y) * smoothstep(-2.25, -1.6, vVein.y);
+  float lines = skinVeinLine(-0.2, -0.49, 0.4) + 0.8 * skinVeinLine(0.02, 0.11, 2.1)
+    + 0.65 * skinVeinLine(0.24, 0.66, 4.0);
+  return min(lines, 1.0) * along * vVein.z;
+}
+`;
+
 // Pores as relief: the noise is read as a height and tilts the normal, so the
 // light picks it up. Each size fades out once it is too fine for the screen.
 const RELIEF = `
@@ -83,6 +103,7 @@ float skinHeight(float frequency) {
 }
 vec3 skinBump(vec3 n) {
   float height = poreRelief * (0.0008 * skinHeight(90.0) + 0.0009 * skinHeight(38.0));
+  height += veins * 0.002 * skinVeins();
   vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition);
   vec3 r1 = cross(dy, n), r2 = cross(n, dx);
   float det = dot(dx, r1);
@@ -127,8 +148,8 @@ uniform int markCount;
 /** The values that make up one saved skin. */
 export const SKIN_DEFAULTS = Object.freeze(
   {tone: '#c89478', roughness: 0.62, redness: 1, mottling: 1, poreRelief: 1,
-    sunSpots: 0.4, creases: 1});
-const SKIN_RANGES = {roughness: [0.35, 0.9], redness: [0, 2], mottling: [0, 2], poreRelief: [0, 2], sunSpots: [0, 1], creases: [0, 2]};
+    veins: 0.8, sunSpots: 0.4, creases: 1});
+const SKIN_RANGES = {roughness: [0.35, 0.9], redness: [0, 2], mottling: [0, 2], poreRelief: [0, 2], veins: [0, 2], sunSpots: [0, 1], creases: [0, 2]};
 
 /** Makes a complete, in-range skin from loaded data; unknown or bad values keep the default. */
 export function readSkinSettings(data) {
@@ -152,13 +173,14 @@ export function applySkinTexture(Three, material, root) {
   const redness = {value: settings.redness};
   const mottling = {value: settings.mottling};
   const poreRelief = {value: settings.poreRelief};
+  const veins = {value: settings.veins};
   // Marks are points in body space, so they never stretch and stay put when posed.
   const marks = {value: Array.from({length: MAX_MARKS}, () => new Three.Vector4())};
   const markColors = {value: Array.from({length: MAX_MARKS}, () => new Three.Color())};
   const markCount = {value: 0};
   material.customProgramCacheKey = () => image ? (full ? 'skin-full' : 'skin-image') : 'skin-procedural';
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, {marks, markColors, markCount, creaseStrength, sunSpots, redness, mottling, poreRelief});
+    Object.assign(shader.uniforms, {marks, markColors, markCount, creaseStrength, sunSpots, redness, mottling, poreRelief, veins});
     if (image) {
       shader.uniforms.skinMap = {value: image};
       shader.uniforms.skinScale = scale;
@@ -170,15 +192,16 @@ export function applySkinTexture(Three, material, root) {
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = skinPart;');
     }
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 restPosition;\nattribute vec4 skinTone;\nattribute vec4 detail;\nvarying vec4 vJoint;\nvarying vec3 vRest;\nvarying vec4 vTone;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = restPosition;\nvTone = skinTone;\nvJoint = detail;');
+      .replace('#include <common>', '#include <common>\nattribute vec3 restPosition;\nattribute vec4 skinTone;\nattribute vec4 detail;\nattribute vec3 handVein;\nvarying vec3 vVein;\nvarying vec4 vJoint;\nvarying vec3 vRest;\nvarying vec4 vTone;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = restPosition;\nvTone = skinTone;\nvJoint = detail;\nvVein = handVein;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${NOISE}\nuniform float sunSpots;\nuniform float redness;\nuniform float mottling;${RELIEF}${CREASES}${MARKS}${image ? (full ? FULL : IMAGE) : ''}`)
+      .replace('#include <common>', `#include <common>\n${NOISE}\nuniform float sunSpots;\nuniform float redness;\nuniform float mottling;${VEINS}${RELIEF}${CREASES}${MARKS}${image ? (full ? FULL : IMAGE) : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${image ? 'diffuseColor.rgb *= skinImage();' : GENERATED}
         ${image && full ? '' : `diffuseColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.76, 0.74), clamp(vTone.x * redness, 0.0, 1.0));
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.76, 0.68), vTone.z);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(1.09, 1.08, 1.07), vTone.w);`}
+        diffuseColor.rgb *= 1.0 - min(veins * skinVeins(), 1.3) * vec3(0.17, 0.07, 0.02);
         applyCreases(diffuseColor.rgb);`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = skinBump(normal);')
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
@@ -204,16 +227,20 @@ export function applySkinTexture(Three, material, root) {
     const normal = geometry.getAttribute('normal');
     const rest = new Float32Array(position.count * 3);
     const tone = new Float32Array(position.count * 4);
+    const vein = new Float32Array(position.count * 3);
     const hand = object.name.includes('hand');
     const p = new Three.Vector3(), n = new Three.Vector3();
     for (let i = 0; i < position.count; i++) {
       p.fromBufferAttribute(position, i).applyMatrix4(matrix).toArray(rest, i * 3);
       n.fromBufferAttribute(normal, i).applyMatrix3(normalMatrix).normalize();
+      // The hand is still in its own template space here, before any posing.
+      if (hand) vein.set([position.getX(i), position.getY(i), step(0.2, 0.75, normal.getZ(i))], i * 3);
       // Hand colour fades in below the wrist, so it meets the forearm's tone.
       const fade = hand ? step(0.42, -1.6, position.getY(i)) : 1;
       tone.set(regionTone(p, n, hand).map(value => value * fade), i * 4);
     }
     geometry.setAttribute('restPosition', new Three.BufferAttribute(rest, 3));
+    geometry.setAttribute('handVein', new Three.BufferAttribute(vein, 3));
     geometry.setAttribute('skinTone', new Three.BufferAttribute(tone, 4));
   });
 
@@ -302,6 +329,7 @@ export function applySkinTexture(Three, material, root) {
       redness.value = settings.redness;
       mottling.value = settings.mottling;
       poreRelief.value = settings.poreRelief;
+      veins.value = settings.veins;
       sunSpots.value = settings.sunSpots;
       creaseStrength.value = settings.creases;
     },
