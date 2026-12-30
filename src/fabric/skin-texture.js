@@ -106,21 +106,38 @@ uniform vec3 markColors[${MAX_MARKS}];
 uniform int markCount;
 `;
 
+/** The values that make up one saved skin. */
+export const SKIN_DEFAULTS = Object.freeze(
+  {tone: '#c89478', roughness: 0.62, redness: 1, sunSpots: 0.4, creases: 1});
+const SKIN_RANGES = {roughness: [0.35, 0.9], redness: [0, 2], sunSpots: [0, 1], creases: [0, 2]};
+
+/** Makes a complete, in-range skin from loaded data; unknown or bad values keep the default. */
+export function readSkinSettings(data) {
+  const result = {...SKIN_DEFAULTS};
+  if (/^#[0-9a-f]{6}$/i.test(data?.tone)) result.tone = data.tone.toLowerCase();
+  for (const [name, [low, high]] of Object.entries(SKIN_RANGES)) {
+    if (Number.isFinite(data?.[name])) result[name] = Math.min(high, Math.max(low, data[name]));
+  }
+  return result;
+}
+
 export function applySkinTexture(Three, material, root) {
-  material.color.set(0xc89478);
-  material.roughness = 0.62;
+  const settings = {...SKIN_DEFAULTS};
+  material.color.set(settings.tone);
+  material.roughness = settings.roughness;
   // Only the selected variant is compiled, so the other one costs nothing per frame.
   let image = null, full = false;
   const scale = {value: 1};
-  const creaseStrength = {value: 1};
-  const sunSpots = {value: 0.4};
+  const creaseStrength = {value: settings.creases};
+  const sunSpots = {value: settings.sunSpots};
+  const redness = {value: settings.redness};
   // Marks are points in body space, so they never stretch and stay put when posed.
   const marks = {value: Array.from({length: MAX_MARKS}, () => new Three.Vector4())};
   const markColors = {value: Array.from({length: MAX_MARKS}, () => new Three.Color())};
   const markCount = {value: 0};
   material.customProgramCacheKey = () => image ? (full ? 'skin-full' : 'skin-image') : 'skin-procedural';
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, {marks, markColors, markCount, creaseStrength, sunSpots});
+    Object.assign(shader.uniforms, {marks, markColors, markCount, creaseStrength, sunSpots, redness});
     if (image) {
       shader.uniforms.skinMap = {value: image};
       shader.uniforms.skinScale = scale;
@@ -135,10 +152,10 @@ export function applySkinTexture(Three, material, root) {
       .replace('#include <common>', '#include <common>\nattribute vec3 restPosition;\nattribute vec4 skinTone;\nattribute vec4 detail;\nvarying vec4 vJoint;\nvarying vec3 vRest;\nvarying vec4 vTone;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = restPosition;\nvTone = skinTone;\nvJoint = detail;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${NOISE}\nuniform float sunSpots;${CREASES}${MARKS}${image ? (full ? FULL : IMAGE) : ''}`)
+      .replace('#include <common>', `#include <common>\n${NOISE}\nuniform float sunSpots;\nuniform float redness;${CREASES}${MARKS}${image ? (full ? FULL : IMAGE) : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${image ? 'diffuseColor.rgb *= skinImage();' : GENERATED}
-        ${image && full ? '' : `diffuseColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.76, 0.74), vTone.x);
+        ${image && full ? '' : `diffuseColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.76, 0.74), clamp(vTone.x * redness, 0.0, 1.0));
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.76, 0.68), vTone.z);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(1.09, 1.08, 1.07), vTone.w);`}
         applyCreases(diffuseColor.rgb);`)
@@ -148,7 +165,7 @@ export function applySkinTexture(Three, material, root) {
           if (distance(vRest, marks[i].xyz) < marks[i].w) gl_FragColor.rgb = markColors[i];
         }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor + skinPores() * 0.08 + vTone.y * 0.25 - vTone.w * 0.03, 0.58, 1.0);`);
+        roughnessFactor = clamp(roughnessFactor + skinPores() * 0.08 + vTone.y * 0.25 - vTone.w * 0.03, roughnessFactor - 0.04, 1.0);`);
   };
   material.needsUpdate = true;
 
@@ -248,15 +265,22 @@ export function applySkinTexture(Three, material, root) {
         }
         image.needsUpdate = true;
       }
-      material.color.set(image ? 0xffffff : 0xc89478);
+      material.color.set(image ? 0xffffff : settings.tone);
       material.needsUpdate = true;
     },
     // Export the current painted atlas; fall back to a clean UV layout before painting starts.
     template: () => canvas ?? drawTemplate(Three, meshes, islands),
-    /** 0 turns sun spots off, 0.4 is the default. */
-    setSunSpots(value) { sunSpots.value = value; },
-    /** 0 turns joint creases off, 1 is the default. */
-    setCreases(value) { creaseStrength.value = value; },
+    getSettings: () => ({...settings}),
+    /** Changes any of the skin values; the ones left out stay as they are. */
+    setSettings(changes) {
+      Object.assign(settings, readSkinSettings({...settings, ...changes}));
+      // An image brings its own colour, so the tone waits for the generated skin.
+      if (!image) material.color.set(settings.tone);
+      material.roughness = settings.roughness;
+      redness.value = settings.redness;
+      sunSpots.value = settings.sunSpots;
+      creaseStrength.value = settings.creases;
+    },
     /** Image repeats per scene unit. */
     setScale(value) { scale.value = value; }
   };

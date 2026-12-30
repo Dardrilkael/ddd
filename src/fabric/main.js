@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {MODELS, selectedModel} from './models.js';
 import {createScene} from '../core/scene.js';
-import {applySkinTexture} from './skin-texture.js';
+import {applySkinTexture, readSkinSettings, SKIN_DEFAULTS} from './skin-texture.js';
 import {createBody, loadBodySurfaceData} from './body.js';
 import {createFabricStudio} from './studio.js';
 import {attachUpperBody} from './upper-body/upper-body.js';
@@ -173,8 +173,38 @@ $('markSave').addEventListener('click', () => {
   link.click();
 });
 document.getElementById('skinScale').addEventListener('input', event => skin.setScale(Number(event.target.value)));
-document.getElementById('skinCreases').addEventListener('input', event => skin.setCreases(Number(event.target.value)));
-document.getElementById('skinSunSpots').addEventListener('input', event => skin.setSunSpots(Number(event.target.value)));
+const skinInputs = {tone: 'skinTone', roughness: 'skinRoughness', redness: 'skinRedness',
+  sunSpots: 'skinSunSpots', creases: 'skinCreases'};
+function showSkinSettings() {
+  for (const [name, value] of Object.entries(skin.getSettings())) $(skinInputs[name]).value = value;
+}
+for (const [name, id] of Object.entries(skinInputs)) {
+  $(id).addEventListener('input', ({target}) =>
+    skin.setSettings({[name]: name === 'tone' ? target.value : Number(target.value)}));
+}
+$('skinSave').addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.href = 'data:application/json,' + encodeURIComponent(JSON.stringify(skin.getSettings(), null, 2));
+  link.download = 'skin.json';
+  link.click();
+});
+$('skinLoad').addEventListener('change', async ({target}) => {
+  const [file] = target.files;
+  if (!file) return;
+  try {
+    skin.setSettings(readSkinSettings(JSON.parse(await file.text())));
+    showSkinSettings();
+    setStatus('Skin loaded');
+  } catch {
+    setStatus('That file is not a saved skin');
+  }
+  target.value = '';
+});
+$('skinReset').addEventListener('click', () => {
+  skin.setSettings(SKIN_DEFAULTS);
+  showSkinSettings();
+});
+showSkinSettings();
 document.getElementById('bounceBody').addEventListener('click', () => fabric.softSkin?.bounce());
 for (const leg of fabric.hosiery.legs) leg.skin.visible = false;
 

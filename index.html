@@ -129,6 +129,18 @@
         <span>Image scale</span>
         <input id="skinScale" type="range" min="0.25" max="4" step="0.25" value="1">
       </label>
+      <label class="field">
+        <span>Skin tone</span>
+        <input id="skinTone" type="color" value="#c89478">
+      </label>
+      <label class="range-field">
+        <span>Skin roughness</span>
+        <input id="skinRoughness" type="range" min="0.35" max="0.9" step="0.01" value="0.62">
+      </label>
+      <label class="range-field">
+        <span>Redness</span>
+        <input id="skinRedness" type="range" min="0" max="2" step="0.05" value="1">
+      </label>
       <label class="range-field">
         <span>Joint creases</span>
         <input id="skinCreases" type="range" min="0" max="2" step="0.1" value="1">
@@ -136,6 +148,14 @@
       <label class="range-field">
         <span>Sun spots</span>
         <input id="skinSunSpots" type="range" min="0" max="1" step="0.05" value="0.4">
+      </label>
+      <div class="button-row">
+        <button type="button" id="skinSave">Save skin</button>
+        <button type="button" id="skinReset">Reset skin</button>
+      </div>
+      <label class="field">
+        <span>Load skin</span>
+        <input id="skinLoad" type="file" accept=".json,application/json">
       </label>
     </section>
 

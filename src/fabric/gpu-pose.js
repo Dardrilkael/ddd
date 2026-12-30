@@ -271,6 +271,7 @@ export function createGpuPose({THREE, renderer, bodyGroup, parts, bones, data}) 
   const syncMaterials = () => {
     for (const state of materials.values()) {
       state.material.color.copy(state.source.color);
+      state.material.roughness = state.source.roughness;
       if (state.version !== state.source.version) {
         state.version = state.source.version;
         state.material.needsUpdate = true;
