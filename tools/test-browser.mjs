@@ -361,6 +361,57 @@ try {
   const screenshot = path.join(outputDir, 'fabric-lab.png');
   fs.copyFileSync(path.join(outputDir, 'fabric-body-front.png'), screenshot);
 
+  // Exercise the body-shape editor against the real measured body scene.
+  await page.locator('#materials').click();
+  assert.ok(await page.locator('#materialPanel').isVisible(), 'Body shape editor opens with the material panel');
+  await page.locator('#bodyShapeControls > summary').click();
+  assert.equal(await page.locator('#bodyParameterControls input').count(), 16,
+    'All body region parameters should be exposed as controls');
+  const thighControl = page.locator('[aria-label="Thigh width percentage"]');
+  await thighControl.evaluate(input => {
+    input.value = '110';
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+  });
+  assert.equal(await page.locator('#bodyParameterStatus').textContent(),
+    'Unapplied changes · select Apply & rebuild.');
+  const [shapeDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('#bodyParametersExport').click()
+  ]);
+  assert.equal(shapeDownload.suggestedFilename(), 'cloth-form-body-shape.json');
+  const shapePath = await shapeDownload.path();
+  assert.ok(shapePath && fs.existsSync(shapePath), 'Body shape preset should be downloaded');
+  const exportedShape = JSON.parse(fs.readFileSync(shapePath, 'utf8'));
+  assert.equal(exportedShape.schema, 'body-parameters-v1');
+  assert.equal(exportedShape.values.thighWidth, 1.1,
+    'Shape export must preserve the current slider draft, including unapplied edits');
+
+  await page.locator('#bodyParametersImport').setInputFiles({
+    name: 'unsupported-body-shape.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      schema: 'body-parameters-v0', values: {thighWidth: 1.2}
+    }))
+  });
+  await page.waitForFunction(() => document.querySelector('#bodyParameterStatus')
+    .textContent.includes('Unsupported body parameter schema'));
+  assert.equal(await page.evaluate(() => window.__FABRIC_APP__.bodyParameters.thighWidth), 1,
+    'An unsupported shape preset must not alter the active body');
+
+  await page.locator('#bodyParametersImport').setInputFiles(shapePath);
+  await page.waitForFunction(() => window.__FABRIC_APP_READY__ === true
+    && window.__FABRIC_APP__?.bodyParameters?.thighWidth === 1.1,
+  null, {timeout: 60000});
+  const importedShape = await page.evaluate(() => ({
+    parameters: {...window.__FABRIC_APP__.bodyParameters},
+    startupFailed: window.__FABRIC_STARTUP__.failed
+  }));
+  assert.equal(importedShape.startupFailed, null, 'Imported body shape should rebuild without startup errors');
+  assert.equal(importedShape.parameters.thighWidth, 1.1,
+    'The imported shape should be active after rebuilding the studio');
+  assert.equal(importedShape.parameters.abdomenDepth, 1,
+    'Parameters omitted from an imported preset should retain reference defaults');
+
   if (errors.length) {
     throw new Error(errors.join('\n'));
   }
