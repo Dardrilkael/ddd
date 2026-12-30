@@ -398,6 +398,33 @@ export function createGpuPose({THREE, renderer, bodyGroup, parts, bones, data}) 
       }
       const firstPass = summarize(mushA);
       const peakVertex = firstPass.maxVertex;
+      // Re-run each relaxation iteration into the normal ping-pong targets and
+      // capture the full output after every pass. This distinguishes a first-pass
+      // raster/lookup failure from corruption that accumulates across iterations.
+      const relaxationIterations = [];
+      let diagnosticFrom = bend;
+      for (let iteration = 0; iteration < iterations; iteration++) {
+        const diagnosticTo = iteration % 2 ? mushB : mushA;
+        run(smooth, diagnosticTo, {uFrom: diagnosticFrom.texture});
+        const pixels = new Float32Array(WIDTH * rows(count) * 4);
+        renderer.readRenderTargetPixels(diagnosticTo, 0, 0, WIDTH, rows(count), pixels);
+        const stage = summarizeArray(pixels.subarray(0, count * 4), 4);
+        const vertex = stage.maxAt >= 0 ? Math.floor(stage.maxAt / 4) : -1;
+        relaxationIterations.push({
+          iteration: iteration + 1,
+          maxAbs: stage.maxAbs,
+          min: stage.min,
+          max: stage.max,
+          nonFinite: stage.nonFinite,
+          maxVertex: vertex,
+          maxComponent: stage.maxAt >= 0 ? stage.maxAt % 4 : -1,
+          maxValue: vertex >= 0
+            ? Array.from(pixels.subarray(vertex * 4, vertex * 4 + 4)) : null,
+          trackedVertex: peakVertex >= 0
+            ? Array.from(pixels.subarray(peakVertex * 4, peakVertex * 4 + 4)) : null
+        });
+        diagnosticFrom = diagnosticTo;
+      }
       const peakOffset = near.head[peakVertex * 2];
       const peakDegree = near.head[peakVertex * 2 + 1];
       const peakNeighbors = [];
@@ -433,6 +460,7 @@ export function createGpuPose({THREE, renderer, bodyGroup, parts, bones, data}) 
         relaxB: summarize(mushB),
         combined: summarize(combined),
         posed: summarize(posed),
+        relaxationIterations,
         peakRelaxationVertex: {
           index: peakVertex,
           packedRange: rangeAtPeak,
