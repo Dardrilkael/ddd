@@ -155,7 +155,49 @@ function parameterScales(region, row, rows, centerZ, parameters) {
  * Apply a smooth cross-section morph to a regular periodic grid.
  * Ring centroids are preserved, which keeps each region's centerline and attachment frame fixed.
  */
-export function applyBodyParameterMorph(geometry, input, region) {
+function stitchMorphNormals(geometry, angularSegments, verticalSegments, side = 0, mirrorRow = null) {
+  const normal = geometry.getAttribute('normal');
+  if (!normal) return;
+  for (let row = 0; row <= verticalSegments; row++) {
+    const first = row * (angularSegments + 1);
+    const last = first + angularSegments;
+    const nx = normal.getX(first) + normal.getX(last);
+    const ny = normal.getY(first) + normal.getY(last);
+    const nz = normal.getZ(first) + normal.getZ(last);
+    const length = Math.hypot(nx, ny, nz) || 1;
+    normal.setXYZ(first, nx / length, ny / length, nz / length);
+    normal.setXYZ(last, nx / length, ny / length, nz / length);
+  }
+  if (side && mirrorRow !== null) {
+    const mirror = column => (angularSegments * 1.5 - column + angularSegments) % angularSegments;
+    for (let column = 0; column < angularSegments; column++) {
+      const other = mirror(column);
+      if (other <= column) continue;
+      const nx = normal.getX(column) + normal.getX(other);
+      const ny = normal.getY(column) + normal.getY(other);
+      const nz = normal.getZ(column) + normal.getZ(other);
+      const length = Math.hypot(nx, ny, nz) || 1;
+      normal.setXYZ(column, nx / length, ny / length, nz / length);
+      normal.setXYZ(other, nx / length, ny / length, nz / length);
+    }
+    normal.setXYZ(angularSegments, normal.getX(0), normal.getY(0), normal.getZ(0));
+    const seamColumns = side > 0
+      ? [angularSegments / 8, 3 * angularSegments / 8]
+      : [5 * angularSegments / 8, 7 * angularSegments / 8];
+    for (let row = mirrorRow; row <= verticalSegments; row++) {
+      for (const column of seamColumns) {
+        const index = row * (angularSegments + 1) + column;
+        const ny = normal.getY(index), nz = normal.getZ(index);
+        const length = Math.hypot(ny, nz) || 1;
+        normal.setXYZ(index, 0, ny / length, nz / length);
+      }
+    }
+  }
+  normal.needsUpdate = true;
+}
+
+/** Apply one bounded regional cross-section morph before garment construction. */
+export function applyBodyParameterMorph(geometry, input, region, {side = 0, mirrorRow = null} = {}) {
   const parameters = normalizeBodyParameters(input);
   const grid = ringGrid(geometry, region);
   if (!grid) return {applied: false, changedVertices: 0, maximumDisplacement: 0};
@@ -199,20 +241,7 @@ export function applyBodyParameterMorph(geometry, input, region) {
   if (changedVertices) {
     position.needsUpdate = true;
     geometry.computeVertexNormals();
-    const normal = geometry.getAttribute('normal');
-    if (normal) {
-      for (let row = 0; row < rows; row++) {
-        const first = row * columns;
-        const last = first + columns - 1;
-        const nx = normal.getX(first) + normal.getX(last);
-        const ny = normal.getY(first) + normal.getY(last);
-        const nz = normal.getZ(first) + normal.getZ(last);
-        const length = Math.hypot(nx, ny, nz) || 1;
-        normal.setXYZ(first, nx / length, ny / length, nz / length);
-        normal.setXYZ(last, nx / length, ny / length, nz / length);
-      }
-      normal.needsUpdate = true;
-    }
+    stitchMorphNormals(geometry, columns - 1, rows - 1, side, mirrorRow);
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
   }

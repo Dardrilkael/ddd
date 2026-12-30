@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {applyBodyParameterMorph, normalizeBodyParameters} from './body-parameters.js';
 
 const TAU = Math.PI * 2;
 const HEIGHT = 3.92;
@@ -2254,7 +2255,8 @@ export function createParametricBody({
   THREE: Three = THREE,
   bodyGroup,
   material,
-  bodyData
+  bodyData,
+  bodyParameters
 }) {
   if (!bodyGroup) throw new Error('createParametricBody requires bodyGroup.');
   if (!material) throw new Error('createParametricBody requires the existing skin material.');
@@ -2263,6 +2265,7 @@ export function createParametricBody({
     throw new Error('The Body surface data is missing the required geometry tables.');
   }
 
+  const parameters = normalizeBodyParameters(bodyParameters);
   const evaluator = createEvaluator(config);
   const meshes = [];
   const legMeshes = [];
@@ -2273,6 +2276,10 @@ export function createParametricBody({
     applyProvidedFootSurface(Three, evaluator, side, sourceLegGeometry, bodyData);
     const footGeometry = createFootAssetGeometry(Three, evaluator, side, sourceLegGeometry, bodyData);
     const skinGeometry = sourceToStudio(sourceLegGeometry);
+    applyBodyParameterMorph(skinGeometry, parameters, 'legs', {
+      side,
+      mirrorRow: evaluator.mirrorRow
+    });
     const skin = new Three.Mesh(skinGeometry, material);
     skin.name = side < 0 ? 'Body left parametric skin' : 'Body right parametric skin';
     skin.castShadow = true;
@@ -2296,6 +2303,7 @@ export function createParametricBody({
   }
 
   const torsoGeometry = createTorsoGeometry(Three, evaluator);
+  applyBodyParameterMorph(torsoGeometry, parameters, 'lower-torso');
   const bodyMesh = new Three.Mesh(torsoGeometry, material);
   bodyMesh.name = 'Parametric upper torso';
   bodyMesh.castShadow = true;
@@ -2313,6 +2321,7 @@ export function createParametricBody({
   meshes.push(bodyMesh);
 
   const waistGeometry = createPelvisGeometry(Three, evaluator);
+  applyBodyParameterMorph(waistGeometry, parameters, 'pelvis');
   const waistMesh = new Three.Mesh(waistGeometry, material);
   waistMesh.name = 'Parametric waist seam patch';
   waistMesh.castShadow = true;
@@ -2351,6 +2360,7 @@ export function createParametricBody({
     rig: anchors.rig,
     jointRegistry: anchors.jointRegistry,
     evaluator,
+    bodyParameters: parameters,
     dispose() {
       if (disposed) return;
       disposed = true;

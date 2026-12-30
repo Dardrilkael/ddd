@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {createParametricBody} from './parametric-body.js';
+import {DEFAULT_BODY_PARAMETERS} from './body-parameters.js';
 
 export async function loadBodySurfaceData(url, fetchImpl = fetch) {
   const response = await fetchImpl(url);
@@ -52,9 +53,15 @@ export async function loadBodySurfaceData(url, fetchImpl = fetch) {
 }
 
 /** Create the table-driven apparel fitting surface and its attachment rig. */
-export function createBody({THREE: Three = THREE, bodyGroup, material, bodyData}) {
+export function createBody({
+  THREE: Three = THREE,
+  bodyGroup,
+  material,
+  bodyData,
+  bodyParameters = DEFAULT_BODY_PARAMETERS
+}) {
   if (!bodyGroup) throw new Error('createBody requires a body group.');
   if (!material) throw new Error('createBody requires a skin material.');
   if (!bodyData) throw new Error('createBody requires body surface data.');
-  return createParametricBody({THREE: Three, bodyGroup, material, bodyData});
+  return createParametricBody({THREE: Three, bodyGroup, material, bodyData, bodyParameters});
 }
