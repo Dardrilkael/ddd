@@ -7,7 +7,7 @@
  * tetrahedral 3-D continuum FEM solver.
  *
  * Packed links are [a, b, restLength, stiffnessWeight]. Packed triangles are
- * [a, b, c, restArea]. All positions are rest + displacement.
+ * [a, b, c, restArea, materialWeight]. All positions are rest + displacement.
  */
 const MIN_STRETCH = 0.2;
 const MAX_STRETCH = 4;
@@ -36,7 +36,7 @@ export function solveNeoHookeanXPBD(
 ) {
   if (!(dt > 0)) return 0;
   const linkCount = links.length / 4;
-  const triangleCount = triangles.length / 4;
+  const triangleCount = triangles.length / 5;
   if (!linkCount && !triangleCount) return 0;
 
   const linkMultipliers = linkLambda && linkLambda.length === linkCount
@@ -91,10 +91,11 @@ export function solveNeoHookeanXPBD(
 
     // Logarithmic areal strain. Its three gradients distribute correction
     // across the whole triangle, rather than pulling only one edge pair.
-    for (let tri = 0; tri < triangles.length; tri += 4) {
+    for (let tri = 0; tri < triangles.length; tri += 5) {
       const id = tri / 4;
       const aId = triangles[tri], bId = triangles[tri + 1], cId = triangles[tri + 2];
       const restArea = triangles[tri + 3];
+      const materialWeight = Math.max(0.05, triangles[tri + 4]);
       const a = aId * 3, b = bId * 3, c = cId * 3;
 
       const e1x = home[b] + displacement[b] - home[a] - displacement[a];
@@ -134,7 +135,7 @@ export function solveNeoHookeanXPBD(
         + invB * (g1x * g1x + g1y * g1y + g1z * g1z)
         + invC * (g2x * g2x + g2y * g2y + g2z * g2z);
       const compliance = AREA_COMPLIANCE * safeCompliance
-        / Math.max(1e-7, BULK_MODULUS * restArea);
+        / Math.max(1e-7, BULK_MODULUS * restArea * materialWeight);
       const alpha = compliance * inverseDtSq;
       const deltaLambda = (-strain - alpha * areaMultipliers[id]) / (gradientSq + alpha);
       areaMultipliers[id] += deltaLambda;
