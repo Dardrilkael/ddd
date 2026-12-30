@@ -45,7 +45,7 @@ export const TISSUE_DYNAMICS = {
 };
 
 /** neighbourStart/neighbour: vertex adjacency of the skin, seams stitched. */
-export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighbour) {
+export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighbour, faces = []) {
   // One particle per connected patch of skin in a cell. An arm resting against
   // the waist shares the cell but not the particle.
   const cell = Array.from({length: count}, (_, i) =>
@@ -86,7 +86,7 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
   const links = [];
   // The vertex nearest each particle reports how the skeleton moves it.
   const anchor = new Int32Array(size);
-  let linkCompliance = 1;
+  let materialCompliance = 1;
   for (const node of nodes) {
     for (let k = 0; k < 3; k++) home[node.id * 3 + k] = node.sum[k] / node.members.length;
     let best = Infinity;
@@ -97,10 +97,13 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
   }
   /** Re-read the tissue of every particle; firmness scales the stiffness. */
   function tune(stiffnessScale = 1, elasticityScale = 1) {
+    const firmness = Math.max(0.25, Math.min(3, Number(stiffnessScale) || 1));
     const elasticity = Math.max(0.25, Math.min(2, Number(elasticityScale) || 1));
-    const frequencyScale = Math.sqrt(stiffnessScale / elasticity);
+    const frequencyScale = Math.sqrt(firmness / elasticity);
     const amplitudeScale = Math.sqrt(elasticity);
-    linkCompliance = elasticity;
+    // Firm tissue is less compliant; the global elasticity slider softens
+    // both the inertial springs and the membrane material together.
+    materialCompliance = elasticity / firmness;
     for (const node of nodes) {
       let hz = 0, ratio = 0, most = 0;
       for (const i of node.members) {
@@ -114,15 +117,70 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
     }
   }
   tune();
+  const directPairs = new Set();
+  const pairKey = (a, b) => a < b ? a + ':' + b : b + ':' + a;
   for (const a of nodes) {
     for (const id of a.near) {
       if (id <= a.id) continue;
-      const length = Math.hypot(...[0, 1, 2].map(k => home[id * 3 + k] - home[a.id * 3 + k]));
-      if (length > 1e-4) links.push(a.id, id, length);
+      const length = Math.hypot(home[id * 3] - home[a.id * 3],
+        home[id * 3 + 1] - home[a.id * 3 + 1], home[id * 3 + 2] - home[a.id * 3 + 2]);
+      if (length > 1e-4) {
+        links.push(a.id, id, length, 1);
+        directPairs.add(pairKey(a.id, id));
+      }
     }
   }
 
-  const linkLambda = new Float64Array(links.length / 3);
+  // A membrane needs shear resistance, not just springs along mesh edges.
+  // Add a bounded set of two-ring diagonals between neighbours of each node.
+  const shearPairs = new Set();
+  const maxShearLinks = size * 5;
+  let shearCount = 0;
+  for (const centre of nodes) {
+    const around = [...centre.near].sort((a, b) => a - b);
+    for (let i = 0; i < around.length && shearCount < maxShearLinks; i++) {
+      for (let j = i + 1; j < around.length && shearCount < maxShearLinks; j++) {
+        const a = around[i], b = around[j], key = pairKey(a, b);
+        if (directPairs.has(key) || shearPairs.has(key)) continue;
+        const length = Math.hypot(home[b * 3] - home[a * 3],
+          home[b * 3 + 1] - home[a * 3 + 1], home[b * 3 + 2] - home[a * 3 + 2]);
+        if (!(length > 1e-4 && length <= CELL * 2.05)) continue;
+        links.push(a, b, length, 0.55);
+        shearPairs.add(key);
+        shearCount++;
+      }
+    }
+  }
+
+  // Project the actual render triangles onto the coarse particles. Unique
+  // coarse triangles provide an areal constraint for each patch of skin.
+  const triangles = [];
+  const triangleKeys = new Set();
+  for (let face = 0; face + 2 < faces.length; face += 3) {
+    const ia = faces[face], ib = faces[face + 1], ic = faces[face + 2];
+    if (ia < 0 || ib < 0 || ic < 0 || ia >= count || ib >= count || ic >= count) continue;
+    const a = nodeOf[ia], b = nodeOf[ib], c = nodeOf[ic];
+    if (a === b || b === c || c === a) continue;
+    const sorted = [a, b, c].sort((x, y) => x - y);
+    const key = sorted.join(':');
+    if (triangleKeys.has(key)) continue;
+    const ao = a * 3, bo = b * 3, co = c * 3;
+    const abx = home[bo] - home[ao], aby = home[bo + 1] - home[ao + 1], abz = home[bo + 2] - home[ao + 2];
+    const acx = home[co] - home[ao], acy = home[co + 1] - home[ao + 1], acz = home[co + 2] - home[ao + 2];
+    const cx = aby * acz - abz * acy, cy = abz * acx - abx * acz, cz = abx * acy - aby * acx;
+    const area = 0.5 * Math.hypot(cx, cy, cz);
+    if (!(area > 1e-6)) continue;
+    triangleKeys.add(key);
+    triangles.push(a, b, c, area);
+  }
+
+  // Equal average particle mass, with member-count weighting for unusually
+  // large/small cells so the XPBD corrections remain balanced.
+  const inverseMass = new Float64Array(size);
+  const averageMembers = count / Math.max(1, size);
+  for (const node of nodes) inverseMass[node.id] = averageMembers / node.members.length;
+  const linkLambda = new Float64Array(links.length / 4);
+  const areaLambda = new Float64Array(triangles.length / 4);
 
   // A vertex follows the particles within two steps of its own, over the skin.
   const ring = nodes.map(node => {
@@ -169,7 +227,7 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
     return out;
   }
 
-  let active = false, hop = 0, clock = 0;
+  let active = false, hop = 0, clock = 0, materialStrain = 0;
   /**
    * sample(vertex) returns {points, rotation, index} of the posed skeleton
    * motion, or null for a vertex that is at its fitting position.
@@ -227,10 +285,10 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
       v[o + 2] += (sag[o + 2] + az - spring * u[o + 2] - drag * v[o + 2]) * h;
       u[o] += v[o] * h; u[o + 1] += v[o + 1] * h; u[o + 2] += v[o + 2] * h;
     }
-    // Edge-based compressible Neo-Hookean strain constraints, projected with XPBD.
-    // The log strain and tangent stiffness resist compression and extension;
-    // compliance keeps the solve stable across frame rates and tissue scales.
-    solveNeoHookeanXPBD(u, home, links, h, linkCompliance, 3, linkLambda);
+    // Stretch, two-ring shear and triangle-area constraints form the coarse
+    // compressible membrane material. Five small XPBD iterations keep it stable.
+    materialStrain = Math.max(materialStrain, solveNeoHookeanXPBD(
+      u, home, links, triangles, inverseMass, h, materialCompliance, 5, linkLambda, areaLambda));
     let energy = 0;
     for (let n = 0; n < size; n++) {
       const i = n * 3;
@@ -254,12 +312,16 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
   return {
     get active() { return active; },
     get size() { return size; },
+    get materialLinkCount() { return links.length / 4; },
+    get materialTriangleCount() { return triangles.length / 4; },
+    get materialStrain() { return materialStrain; },
     anchors: anchor,
     tune,
     drive,
     step(dt) {
       if (!active) return false;
       let energy = 0;
+      materialStrain = 0;
       for (let s = 0; s < SUBSTEPS; s++) energy = substep(dt / SUBSTEPS);
       if (hop <= 0 && !driven && energy < 2e-4) { u.fill(0); v.fill(0); active = false; }
       return true;
