@@ -367,6 +367,32 @@ try {
   await page.locator('#bodyShapeControls > summary').click();
   assert.equal(await page.locator('#bodyParameterControls input').count(), 16,
     'All body region parameters should be exposed as controls');
+  const measureThighSectionWidth = () => page.evaluate(() => {
+    const mesh = window.__FABRIC_APP__.body.legMeshes.find(item =>
+      item.geometry.userData.bodySurface.side === 1);
+    const geometry = mesh.geometry;
+    const info = geometry.userData.bodySurface;
+    const position = geometry.getAttribute('position');
+    const columns = info.angularSegments + 1;
+    let selectedRow = 0, bestError = Infinity;
+    for (let row = 0; row <= info.verticalRows; row++) {
+      let centerZ = 0;
+      for (let column = 0; column < info.angularSegments; column++) {
+        centerZ += position.getZ(row * columns + column);
+      }
+      centerZ /= info.angularSegments;
+      const error = Math.abs(centerZ + 4 - 2.5);
+      if (error < bestError) { bestError = error; selectedRow = row; }
+    }
+    let minX = Infinity, maxX = -Infinity;
+    for (let column = 0; column < info.angularSegments; column++) {
+      const x = position.getX(selectedRow * columns + column);
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+    }
+    return maxX - minX;
+  });
+  const referenceThighWidth = await measureThighSectionWidth();
   const thighControl = page.locator('[aria-label="Thigh width percentage"]');
   await thighControl.evaluate(input => {
     input.value = '110';
@@ -409,6 +435,10 @@ try {
   assert.equal(importedShape.startupFailed, null, 'Imported body shape should rebuild without startup errors');
   assert.equal(importedShape.parameters.thighWidth, 1.1,
     'The imported shape should be active after rebuilding the studio');
+  const parameterizedThighWidth = await measureThighSectionWidth();
+  const thighWidthRatio = parameterizedThighWidth / referenceThighWidth;
+  assert.ok(thighWidthRatio > 1.08 && thighWidthRatio < 1.12,
+    'The imported thigh-width control must change the generated thigh mesh by 10%; got ratio ' + thighWidthRatio);
   assert.equal(importedShape.parameters.abdomenDepth, 1,
     'Parameters omitted from an imported preset should retain reference defaults');
 
