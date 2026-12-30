@@ -383,8 +383,10 @@ function checkSeam(upper, torso) {
     return {width: Math.max(...xs) - Math.min(...xs), depth: Math.max(...ys) - Math.min(...ys)};
   };
   const a = measure(reference), b = measure(variant);
-  within(b.width / a.width, 1.145, 1.155, 'neck width parameter');
-  within(b.depth / a.depth, 0.845, 0.855, 'neck depth parameter');
+  assert.ok(b.width / a.width > 1.145 && b.width / a.width < 1.155,
+    'neck width parameter should scale the neck ring by 15%; got ' + (b.width / a.width));
+  assert.ok(b.depth / a.depth > 0.845 && b.depth / a.depth < 0.855,
+    'neck depth parameter should scale the neck ring by -15%; got ' + (b.depth / a.depth));
   checkTopology(variant, 'parameterized neck');
   reference.dispose();
   variant.dispose();
