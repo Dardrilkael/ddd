@@ -83,7 +83,7 @@ try {
     timeout: 45000
   });
   assert.ok(response && response.status() < 400, 'Fabric Lab page should load successfully');
-  await page.waitForFunction(() => window.__FABRIC_STARTUP__?.bodyFrameRenderedAt !== null,
+  await page.waitForFunction(() => Boolean(window.__FABRIC_STARTUP__ && window.__FABRIC_STARTUP__.bodyFrameRenderedAt !== null),
     null, {timeout: 45000});
   await page.waitForFunction(() => window.__FABRIC_APP_READY__ === true, null, {timeout: 45000});
 

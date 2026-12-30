@@ -61,7 +61,7 @@ function failStartup(error) {
   $('startupFootnote').textContent = 'Open the browser console for the technical details.';
   startupOverlay.classList.add('has-error');
 }
-window.addEventListener('error', event => failStartup(event.error ?? event.message));
+window.addEventListener('error', event => { if (event.error) failStartup(event.error); });
 window.addEventListener('unhandledrejection', event => failStartup(event.reason));
 
 const materialPanel = $('materialPanel');
@@ -847,14 +847,9 @@ renderer.setAnimationLoop(time => {
   if (!structuresDialog.hidden && ++structureUiFrames % 30 === 0) syncStructureMetrics();
   renderer.render(scene, camera);
 });
-const startupNow = performance.now();
-startupMetrics.stages.push({
-  name: startupMetrics.currentStage,
-  durationMs: Number((startupNow - startupMetrics.currentStageStartedAt).toFixed(1))
-});
-startupMetrics.readyAt = Number((startupNow - startupMetrics.startedAt).toFixed(1));
-startupMetrics.ready = true;
 setStartupStage('Studio ready', 100, 'The model, garment tools and simulation are ready.');
+startupMetrics.readyAt = Number((performance.now() - startupMetrics.startedAt).toFixed(1));
+startupMetrics.ready = true;
 window.__FABRIC_APP_READY__ = true;
 startupOverlay.classList.add('is-complete');
 window.setTimeout(() => { startupOverlay.hidden = true; }, 280);
