@@ -20,11 +20,17 @@ function setMaterialPanelOpen(open) {
   materialsToggle.setAttribute('aria-expanded', String(open));
 }
 materialsToggle.addEventListener('click', () => {
-  setMaterialPanelOpen(materialPanel.hidden);
+  const opening = materialPanel.hidden;
+  if (opening) {
+    document.querySelectorAll('.studio-modal[open]').forEach(dialog => dialog.close());
+  }
+  setMaterialPanelOpen(opening);
 });
 $('panelClose').addEventListener('click', () => setMaterialPanelOpen(false));
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !materialPanel.hidden) setMaterialPanelOpen(false);
+  if (event.key !== 'Escape') return;
+  if (!materialPanel.hidden) setMaterialPanelOpen(false);
+  document.querySelectorAll('.studio-modal[open]').forEach(dialog => dialog.close());
 });
 
 renderer.domElement.id = 'scene';
@@ -83,20 +89,28 @@ function syncStructureMetrics() {
     $(id).textContent = Math.round(metrics[key] ?? 0).toLocaleString();
   }
 }
+function closeStudioDialogs(except = null) {
+  for (const [, otherId] of studioDialogs) {
+    const other = $(otherId);
+    if (other !== except && other.open) other.close();
+  }
+}
 for (const [triggerId, dialogId] of studioDialogs) {
   const trigger = $(triggerId), dialog = $(dialogId);
   trigger.addEventListener('click', () => {
-    for (const [, otherId] of studioDialogs) {
-      const other = $(otherId);
-      if (other !== dialog && other.open) other.close();
+    if (dialog.open) {
+      dialog.close();
+      return;
     }
-    if (!dialog.open) dialog.showModal();
+    setMaterialPanelOpen(false);
+    closeStudioDialogs(dialog);
+    // Modeless side panels stay in the top layer without making the 3D scene inert.
+    dialog.show();
+    trigger.setAttribute('aria-expanded', 'true');
     if (dialog === structuresDialog) syncStructureMetrics();
   });
   dialog.querySelector('[data-dialog-close]').addEventListener('click', () => dialog.close());
-  dialog.addEventListener('click', event => {
-    if (event.target === dialog) dialog.close();
-  });
+  dialog.addEventListener('close', () => trigger.setAttribute('aria-expanded', 'false'));
 }
 $('tissueReset').addEventListener('click', () => {
   $('globalElasticity').value = '100';

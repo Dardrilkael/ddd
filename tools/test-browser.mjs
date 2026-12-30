@@ -147,7 +147,16 @@ try {
   }
 
   await page.locator('#tissueOpen').click();
-  assert.ok(await page.locator('#tissueModal').isVisible(), 'Tissue control opens its own modal');
+  assert.ok(await page.locator('#tissueModal').isVisible(), 'Tissue control opens its side panel');
+  const tissuePanelBox = await page.locator('#tissueModal').evaluate(dialog => ({
+    modal: dialog.matches(':modal'),
+    left: dialog.getBoundingClientRect().left,
+    right: dialog.getBoundingClientRect().right
+  }));
+  assert.equal(tissuePanelBox.modal, false, 'Side panel must not make the 3D scene inert');
+  assert.ok(tissuePanelBox.left > 760 && tissuePanelBox.right <= 1200, 'Tissue panel should dock to the right edge');
+  assert.equal(await page.evaluate(() => window.__FABRIC_APP__.controls.enabled), true,
+    'Orbit controls stay enabled while the tissue side panel is open');
   await page.locator('#globalElasticity').evaluate(input => {
     input.value = '150';
     input.dispatchEvent(new Event('input', {bubbles: true}));
@@ -176,6 +185,12 @@ try {
   assert.ok(await page.locator('#poseModal').isVisible(), 'Pose and hand controls open in a separate modal');
   assert.ok(await page.locator('#motionWalk').isVisible());
   assert.ok(await page.locator('#handFingerSliders').isVisible());
+  const posePanelState = await page.locator('#poseModal').evaluate(dialog => ({
+    modal: dialog.matches(':modal'),
+    left: dialog.getBoundingClientRect().left
+  }));
+  assert.equal(posePanelState.modal, false, 'Pose controls also remain modeless');
+  assert.ok(posePanelState.left > 760, 'Pose controls share the side-drawer position');
   await page.locator('[data-dialog-close="poseModal"]').click();
 
   await page.locator('#materials').click();
