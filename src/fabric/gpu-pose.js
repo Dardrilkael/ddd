@@ -374,13 +374,38 @@ export function createGpuPose({THREE, renderer, bodyGroup, parts, bones, data}) 
             && Number.isFinite(value) && value >= count) invalidNeighborIndices++;
         if (Number.isFinite(value)) maxNeighborIndex = Math.max(maxNeighborIndex, value);
       }
+      const firstPass = summarize(mushA);
+      const peakVertex = firstPass.maxVertex;
+      const peakOffset = near.head[peakVertex * 2];
+      const peakDegree = near.head[peakVertex * 2 + 1];
+      const peakNeighbors = [];
+      const nearPixels = near.flat.image.data;
+      const bendPixels = new Float32Array(WIDTH * rows(count) * 4);
+      renderer.readRenderTargetPixels(bend, 0, 0, WIDTH, rows(count), bendPixels);
+      const expectedAverage = [0, 0, 0];
+      for (let k = 0; k < peakDegree; k++) {
+        const neighbor = nearPixels[(peakOffset + k) * 4];
+        const j = Math.round(neighbor);
+        if (k < 12) peakNeighbors.push({index: j, value: Array.from(bendPixels.subarray(j * 4, j * 4 + 4))});
+        for (let c = 0; c < 3; c++) expectedAverage[c] += bendPixels[j * 4 + c] / peakDegree;
+      }
+      const expectedGpuReadback = Array.from(bendPixels.subarray(peakVertex * 4, peakVertex * 4 + 4));
+      const rangeAtPeak = Array.from(ranges.subarray(peakVertex * 4, peakVertex * 4 + 4));
       return {
         rotation: summarize(rotation),
         bend: summarize(bend),
-        relaxA: summarize(mushA),
+        relaxA: firstPass,
         relaxB: summarize(mushB),
         combined: summarize(combined),
         posed: summarize(posed),
+        peakRelaxationVertex: {
+          index: peakVertex,
+          packedRange: rangeAtPeak,
+          cpuRange: [peakOffset, peakDegree],
+          expectedAverageFromGpuBend: expectedAverage,
+          sourceBendValue: expectedGpuReadback,
+          firstTwelveNeighbors: peakNeighbors
+        },
         adjacencyInputs: {
           ranges: rangeStats,
           neighborTexture: neighborStats,
