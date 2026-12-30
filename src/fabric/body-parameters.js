@@ -8,6 +8,12 @@ const REFERENCE_STATURE = 7.68;
 const MIN_SCALE = 0.75;
 const MAX_SCALE = 1.25;
 
+const REGION_PARAMETER_KEYS = Object.freeze({
+  legs: ['hipWidth', 'thighWidth', 'calfWidth', 'legDepth'],
+  'lower-torso': ['torsoWidth', 'torsoDepth', 'waistWidth'],
+  pelvis: ['pelvisWidth', 'pelvisDepth']
+});
+
 export const BODY_PARAMETER_FIELDS = Object.freeze([
   {key: 'torsoWidth', label: 'Torso width', group: 'Torso', min: 75, max: 125, step: 1},
   {key: 'torsoDepth', label: 'Torso depth', group: 'Torso', min: 75, max: 125, step: 1},
@@ -204,6 +210,13 @@ function stitchMorphNormals(geometry, angularSegments, verticalSegments, side = 
 /** Apply one bounded regional cross-section morph before garment construction. */
 export function applyBodyParameterMorph(geometry, input, region, {side = 0, mirrorRow = null} = {}) {
   const parameters = normalizeBodyParameters(input);
+  const regionKeys = REGION_PARAMETER_KEYS[region];
+  if (!regionKeys) throw new RangeError('Unknown body parameter region: ' + region + '.');
+  // The common reference shape is a true fast path: no per-vertex scan or
+  // normal recomputation is needed when all parameters for this region are 1.
+  if (regionKeys.every(key => parameters[key] === 1)) {
+    return {applied: false, changedVertices: 0, maximumDisplacement: 0};
+  }
   const grid = ringGrid(geometry, region);
   if (!grid) return {applied: false, changedVertices: 0, maximumDisplacement: 0};
   const {columns, rows} = grid;

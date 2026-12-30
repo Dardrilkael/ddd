@@ -78,6 +78,12 @@ const original = untouched.getAttribute('position').array.slice();
 const noOp = applyBodyParameterMorph(untouched, DEFAULT_BODY_PARAMETERS, 'legs');
 assert.equal(noOp.applied, false);
 assert.deepEqual([...untouched.getAttribute('position').array], [...original]);
+const irrelevantOnly = ringGeometry(heights);
+const irrelevantOriginal = irrelevantOnly.getAttribute('position').array.slice();
+const irrelevantNoOp = applyBodyParameterMorph(irrelevantOnly, {calfWidth: 1.2}, 'lower-torso');
+assert.equal(irrelevantNoOp.applied, false);
+assert.deepEqual([...irrelevantOnly.getAttribute('position').array], [...irrelevantOriginal]);
+assert.throws(() => applyBodyParameterMorph(irrelevantOnly, {}, 'unknown-region'), /Unknown body parameter region/);
 
 const shaped = ringGeometry(heights);
 const result = applyBodyParameterMorph(shaped, {

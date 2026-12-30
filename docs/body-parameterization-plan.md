@@ -42,6 +42,7 @@ All initial controls use a bounded 0.75–1.25 multiplier range. A value of 100%
 - [x] Match the lower-torso waist influence to the upper torso's normalized-height waist function at the shared seam.
 - [x] Build the inner bridge and waist cap after the corresponding leg/torso surfaces are parameterized.
 - [x] Recompute normals and bounds only for geometries whose parameters differ from 1.0.
+- [x] Add a region-specific reference-shape fast path, avoiding geometry scans when that region remains at its default.
 - [ ] Validate the actual measured body data, including bridge and garment-fit tests, in CI and the local studio.
 - [x] Add synthetic cross-section tests for lower torso and pelvis morphs; measured-data integration remains pending because the local body profile asset is intentionally not committed.
 
