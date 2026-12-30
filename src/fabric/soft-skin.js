@@ -257,6 +257,13 @@ function findLandmarks(meshes, rest, count, rig) {
  * vertex pairs. Written in place: a full-size skin has far too many edges for
  * an argument spread.
  */
+function collectTriangles(geometry, base, out) {
+  const index = geometry.index.array;
+  for (let i = 0; i + 2 < index.length; i += 3) {
+    out.push(base + index[i], base + index[i + 1], base + index[i + 2]);
+  }
+}
+
 function collectEdges(geometry, base, out) {
   const index = geometry.index.array;
   const count = geometry.getAttribute('position').count;
@@ -447,7 +454,11 @@ export function createSoftSkin({
 
   // Adjacency: mesh edges plus the links between coincident seam vertices.
   const links = [];
-  for (const slot of slots) collectEdges(slot.geometry, slot.base, links);
+  const surfaceFaces = [];
+  for (const slot of slots) {
+    collectEdges(slot.geometry, slot.base, links);
+    collectTriangles(slot.geometry, slot.base, surfaceFaces);
+  }
   const edgeCount = links.length / 2;
   collectStitches(buildPointGrid(rest, vertexCount, GRID_CELL), rest, vertexCount, links);
   const linkCount = links.length / 2;
@@ -596,7 +607,7 @@ export function createSoftSkin({
 
   // Whole-body momentum, layered under the fine press and garment response.
   const dynamics = createBodyDynamics(rest, vertexCount, i => TISSUE_NAMES[regionOfVertex[i]],
-    neighbourStart, neighbour);
+    neighbourStart, neighbour, surfaceFaces);
   dynamics.tune(tissue.stiffnessScale, elasticityMultiplier);
   // Momentum and volume offsets on top of the per-vertex layer.
   const bulk = new Float32Array(vertexCount * 3);
