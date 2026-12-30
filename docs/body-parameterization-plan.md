@@ -66,6 +66,7 @@ All 16 initial controls use a bounded 0.75–1.25 multiplier range. A value of 1
 ### Phase 5 — Validation and refinement
 - [ ] Run project checks, syntax checks, body parameter tests, body geometry tests, upper-body tests, bridge tests, and browser coverage.
 - [x] Add shape JSON export/import; imported files are validated before persistence and trigger a full rebuild.
+- [x] Add a real-scene browser workflow test for slider editing, draft export, unsupported-schema rejection, import/rebuild, and measured thigh-width response.
 - Compare default geometry against the branch baseline.
 - Test asymmetric invalid inputs, min/max values, non-finite values, seam continuity, and garment fit after rebuild.
 - Measure startup and frame-rate impact; do not add per-frame parameter work.
