@@ -365,7 +365,7 @@ try {
   await page.locator('#materials').click();
   assert.ok(await page.locator('#materialPanel').isVisible(), 'Body shape editor opens with the material panel');
   await page.locator('#bodyShapeControls > summary').click();
-  assert.equal(await page.locator('#bodyParameterControls input').count(), 16,
+  assert.equal(await page.locator('#bodyParameterControls input').count(), 21,
     'All body region parameters should be exposed as controls');
   const measureThighSectionWidth = () => page.evaluate(() => {
     const mesh = window.__FABRIC_APP__.body.legMeshes.find(item =>

@@ -25,8 +25,9 @@ Give Cloth & Form Studio one validated, persistent body-shape parameter model th
 | Pelvis | `pelvisWidth`, `pelvisDepth` | Pelvic/waist surface proportions |
 | Legs | `hipWidth`, `thighWidth`, `calfWidth`, `legDepth` | Localized bilateral cross-section changes, fading out at the ankle and bridge boundaries |
 | Shoulders and arms | `shoulderWidth`, `armWidth`, `armDepth` | Upper-trunk shoulder envelope and arm cross-section |
+| Head and neck | `neckWidth`, `neckDepth`, `headWidth`, `headDepth`, `headHeight` | Neck cross-section and measured head loft, preserving the neck attachment ring |
 
-All 16 initial controls use a bounded 0.75–1.25 multiplier range. A value of 100% means the current reference shape.
+All 21 initial controls use a bounded 0.75–1.25 multiplier range. A value of 100% means the current reference shape.
 
 ## Implementation phases
 
@@ -77,7 +78,8 @@ All 16 initial controls use a bounded 0.75–1.25 multiplier range. A value of 1
 - Existing model and reference geometry are unchanged at the default parameter values.
 - All supported values are validated and clamped or rejected consistently; corrupt saved data falls back safely to defaults.
 - Lower and upper body respond to the same parameter schema.
-- Parameter changes do not introduce NaN/Infinity vertices, zero-area triangles, broken periodic normals, or detached waist/bridge/ankle boundaries.
+- Parameter changes do not introduce NaN/Infinity vertices, zero-area triangles, broken periodic normals, or detached waist/bridge/ankle/wrist/neck boundaries.
+- [x] Add neck width/depth and head width/depth/height while preserving the neck attachment ring.
 - Garments and soft tissue are constructed after the parameterized body and upper-body rest geometry. CI validates the construction/test paths; the real measured-profile garment fit still needs local verification.
 - No parameter calculations run in the animation loop.
 - The plan is updated as phases are completed and any unsupported dimensions are explicitly documented.

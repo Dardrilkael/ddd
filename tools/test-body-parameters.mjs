@@ -14,10 +14,11 @@ import {
   resetBodyParameters
 } from '../src/fabric/body-parameters.js';
 
-assert.equal(BODY_PARAMETER_FIELDS.length, 16);
+assert.equal(BODY_PARAMETER_FIELDS.length, 21);
 assert.equal(BODY_PARAMETERS_SCHEMA, 'body-parameters-v1');
 assert.deepEqual(BODY_REFERENCE_FRAME, {floorZ: -4.54, stature: 7.68, sourceHeightOffset: 4});
 assert.equal(normalizeBodyParameters({hipWidth: 0.75}).hipWidth, 0.75);
+assert.equal(normalizeBodyParameters({headHeight: 1.25}).headHeight, 1.25);
 assert.equal(normalizeBodyParameters({hipWidth: 1.25}).hipWidth, 1.25);
 assert.deepEqual({...normalizeBodyParameters()}, {...DEFAULT_BODY_PARAMETERS});
 assert.equal(Object.isFrozen(normalizeBodyParameters()), true);

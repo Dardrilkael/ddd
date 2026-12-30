@@ -184,6 +184,29 @@ for (let i = 0; i < headGeometry.index.count; i += 3) {
   assert.ok(b.clone().sub(a).cross(c.clone().sub(a)).length() > 1e-9,
     'head loft has no degenerate triangles');
 }
+const shapedHead = createHeadGeometry(standalone, THREE, {
+  headWidth: 1.2, headDepth: 0.9, headHeight: 1.1
+});
+const defaultHeadWidth = headGeometry.boundingBox.max.x - headGeometry.boundingBox.min.x;
+const shapedHeadWidth = shapedHead.boundingBox.max.x - shapedHead.boundingBox.min.x;
+const defaultHeadDepth = headGeometry.boundingBox.max.y - headGeometry.boundingBox.min.y;
+const shapedHeadDepth = shapedHead.boundingBox.max.y - shapedHead.boundingBox.min.y;
+const defaultHeadHeight = headGeometry.boundingBox.max.z - headGeometry.boundingBox.min.z;
+const shapedHeadHeight = shapedHead.boundingBox.max.z - shapedHead.boundingBox.min.z;
+assert.ok(shapedHeadWidth > defaultHeadWidth * 1.12, 'headWidth should widen the measured head loft');
+assert.ok(shapedHeadDepth < defaultHeadDepth * 0.95, 'headDepth should reduce the measured head depth');
+assert.ok(shapedHeadHeight > defaultHeadHeight * 1.09, 'headHeight should lengthen the measured head loft');
+const standalonePositions = standalone.getAttribute('position');
+const base = standalone.userData.bodySurface.neckRing;
+for (let i = 0; i < base.length; i++) {
+  const j = i * 3, index = base[i];
+  assert.deepEqual(
+    [...shapedHead.getAttribute('position').array.slice(j, j + 3)],
+    [standalonePositions.getX(index), standalonePositions.getY(index), standalonePositions.getZ(index)],
+    'head shape controls must preserve the neck attachment ring'
+  );
+}
+shapedHead.dispose();
 headGeometry.dispose();
 checkTopology(standalone, 'standalone');
 checkShape(standalone);
@@ -347,6 +370,24 @@ function checkSeam(upper, torso) {
     const degrees = THREE.MathUtils.radToDeg(step.angleTo(expected));
     assert.ok(degrees < 3, 'seam tangent ' + c + ' differs by ' + degrees.toFixed(2) + ' degrees');
   }
+}
+
+{
+  const reference = createUpperBodyGeometry();
+  const variant = createUpperBodyGeometry({bodyParameters: {neckWidth: 1.15, neckDepth: 0.85}});
+  const measure = geometry => {
+    const p = geometry.getAttribute('position');
+    const ring = geometry.userData.bodySurface.neckRing;
+    const xs = ring.map(index => p.getX(index));
+    const ys = ring.map(index => p.getY(index));
+    return {width: Math.max(...xs) - Math.min(...xs), depth: Math.max(...ys) - Math.min(...ys)};
+  };
+  const a = measure(reference), b = measure(variant);
+  within(b.width / a.width, 1.145, 1.155, 'neck width parameter');
+  within(b.depth / a.depth, 0.845, 0.855, 'neck depth parameter');
+  checkTopology(variant, 'parameterized neck');
+  reference.dispose();
+  variant.dispose();
 }
 
 for (const f of [0.60, 0.643, 0.68]) {

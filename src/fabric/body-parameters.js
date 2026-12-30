@@ -33,7 +33,12 @@ export const BODY_PARAMETER_FIELDS = Object.freeze([
   {key: 'legDepth', label: 'Leg depth', group: 'Legs', min: 75, max: 125, step: 1},
   {key: 'shoulderWidth', label: 'Shoulder width', group: 'Shoulders & arms', min: 75, max: 125, step: 1},
   {key: 'armWidth', label: 'Arm width', group: 'Shoulders & arms', min: 75, max: 125, step: 1},
-  {key: 'armDepth', label: 'Arm depth', group: 'Shoulders & arms', min: 75, max: 125, step: 1}
+  {key: 'armDepth', label: 'Arm depth', group: 'Shoulders & arms', min: 75, max: 125, step: 1},
+  {key: 'neckWidth', label: 'Neck width', group: 'Head & neck', min: 75, max: 125, step: 1},
+  {key: 'neckDepth', label: 'Neck depth', group: 'Head & neck', min: 75, max: 125, step: 1},
+  {key: 'headWidth', label: 'Head width', group: 'Head & neck', min: 75, max: 125, step: 1},
+  {key: 'headDepth', label: 'Head depth', group: 'Head & neck', min: 75, max: 125, step: 1},
+  {key: 'headHeight', label: 'Head height', group: 'Head & neck', min: 75, max: 125, step: 1}
 ].map(field => Object.freeze(field)));
 
 export const DEFAULT_BODY_PARAMETERS = Object.freeze(Object.fromEntries(

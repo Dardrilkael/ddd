@@ -75,11 +75,15 @@ function trunkPoint(f, angle, H, parameters = DEFAULT_BODY_PARAMETERS) {
   const chest = smoothBetween(BUST.fadeIn[0], BUST.fadeIn[1], f)
     * (1 - smoothBetween(BUST.fadeOut[0], BUST.fadeOut[1], f));
   const shoulder = smoothBetween(L.armpit, L.shoulderJoint, f);
+  const neck = smoothBetween(0.84, 0.94, f);
   const width = parameters.torsoWidth
     * (1 + (parameters.waistWidth - 1) * waist)
     * (1 + (parameters.chestWidth - 1) * chest)
-    * (1 + (parameters.shoulderWidth - 1) * shoulder);
-  const depth = parameters.torsoDepth * (1 + (parameters.chestDepth - 1) * chest);
+    * (1 + (parameters.shoulderWidth - 1) * shoulder)
+    * (1 + (parameters.neckWidth - 1) * neck);
+  const depth = parameters.torsoDepth
+    * (1 + (parameters.chestDepth - 1) * chest)
+    * (1 + (parameters.neckDepth - 1) * neck);
   return [r * Math.sin(angle) * width,
     trunk(f, 1) * H + r * Math.cos(angle) * depth, 0];
 }
@@ -730,7 +734,8 @@ export function createNeckCapGeometry(upper, Three = THREE) {
  * ellipsoid. The centreline offset preserves the jaw's forward lean and the
  * posterior return through the upper cranium.
  */
-export function createHeadGeometry(upper, Three = THREE) {
+export function createHeadGeometry(upper, Three = THREE, bodyParameters = DEFAULT_BODY_PARAMETERS) {
+  const parameters = normalizeBodyParameters(bodyParameters);
   const attribute = upper.getAttribute('position');
   const ring = upper.userData.bodySurface.neckRing;
   const H = upper.userData.bodySurface.stature;
@@ -764,13 +769,18 @@ export function createHeadGeometry(upper, Three = THREE) {
       const angle = -Math.PI + TAU * c / COLUMNS;
       const lateral = Math.sin(angle), forward = Math.cos(angle);
       const radius = radiusAt(profile, angle);
+      // Head-specific width/depth controls fade in above the neck junction so
+      // the first head ring remains exactly coincident with the neck boundary.
+      const headEnvelope = smoothBetween(0.004, 0.04, profile.height);
+      const widthScale = 1 + (parameters.headWidth - 1) * headEnvelope;
+      const depthScale = 1 + (parameters.headDepth - 1) * headEnvelope;
       // Eye sockets are not part of the convex silhouette; retain only a
       // small, controlled recess. Nose and ear projection come from the GLB.
       const eyeSocket = 0.0011 * Math.exp(-0.5 * ((Math.abs(angle) - 0.39) / 0.12) ** 2)
         * Math.exp(-0.5 * ((profile.height - 0.078) / 0.011) ** 2);
-      const x = lateral * radius * H;
-      const y = centerY + (profile.centerOffset + forward * radius - eyeSocket) * H;
-      const z = baseZ + profile.height * H;
+      const x = lateral * radius * H * widthScale;
+      const y = centerY + (profile.centerOffset + forward * radius - eyeSocket) * H * depthScale;
+      const z = baseZ + profile.height * H * parameters.headHeight;
       row.push(positions.length / 3);
       positions.push(x, y, z);
     }
@@ -788,7 +798,8 @@ export function createHeadGeometry(upper, Three = THREE) {
   }
   const crown = positions.length / 3;
   const topProfile = profiles.at(-1);
-  positions.push(0, centerY + topProfile.centerOffset * H, baseZ + 0.128 * H);
+  positions.push(0, centerY + topProfile.centerOffset * H * parameters.headDepth,
+    baseZ + 0.128 * H * parameters.headHeight);
   const top = rows.at(-1);
   for (let c = 0; c < COLUMNS; c++) {
     const d = (c + 1) % COLUMNS;
@@ -804,6 +815,7 @@ export function createHeadGeometry(upper, Three = THREE) {
   geometry.name = 'Parametric head · measured radial loft';
   geometry.userData.bodySurface = {
     kind: 'head-reference-loft', stature: H, neckBaseZ: baseZ,
+    bodyParameters: {...parameters},
     faceDirection: [0, 1, 0], radialSamples: 25,
     profileSource: 'reference-mesh outer hull with Laplacian smoothing',
     facialDetail: 'measured silhouette with subtle eye-socket relief'
@@ -997,7 +1009,10 @@ function attachSdfHands(Three, bodyGroup, bodyGeometry, material) {
  * Arms must be left out of skirt-outline fitting, so body.meshes is untouched.
  */
 export function attachUpperBody({THREE: Three = THREE, body, bodyGroup, material, ...options}) {
-  const geometry = createUpperBodyGeometry({THREE: Three, ...options, seam: readTorsoSeam(body.geometry)});
+  const bodyParameters = normalizeBodyParameters(options.bodyParameters);
+  const geometry = createUpperBodyGeometry({
+    THREE: Three, ...options, bodyParameters, seam: readTorsoSeam(body.geometry)
+  });
   const meshes = [geometry, createNeckCapGeometry(geometry, Three)].map(g => {
     const mesh = new Three.Mesh(g, material);
     mesh.name = g.name;
@@ -1006,7 +1021,7 @@ export function attachUpperBody({THREE: Three = THREE, body, bodyGroup, material
     bodyGroup.add(mesh);
     return mesh;
   });
-  const head = new Three.Mesh(createHeadGeometry(geometry, Three), material);
+  const head = new Three.Mesh(createHeadGeometry(geometry, Three, bodyParameters), material);
   head.name = head.geometry.name;
   head.castShadow = true;
   head.receiveShadow = true;
