@@ -171,7 +171,7 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
     const area = 0.5 * Math.hypot(cx, cy, cz);
     if (!(area > 1e-6)) continue;
     triangleKeys.add(key);
-    triangles.push(a, b, c, area, 1);
+    triangles.push(a, b, c, area);
   }
 
   // Equal average particle mass, with member-count weighting for unusually
@@ -180,7 +180,7 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
   const averageMembers = count / Math.max(1, size);
   for (const node of nodes) inverseMass[node.id] = averageMembers / node.members.length;
   const linkLambda = new Float64Array(links.length / 4);
-  const areaLambda = new Float64Array(triangles.length / 5);
+  const areaLambda = new Float64Array(triangles.length / 4);
 
   // A vertex follows the particles within two steps of its own, over the skin.
   const ring = nodes.map(node => {
@@ -313,7 +313,7 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
     get active() { return active; },
     get size() { return size; },
     get materialLinkCount() { return links.length / 4; },
-    get materialTriangleCount() { return triangles.length / 5; },
+    get materialTriangleCount() { return triangles.length / 4; },
     get materialStrain() { return materialStrain; },
     anchors: anchor,
     tune,
