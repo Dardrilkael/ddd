@@ -417,6 +417,31 @@ assert.throws(() => createUpperBodyGeometry({seam: readTorsoSeam(syntheticTorso(
   assert.equal(cap.visible, true);
 }
 
+{
+  const group = new THREE.Group();
+  const cap = new THREE.Mesh(new THREE.BufferGeometry());
+  cap.geometry.name = 'Parametric waist cap';
+  const body = {geometry: syntheticTorso(0.643), meshes: [cap]};
+  const material = new THREE.MeshBasicMaterial();
+  const upper = attachUpperBody({
+    body, bodyGroup: group, material,
+    bodyParameters: {
+      torsoWidth: 1.2, torsoDepth: 0.85, waistWidth: 0.8,
+      chestWidth: 1.22, chestDepth: 1.2, shoulderWidth: 1.2,
+      armWidth: 1.25, armDepth: 0.75
+    }
+  });
+  checkTopology(upper.mesh.geometry, 'parameter extremes');
+  checkSeam(upper.mesh.geometry, body.geometry);
+  assert.ok(upper.hands.every(hand => Number.isFinite(hand.wristFitRms) && hand.wristFitRms < 0.04),
+    'parameterized arm dimensions must preserve SDF hand registration');
+  assert.ok(upper.hands.every(hand => Number.isFinite(hand.digitFitRms) && hand.digitFitRms < 0.25),
+    'parameterized arm dimensions must preserve digit registration');
+  upper.dispose();
+  material.dispose();
+  assert.equal(group.children.length, 0);
+}
+
 const dataPath = path.resolve(process.argv[2] ?? 'body-surface-data.json');
 if (fs.existsSync(dataPath)) {
   const {createParametricBody} = await import('../src/fabric/parametric-body.js');
