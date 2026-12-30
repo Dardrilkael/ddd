@@ -322,33 +322,73 @@ export function createGpuPose({THREE, renderer, bodyGroup, parts, bones, data}) 
     },
     /** Read per-pass numeric ranges for hardware-driver regression diagnosis. */
     inspect() {
-      const sampleIds = [...new Set([0, 1, Math.floor(count / 2), count - 1])];
-      const summarize = renderTarget => {
-        const pixels = new Float32Array(WIDTH * rows(count) * 4);
-        renderer.readRenderTargetPixels(renderTarget, 0, 0, WIDTH, rows(count), pixels);
-        let min = Infinity, max = -Infinity, maxAbs = 0, nonFinite = 0;
-        for (let i = 0; i < count * 4; i++) {
-          const value = pixels[i];
+      const summarizeArray = (values, stride = 1) => {
+        let min = Infinity, max = -Infinity, maxAbs = 0, nonFinite = 0, maxAt = -1;
+        for (let i = 0; i < values.length; i++) {
+          const value = values[i];
           if (!Number.isFinite(value)) { nonFinite++; continue; }
           min = Math.min(min, value);
           max = Math.max(max, value);
-          maxAbs = Math.max(maxAbs, Math.abs(value));
+          if (Math.abs(value) > maxAbs) { maxAbs = Math.abs(value); maxAt = i; }
         }
         return {
+          length: values.length,
           min: Number.isFinite(min) ? min : null,
           max: Number.isFinite(max) ? max : null,
           maxAbs,
+          maxAt,
           nonFinite,
-          samples: sampleIds.map(i => ({index: i, value: Array.from(pixels.subarray(i * 4, i * 4 + 4))}))
+          samples: maxAt >= 0
+            ? Array.from(values.slice(Math.max(0, maxAt - stride), Math.min(values.length, maxAt + stride + 1)))
+            : []
         };
       };
+      const summarize = renderTarget => {
+        const pixels = new Float32Array(WIDTH * rows(count) * 4);
+        renderer.readRenderTargetPixels(renderTarget, 0, 0, WIDTH, rows(count), pixels);
+        const stats = summarizeArray(pixels.subarray(0, count * 4), 4);
+        const vertex = stats.maxAt >= 0 ? Math.floor(stats.maxAt / 4) : -1;
+        return {
+          ...stats,
+          maxVertex: vertex,
+          maxComponent: stats.maxAt >= 0 ? stats.maxAt % 4 : -1,
+          maxVertexValue: vertex >= 0
+            ? Array.from(pixels.subarray(vertex * 4, vertex * 4 + 4)) : null,
+          nearbyVertices: vertex >= 0
+            ? [vertex - 1, vertex, vertex + 1].filter(i => i >= 0 && i < count)
+              .map(i => ({index: i, value: Array.from(pixels.subarray(i * 4, i * 4 + 4))}))
+            : []
+        };
+      };
+      const ranges = constant.uRanges.image.data;
+      const nearData = constant.uNear.image.data;
+      const neighborStats = summarizeArray(nearData, 4);
+      const rangeStats = summarizeArray(ranges, 4);
+      const maxDegreeEntry = Array.from({length: count}, (_, i) => ({
+        index: i, offset: near.head[i * 2], degree: near.head[i * 2 + 1]
+      })).reduce((best, item) => item.degree > best.degree ? item : best, {index: -1, offset: 0, degree: -1});
+      let invalidNeighborIndices = 0, maxNeighborIndex = -1;
+      for (let i = 0; i < nearData.length; i += 4) {
+        const value = nearData[i];
+        if (i / 4 < near.flat.image.width * near.flat.image.height && i < near.flat.image.data.length
+            && Number.isFinite(value) && value >= count) invalidNeighborIndices++;
+        if (Number.isFinite(value)) maxNeighborIndex = Math.max(maxNeighborIndex, value);
+      }
       return {
         rotation: summarize(rotation),
         bend: summarize(bend),
         relaxA: summarize(mushA),
         relaxB: summarize(mushB),
         combined: summarize(combined),
-        posed: summarize(posed)
+        posed: summarize(posed),
+        adjacencyInputs: {
+          ranges: rangeStats,
+          neighborTexture: neighborStats,
+          maxDegreeEntry,
+          maxNeighborIndex,
+          invalidNeighborIndices,
+          nearFlatEntries: near.flat.image.width * near.flat.image.height
+        }
       };
     }
   };
