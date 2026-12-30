@@ -2,7 +2,6 @@ export const BODY_PARAMETERS_SCHEMA = 'body-parameters-v1';
 export const BODY_PARAMETER_STORAGE_KEY = 'cloth-form.body-parameters.v1';
 
 // Matches the studio-space conversion and stature used by the upper-body seam fit.
-const REFERENCE_SOURCE_HEIGHT_OFFSET = 4;
 const REFERENCE_FLOOR_Z = -4.54;
 const REFERENCE_STATURE = 7.68;
 
@@ -143,8 +142,7 @@ function parameterScales(region, row, rows, centerZ, parameters) {
   if (region === 'lower-torso') {
     // The lower torso's final ring is the upper-body waist seam. Calculate its
     // waist influence from the same normalized height used by trunkPoint().
-    const normalizedHeight = (centerZ + REFERENCE_SOURCE_HEIGHT_OFFSET - REFERENCE_FLOOR_Z)
-      / REFERENCE_STATURE;
+    const normalizedHeight = (centerZ - REFERENCE_FLOOR_Z) / REFERENCE_STATURE;
     const waist = smoothstep(0.60, 0.66, normalizedHeight)
       * (1 - smoothstep(0.70, 0.75, normalizedHeight));
     return {
