@@ -2200,8 +2200,8 @@ function createWaistCapGeometry(Three, torso, config) {
   const segments = 168;
   const ring = 100 * (segments + 1);
   const p = torso.getAttribute('position');
-  const height = p.getZ(ring) + 4;
-  const positions = [0, config.dressCenterZ, height - 4];
+  const height = p.getZ(ring) + BODY_REFERENCE_FRAME.sourceHeightOffset;
+  const positions = [0, config.dressCenterZ, height - BODY_REFERENCE_FRAME.sourceHeightOffset];
   const uvs = [0.5, 0.5];
   const indices = [];
   for (let i = 0; i < segments; i++) {
