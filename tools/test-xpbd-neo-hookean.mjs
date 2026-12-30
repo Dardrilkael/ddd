@@ -60,7 +60,7 @@ const triangleLinks = [
   1, 2, Math.SQRT2, 1,
   0, 2, 1, 1
 ];
-const triangleFaces = [0, 1, 2, 0.5];
+const triangleFaces = [0, 1, 2, 0.5, 1];
 const triangleMass = new Float64Array([1, 1, 1]);
 const before = triangleStrain(triangleHome, triangleDisplacement);
 const measured = solveNeoHookeanXPBD(
