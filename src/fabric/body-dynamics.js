@@ -6,6 +6,8 @@
  * are no per-motion gains. Offsets are in the fitting frame (Z up).
  * Skinning weights depend on position only, so mesh seams cannot tear.
  */
+import {solveNeoHookeanXPBD} from './xpbd-neo-hookean.js';
+
 const CELL = 0.11, SUBSTEPS = 4, INFLUENCES = 4;
 export const UNITS_PER_METRE = 4.5;
 const GRAVITY = 9.81 * UNITS_PER_METRE;
@@ -223,16 +225,10 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
       v[o + 2] += (sag[o + 2] + az - spring * u[o + 2] - drag * v[o + 2]) * h;
       u[o] += v[o] * h; u[o + 1] += v[o + 1] * h; u[o + 2] += v[o + 2] * h;
     }
-    const alpha = 0.0008 * linkCompliance / (h * h);
-    for (let l = 0; l < links.length; l += 3) {
-      const a = links[l] * 3, b = links[l + 1] * 3;
-      const x = home[b] + u[b] - home[a] - u[a], y = home[b + 1] + u[b + 1] - home[a + 1] - u[a + 1];
-      const z = home[b + 2] + u[b + 2] - home[a + 2] - u[a + 2];
-      const length = Math.sqrt(x * x + y * y + z * z) || 1;
-      const s = (length - links[l + 2]) / (2 + alpha) / length;
-      u[a] += x * s; u[a + 1] += y * s; u[a + 2] += z * s;
-      u[b] -= x * s; u[b + 1] -= y * s; u[b + 2] -= z * s;
-    }
+    // Edge-based compressible Neo-Hookean strain constraints, projected with XPBD.
+    // The log strain and tangent stiffness resist compression and extension;
+    // compliance keeps the solve stable across frame rates and tissue scales.
+    solveNeoHookeanXPBD(u, home, links, h, linkCompliance, 3);
     let energy = 0;
     for (let n = 0; n < size; n++) {
       const i = n * 3;
