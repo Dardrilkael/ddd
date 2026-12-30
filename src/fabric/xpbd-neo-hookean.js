@@ -15,10 +15,11 @@ const MAX_STRETCH = 4;
 const SHEAR_MODULUS = 1.0;
 const BULK_MODULUS = 0.35;
 
-export function solveNeoHookeanXPBD(displacement, home, links, dt, complianceScale = 1, iterations = 3) {
+export function solveNeoHookeanXPBD(displacement, home, links, dt, complianceScale = 1, iterations = 3, lambda = null) {
   if (!(dt > 0) || !links.length) return 0;
   const count = links.length / 3;
-  const lambda = new Float64Array(count);
+  const multipliers = lambda && lambda.length === count ? lambda : new Float64Array(count);
+  multipliers.fill(0);
   let maxStrain = 0;
   for (let iteration = 0; iteration < iterations; iteration++) {
     for (let link = 0; link < links.length; link += 3) {
@@ -39,8 +40,8 @@ export function solveNeoHookeanXPBD(displacement, home, links, dt, complianceSca
       // prevent singular constraints when a link is severely compressed.
       const compliance = complianceScale / Math.max(0.05, tangent * restLength * restLength);
       const alpha = compliance / (dt * dt);
-      const deltaLambda = (-strain - alpha * lambda[id]) / (2 / (length * length) + alpha);
-      lambda[id] += deltaLambda;
+      const deltaLambda = (-strain - alpha * multipliers[id]) / (2 / (length * length) + alpha);
+      multipliers[id] += deltaLambda;
       const gx = x / (length * length), gy = y / (length * length), gz = z / (length * length);
       displacement[a] -= gx * deltaLambda;
       displacement[a + 1] -= gy * deltaLambda;
