@@ -21,16 +21,14 @@ function setMaterialPanelOpen(open) {
 }
 materialsToggle.addEventListener('click', () => {
   const opening = materialPanel.hidden;
-  if (opening) {
-    document.querySelectorAll('.studio-modal[open]').forEach(dialog => dialog.close());
-  }
+  if (opening) closeStudioDialogs();
   setMaterialPanelOpen(opening);
 });
 $('panelClose').addEventListener('click', () => setMaterialPanelOpen(false));
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return;
   if (!materialPanel.hidden) setMaterialPanelOpen(false);
-  document.querySelectorAll('.studio-modal[open]').forEach(dialog => dialog.close());
+  closeStudioDialogs();
 });
 
 renderer.domElement.id = 'scene';
@@ -90,27 +88,32 @@ function syncStructureMetrics() {
   }
 }
 function closeStudioDialogs(except = null) {
-  for (const [, otherId] of studioDialogs) {
+  for (const [triggerId, otherId] of studioDialogs) {
     const other = $(otherId);
-    if (other !== except && other.open) other.close();
+    if (other !== except && !other.hidden) {
+      other.hidden = true;
+      $(triggerId).setAttribute('aria-expanded', 'false');
+    }
   }
 }
 for (const [triggerId, dialogId] of studioDialogs) {
   const trigger = $(triggerId), dialog = $(dialogId);
   trigger.addEventListener('click', () => {
-    if (dialog.open) {
-      dialog.close();
+    if (!dialog.hidden) {
+      dialog.hidden = true;
+      trigger.setAttribute('aria-expanded', 'false');
       return;
     }
     setMaterialPanelOpen(false);
     closeStudioDialogs(dialog);
-    // Modeless side panels stay in the top layer without making the 3D scene inert.
-    dialog.show();
+    dialog.hidden = false;
     trigger.setAttribute('aria-expanded', 'true');
     if (dialog === structuresDialog) syncStructureMetrics();
   });
-  dialog.querySelector('[data-dialog-close]').addEventListener('click', () => dialog.close());
-  dialog.addEventListener('close', () => trigger.setAttribute('aria-expanded', 'false'));
+  dialog.querySelector('[data-dialog-close]').addEventListener('click', () => {
+    dialog.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+  });
 }
 $('tissueReset').addEventListener('click', () => {
   $('globalElasticity').value = '100';
@@ -730,7 +733,7 @@ renderer.setAnimationLoop(time => {
   fabric.softSkin.drive(joints.motion, dt);
   fabric.setPose(joints.posedBody);
   fabric.step(dt);
-  if (structuresDialog.open && ++structureUiFrames % 30 === 0) syncStructureMetrics();
+  if (!structuresDialog.hidden && ++structureUiFrames % 30 === 0) syncStructureMetrics();
   renderer.render(scene, camera);
 });
 window.__FABRIC_APP_READY__ = true;

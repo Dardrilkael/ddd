@@ -148,12 +148,16 @@ try {
 
   await page.locator('#tissueOpen').click();
   assert.ok(await page.locator('#tissueModal').isVisible(), 'Tissue control opens its side panel');
-  const tissuePanelBox = await page.locator('#tissueModal').evaluate(dialog => ({
-    modal: dialog.matches(':modal'),
-    left: dialog.getBoundingClientRect().left,
-    right: dialog.getBoundingClientRect().right
+  const tissuePanelBox = await page.locator('#tissueModal').evaluate(panel => ({
+    role: panel.getAttribute('role'),
+    ariaModal: panel.getAttribute('aria-modal'),
+    hidden: panel.hidden,
+    left: panel.getBoundingClientRect().left,
+    right: panel.getBoundingClientRect().right
   }));
-  assert.equal(tissuePanelBox.modal, false, 'Side panel must not make the 3D scene inert');
+  assert.equal(tissuePanelBox.role, 'dialog', 'Tissue drawer keeps dialog semantics');
+  assert.equal(tissuePanelBox.ariaModal, 'false', 'Tissue drawer is explicitly non-modal');
+  assert.equal(tissuePanelBox.hidden, false, 'Tissue drawer is shown without native dialog top-layer state');
   assert.ok(tissuePanelBox.left > 760 && tissuePanelBox.right <= 1200, 'Tissue panel should dock to the right edge');
   assert.equal(await page.evaluate(() => window.__FABRIC_APP__.controls.enabled), true,
     'Orbit controls stay enabled while the tissue side panel is open');
@@ -185,12 +189,36 @@ try {
   assert.ok(await page.locator('#poseModal').isVisible(), 'Pose and hand controls open in a separate modal');
   assert.ok(await page.locator('#motionWalk').isVisible());
   assert.ok(await page.locator('#handFingerSliders').isVisible());
-  const posePanelState = await page.locator('#poseModal').evaluate(dialog => ({
-    modal: dialog.matches(':modal'),
-    left: dialog.getBoundingClientRect().left
+  const posePanelState = await page.locator('#poseModal').evaluate(panel => ({
+    role: panel.getAttribute('role'),
+    ariaModal: panel.getAttribute('aria-modal'),
+    hidden: panel.hidden,
+    left: panel.getBoundingClientRect().left
   }));
-  assert.equal(posePanelState.modal, false, 'Pose controls also remain modeless');
+  assert.equal(posePanelState.role, 'dialog');
+  assert.equal(posePanelState.ariaModal, 'false');
+  assert.equal(posePanelState.hidden, false, 'Pose drawer is visible and interactive');
   assert.ok(posePanelState.left > 760, 'Pose controls share the side-drawer position');
+
+  // Exercise actual pointer input inside the drawer, not only DOM visibility.
+  await page.locator('#motionWave').click();
+  await page.waitForFunction(() => window.__FABRIC_APP__.joints.pose.rightShoulder > 0.5,
+    null, {timeout: 5000});
+  await page.locator('.hand-controls > summary').click();
+  assert.equal(await page.locator('.hand-controls').evaluate(details => details.open), false,
+    'Hand articulation disclosure receives mouse clicks');
+  await page.locator('.hand-controls > summary').click();
+  assert.equal(await page.locator('.hand-controls').evaluate(details => details.open), true,
+    'Hand articulation disclosure can be reopened');
+  await page.locator('#handSide').selectOption('left');
+  await page.locator('#handGesture').selectOption('fist');
+  await page.locator('#applyHandGesture').click();
+  assert.equal(await page.evaluate(() => window.__FABRIC_APP__.handMotion.snapshot('left').gesture),
+    'fist', 'Hand gesture button receives mouse clicks and updates the hand rig');
+  assert.match(await page.locator('#fabricStatus').textContent(), /Fist gesture applied/);
+  await page.locator('#poseReset').click();
+  assert.equal(await page.evaluate(() => window.__FABRIC_APP__.handMotion.snapshot('left').gesture),
+    'relaxed', 'Pose reset button also receives mouse clicks');
   await page.locator('[data-dialog-close="poseModal"]').click();
 
   await page.locator('#materials').click();

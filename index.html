@@ -271,7 +271,7 @@
     </div>
   </nav>
 
-  <dialog id="tissueModal" class="studio-modal" aria-labelledby="tissueModalTitle">
+  <aside id="tissueModal" class="studio-modal" role="dialog" aria-modal="false" aria-labelledby="tissueModalTitle" hidden>
     <div class="modal-heading">
       <div>
         <p class="eyebrow">BODY MECHANICS</p>
@@ -291,9 +291,9 @@
     </label>
     <p class="modal-help">Elasticity changes how readily tissue yields under pressure. Firmness changes how strongly the skin returns toward its resting shape.</p>
     <button class="wide-button" type="button" id="tissueReset">Reset tissue controls</button>
-  </dialog>
+  </aside>
 
-  <dialog id="structuresModal" class="studio-modal" aria-labelledby="structuresModalTitle">
+  <aside id="structuresModal" class="studio-modal" role="dialog" aria-modal="false" aria-labelledby="structuresModalTitle" hidden>
     <div class="modal-heading">
       <div>
         <p class="eyebrow">SPARSE FORCE NETWORK</p>
@@ -310,9 +310,9 @@
       <div><span>Active internal masses</span><output id="activeInternalNodesValue">—</output></div>
     </div>
     <p class="modal-help">Fascia and ligaments resist directional stretching. Internal masses have independent damping and restoring forces, coupled bidirectionally to the skin.</p>
-  </dialog>
+  </aside>
 
-  <dialog id="poseModal" class="studio-modal pose-modal" aria-labelledby="poseModalTitle">
+  <aside id="poseModal" class="studio-modal pose-modal" role="dialog" aria-modal="false" aria-labelledby="poseModalTitle" hidden>
     <div class="modal-heading">
       <div>
         <p class="eyebrow">ARTICULATION</p>
@@ -369,7 +369,7 @@
             </details>
           </section>
     </div>
-  </dialog>
+  </aside>
 
   <footer class="dock">
     <button id="materials" class="materials-button" type="button" aria-controls="materialPanel" aria-expanded="false">
