@@ -180,6 +180,18 @@ try {
 
   await page.locator('#materials').click();
   assert.ok(await page.locator('#materialPanel').isVisible(), 'Materials control should open the panel');
+  assert.ok(await page.locator('#regionalSkin').isVisible(), 'Regional skin controls are available in the materials panel');
+  assert.ok(await page.locator('#regionalSkin').evaluate(details => details.open), 'Regional controls should be expanded by default');
+  assert.ok(await page.locator('label[for="skinNipples"]').count() === 0, 'Slider remains nested in its accessible label');
+  await page.locator('#skinNipples').evaluate(input => {
+    input.value = '1.5';
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+  });
+  assert.equal(await page.locator('#skinNipplesValue').textContent(), '1.50', 'Regional skin slider readout follows its value');
+  await page.locator('#skinNipples').evaluate(input => {
+    input.value = '1';
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+  });
 
   await page.selectOption('#skirtCut', 'aLine');
   await page.selectOption('#skirtMaterial', 'satin');

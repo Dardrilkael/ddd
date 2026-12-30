@@ -27,185 +27,248 @@
     </header>
 
   <aside id="materialPanel" class="material-panel" aria-labelledby="panelTitle" hidden>
-    <div class="panel-title">
-      <div>
-        <p class="eyebrow">MATERIAL WORKSPACE</p>
-        <h1 id="panelTitle">Fabric settings</h1>
+    <div class="panel-head">
+      <div class="panel-title">
+        <div>
+          <p class="eyebrow">WORKSPACE / EDITOR</p>
+          <h1 id="panelTitle">Materials &amp; appearance</h1>
+        </div>
+        <button id="panelClose" class="x" type="button" aria-label="Close material settings">×</button>
       </div>
-      <button id="panelClose" class="x" type="button" aria-label="Close material settings">×</button>
+      <p class="subtitle">Shape the look, feel and response of the scene.</p>
+      <div class="panel-note"><span class="status-dot"></span><span>Changes apply live to the model</span></div>
     </div>
-    <p class="subtitle">Garment construction · drape · stretch · repair</p>
 
-    <section class="group">
-      <h2>Garments</h2>
+    <section class="group setup-group" aria-labelledby="setupTitle">
+      <div class="group-heading">
+        <div><p class="section-index">01 / SETUP</p><h2 id="setupTitle">Garment setup</h2></div>
+        <span class="section-tag">QUICK START</span>
+      </div>
       <div class="button-row garments">
         <button id="skirtToggle" type="button" aria-pressed="true">Hide skirt</button>
         <button id="legwearToggle" type="button" aria-pressed="false">Show legwear</button>
       </div>
-      <label class="field">
-        <span>Body model</span>
-        <select id="bodyModel"></select>
-      </label>
-      <label class="field">
-        <span>Skirt cut</span>
-        <select id="skirtCut">
-          <option value="pleated">Pleated skirt</option>
-          <option value="aLine">A-line skirt</option>
-          <option value="straight">Straight skirt</option>
-        </select>
-      </label>
-      <label class="field">
-        <span>Skirt fabric</span>
-        <select id="skirtMaterial">
-          <option value="twill">Twill</option>
-          <option value="cottonJacquard">Cotton jacquard</option>
-          <option value="satin">Satin</option>
-          <option value="knit">Knit</option>
-          <option value="modalCrepe">Modal crepe</option>
-        </select>
-      </label>
-    </section>
-
-    <section class="group settings">
-      <h2>Simulation</h2>
-      <label class="range-field">
-        <span>Wind <output id="windValue">55%</output></span>
-        <input id="wind" type="range" min="0" max="100" value="55">
-      </label>
-      <label class="range-field">
-        <span>Yarn thickness <output id="denierValue">20</output></span>
-        <input id="denier" type="range" min="5" max="100" value="20">
-      </label>
-      <label class="range-field">
-        <span>Elasticity <output id="elasticityValue">65</output></span>
-        <input id="elasticity" type="range" min="0" max="100" value="65">
-      </label>
-      <label class="field">
-        <span>Touch</span>
-        <select id="touchTool"><option value="hand">Hand</option><option value="finger">Fingertip</option></select>
-      </label>
-      <button type="button" id="bounceBody">Bounce body</button>
-      <button type="button" id="tetAbdomen" aria-pressed="false">Volume abdomen: off</button>
-      <button type="button" id="handContact" aria-pressed="false">Hand contact: off</button>
-      <label class="field">
-        <span>Skin texture</span>
-        <select id="skinSource">
-          <option value="procedural">Generated</option>
-          <option value="full">Unwrapped image</option>
-          <option value="image">Tiled image</option>
-        </select>
-      </label>
-      <input id="skinFile" type="file" accept="image/*" aria-label="Skin image file">
-      <button type="button" id="skinTemplate">Download UV template</button>
-      <button type="button" id="paintMode" aria-pressed="false">Paint mode: off</button>
-      <label class="field">
-        <span>Paint colour</span>
-        <input id="paintColor" type="color" value="#a0655a">
-      </label>
-      <label class="range-field">
-        <span>Brush size</span>
-        <input id="paintSize" type="range" min="0.01" max="0.3" step="0.01" value="0.05">
-      </label>
-      <button type="button" id="paintSave">Download painted PNG</button>
-      <button type="button" id="markMode" aria-pressed="false">Mark mode: off</button>
-      <label class="field">
-        <span>Mark colour</span>
-        <select id="markColor">
-          <option value="#ff2020">Red</option>
-          <option value="#2060ff">Blue</option>
-          <option value="#20c040">Green</option>
-          <option value="#ffe020">Yellow</option>
-        </select>
-      </label>
-      <label class="range-field">
-        <span>Mark size</span>
-        <input id="markSize" type="range" min="0.02" max="0.2" step="0.01" value="0.05">
-      </label>
-      <div class="button-row three">
-        <button type="button" id="markUndo">Undo mark</button>
-        <button type="button" id="markClear">Clear marks</button>
-        <button type="button" id="markSave">Save marks</button>
-      </div>
-      <label class="range-field">
-        <span>Image scale</span>
-        <input id="skinScale" type="range" min="0.25" max="4" step="0.25" value="1">
-      </label>
-      <label class="field">
-        <span>Skin tone</span>
-        <input id="skinTone" type="color" value="#c89478">
-      </label>
-      <label class="range-field">
-        <span>Skin roughness</span>
-        <input id="skinRoughness" type="range" min="0.35" max="0.9" step="0.01" value="0.62">
-      </label>
-      <label class="range-field">
-        <span>Redness</span>
-        <input id="skinRedness" type="range" min="0" max="2" step="0.05" value="1">
-      </label>
-      <label class="range-field">
-        <span>Mottling</span>
-        <input id="skinMottling" type="range" min="0" max="2" step="0.05" value="1">
-      </label>
-      <label class="range-field">
-        <span>Pore relief</span>
-        <input id="skinPoreRelief" type="range" min="0" max="2" step="0.05" value="1">
-      </label>
-      <label class="range-field">
-        <span>Hand veins</span>
-        <input id="skinVeins" type="range" min="0" max="2" step="0.05" value="0.8">
-      </label>
-      <label class="range-field">
-        <span>Knees and elbows</span>
-        <input id="skinJoints" type="range" min="0" max="2" step="0.05" value="0.5">
-      </label>
-      <label class="range-field">
-        <span>Areola and nipple detail</span>
-        <input id="skinNipples" type="range" min="0" max="2" step="0.05" value="1">
-      </label>
-      <label class="range-field">
-        <span>Palms and soles</span>
-        <input id="skinPalms" type="range" min="0" max="2" step="0.05" value="0.5">
-      </label>
-      <label class="range-field">
-        <span>Joint creases</span>
-        <input id="skinCreases" type="range" min="0" max="2" step="0.1" value="1">
-      </label>
-      <label class="range-field">
-        <span>Sun spots</span>
-        <input id="skinSunSpots" type="range" min="0" max="1" step="0.05" value="0.4">
-      </label>
-      <div class="button-row">
-        <button type="button" id="skinSave">Save skin</button>
-        <button type="button" id="skinReset">Reset skin</button>
-      </div>
-      <label class="field">
-        <span>Load skin</span>
-        <input id="skinLoad" type="file" accept=".json,application/json">
-      </label>
-    </section>
-
-    <section class="group">
-      <h2>Camera</h2>
-      <div class="button-row three">
-        <button id="viewFront" type="button">Front</button>
-        <button id="viewThreeQuarter" type="button">3/4</button>
-        <button id="viewFull" type="button">Full view</button>
+      <div class="setup-grid">
+        <label class="field stacked">
+          <span>Body model</span>
+          <select id="bodyModel"></select>
+        </label>
+        <label class="field stacked">
+          <span>Skirt cut</span>
+          <select id="skirtCut">
+            <option value="pleated">Pleated skirt</option>
+            <option value="aLine">A-line skirt</option>
+            <option value="straight">Straight skirt</option>
+          </select>
+        </label>
+        <label class="field stacked field-wide">
+          <span>Fabric preset</span>
+          <select id="skirtMaterial">
+            <option value="twill">Twill</option>
+            <option value="cottonJacquard">Cotton jacquard</option>
+            <option value="satin">Satin</option>
+            <option value="knit">Knit</option>
+            <option value="modalCrepe">Modal crepe</option>
+          </select>
+        </label>
       </div>
     </section>
 
-    <section class="group">
-      <h2>Scene</h2>
-      <button id="exportScene" class="wide-button" type="button">Export scene JSON ↗</button>
-      <label class="debug-toggle"><input id="showMarkers" type="checkbox"> Show rig markers</label>
-    </section>
+    <details class="control-section" id="fabricControls">
+      <summary>
+        <span class="section-symbol">01</span>
+        <span class="summary-copy">Fabric behavior<small>Wind, stretch and touch response</small></span>
+        <span class="summary-chevron">⌄</span>
+      </summary>
+      <div class="accordion-body">
+        <label class="range-field">
+          <span>Wind <output id="windValue">55%</output></span>
+          <input id="wind" type="range" min="0" max="100" value="55">
+        </label>
+        <label class="range-field">
+          <span>Yarn thickness <output id="denierValue">20</output></span>
+          <input id="denier" type="range" min="5" max="100" value="20">
+        </label>
+        <label class="range-field">
+          <span>Elasticity <output id="elasticityValue">65</output></span>
+          <input id="elasticity" type="range" min="0" max="100" value="65">
+        </label>
+        <label class="field">
+          <span>Touch tool</span>
+          <select id="touchTool"><option value="hand">Hand</option><option value="finger">Fingertip</option></select>
+        </label>
+        <div class="button-row utility-buttons">
+          <button type="button" id="bounceBody">Bounce body</button>
+          <button type="button" id="tetAbdomen" aria-pressed="false">Volume abdomen: off</button>
+        </div>
+        <button type="button" id="handContact" class="wide-button" aria-pressed="false">Hand contact: off</button>
+      </div>
+    </details>
 
-    <p class="interaction-note">Use the scene for ordinary apparel prototyping. Drag cloth panels to pin and move the fabric; press and drag the bare skin to feel the soft tissue give under a fingertip; orbit the background to inspect the fit from different angles.</p>
-  </aside>
+    <details class="control-section" id="skinAppearance">
+      <summary>
+        <span class="section-symbol">02</span>
+        <span class="summary-copy">Skin appearance<small>Texture source, tone and surface finish</small></span>
+        <span class="summary-chevron">⌄</span>
+      </summary>
+      <div class="accordion-body">
+        <label class="field">
+          <span>Texture source</span>
+          <select id="skinSource">
+            <option value="procedural">Generated skin</option>
+            <option value="full">Unwrapped image</option>
+            <option value="image">Tiled image</option>
+          </select>
+        </label>
+        <label class="field file-field">
+          <span>Texture image</span>
+          <input id="skinFile" type="file" accept="image/*" aria-label="Skin image file">
+        </label>
+        <label class="field">
+          <span>Skin tone</span>
+          <input id="skinTone" type="color" value="#c89478">
+        </label>
+        <label class="range-field">
+          <span>Roughness <output id="skinRoughnessValue">0.62</output></span>
+          <input id="skinRoughness" type="range" min="0.35" max="0.9" step="0.01" value="0.62">
+        </label>
+        <label class="range-field">
+          <span>Redness <output id="skinRednessValue">1.00</output></span>
+          <input id="skinRedness" type="range" min="0" max="2" step="0.05" value="1">
+        </label>
+        <label class="range-field">
+          <span>Mottling <output id="skinMottlingValue">1.00</output></span>
+          <input id="skinMottling" type="range" min="0" max="2" step="0.05" value="1">
+        </label>
+        <label class="range-field">
+          <span>Pore relief <output id="skinPoreReliefValue">1.00</output></span>
+          <input id="skinPoreRelief" type="range" min="0" max="2" step="0.05" value="1">
+        </label>
+        <label class="range-field">
+          <span>Image scale <output id="skinScaleValue">1.00</output></span>
+          <input id="skinScale" type="range" min="0.25" max="4" step="0.25" value="1">
+        </label>
+        <div class="button-row">
+          <button type="button" id="skinSave" class="button-primary">Save skin preset</button>
+          <button type="button" id="skinReset">Reset</button>
+        </div>
+        <label class="field file-field">
+          <span>Load skin preset</span>
+          <input id="skinLoad" type="file" accept=".json,application/json">
+        </label>
+      </div>
+    </details>
 
-  <nav class="modal-launchers" aria-label="Studio control dialogs">
-    <button id="tissueOpen" type="button" aria-haspopup="dialog" aria-controls="tissueModal">Tissue</button>
-    <button id="structuresOpen" type="button" aria-haspopup="dialog" aria-controls="structuresModal">Structures</button>
-    <button id="poseOpen" type="button" aria-haspopup="dialog" aria-controls="poseModal">Pose &amp; hands</button>
+    <details class="control-section" id="regionalSkin" open>
+      <summary>
+        <span class="section-symbol">03</span>
+        <span class="summary-copy">Regional skin detail<small>Adjust local color and surface characteristics</small></span>
+        <span class="summary-chevron">⌄</span>
+      </summary>
+      <div class="accordion-body">
+        <p class="section-description">Each region is tuned independently. Changes are procedural and follow the body when it moves.</p>
+        <div class="region-grid">
+          <label class="range-field region-control">
+            <span>Knees &amp; elbows <output id="skinJointsValue">0.50</output></span>
+            <input id="skinJoints" type="range" min="0" max="2" step="0.05" value="0.5">
+          </label>
+          <label class="range-field region-control">
+            <span>Areola &amp; nipple <output id="skinNipplesValue">1.00</output></span>
+            <input id="skinNipples" type="range" min="0" max="2" step="0.05" value="1">
+          </label>
+          <label class="range-field region-control">
+            <span>Palms &amp; soles <output id="skinPalmsValue">0.50</output></span>
+            <input id="skinPalms" type="range" min="0" max="2" step="0.05" value="0.5">
+          </label>
+          <label class="range-field region-control">
+            <span>Joint creases <output id="skinCreasesValue">1.00</output></span>
+            <input id="skinCreases" type="range" min="0" max="2" step="0.1" value="1">
+          </label>
+          <label class="range-field region-control">
+            <span>Hand veins <output id="skinVeinsValue">0.80</output></span>
+            <input id="skinVeins" type="range" min="0" max="2" step="0.05" value="0.8">
+          </label>
+          <label class="range-field region-control">
+            <span>Sun spots <output id="skinSunSpotsValue">0.40</output></span>
+            <input id="skinSunSpots" type="range" min="0" max="1" step="0.05" value="0.4">
+          </label>
+        </div>
+      </div>
+    </details>
+
+    <details class="control-section" id="paintControls">
+      <summary>
+        <span class="section-symbol">04</span>
+        <span class="summary-copy">Paint &amp; markings<small>Hand-paint the UV skin or add test marks</small></span>
+        <span class="summary-chevron">⌄</span>
+      </summary>
+      <div class="accordion-body">
+        <button type="button" id="skinTemplate" class="wide-button">Download UV template</button>
+        <div class="tool-card">
+          <div class="tool-card-heading"><strong>Skin painting</strong><span>UV texture</span></div>
+          <button type="button" id="paintMode" class="wide-button" aria-pressed="false">Paint mode: off</button>
+          <label class="field">
+            <span>Paint colour</span>
+            <input id="paintColor" type="color" value="#a0655a">
+          </label>
+          <label class="range-field">
+            <span>Brush size <output id="paintSizeValue">0.05</output></span>
+            <input id="paintSize" type="range" min="0.01" max="0.3" step="0.01" value="0.05">
+          </label>
+          <button type="button" id="paintSave" class="wide-button">Download painted PNG</button>
+        </div>
+        <div class="tool-card">
+          <div class="tool-card-heading"><strong>Reference marks</strong><span>Viewport overlay</span></div>
+          <button type="button" id="markMode" class="wide-button" aria-pressed="false">Mark mode: off</button>
+          <label class="field">
+            <span>Mark colour</span>
+            <select id="markColor">
+              <option value="#ff2020">Red</option>
+              <option value="#2060ff">Blue</option>
+              <option value="#20c040">Green</option>
+              <option value="#ffe020">Yellow</option>
+            </select>
+          </label>
+          <label class="range-field">
+            <span>Mark size <output id="markSizeValue">0.05</output></span>
+            <input id="markSize" type="range" min="0.02" max="0.2" step="0.01" value="0.05">
+          </label>
+          <div class="button-row three">
+            <button type="button" id="markUndo">Undo</button>
+            <button type="button" id="markClear">Clear</button>
+            <button type="button" id="markSave">Save marks</button>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <details class="control-section" id="viewControls">
+      <summary>
+        <span class="section-symbol">05</span>
+        <span class="summary-copy">View &amp; scene<small>Camera angles, diagnostics and export</small></span>
+        <span class="summary-chevron">⌄</span>
+      </summary>
+      <div class="accordion-body">
+        <div class="button-row three view-buttons">
+          <button id="viewFront" type="button">Front</button>
+          <button id="viewThreeQuarter" type="button">3/4 view</button>
+          <button id="viewFull" type="button">Full body</button>
+        </div>
+        <button id="exportScene" class="wide-button" type="button">Export scene JSON</button>
+        <label class="debug-toggle"><input id="showMarkers" type="checkbox"> Show rig markers</label>
+      </div>
+    </details>
+
+    <p class="interaction-note"><strong>Viewport tips</strong> Orbit by dragging the background, zoom with the scroll wheel, drag fabric to move it, or press the bare skin to test its response.</p>
+  </aside>e>
+
+  <nav class="modal-launchers" aria-label="Advanced control workspaces">
+    <span class="launcher-label">ADVANCED CONTROLS</span>
+    <div class="launcher-buttons">
+      <button id="tissueOpen" type="button" aria-haspopup="dialog" aria-controls="tissueModal"><span class="launcher-dot"></span>Tissue</button>
+      <button id="structuresOpen" type="button" aria-haspopup="dialog" aria-controls="structuresModal"><span class="launcher-dot"></span>Structures</button>
+      <button id="poseOpen" type="button" aria-haspopup="dialog" aria-controls="poseModal"><span class="launcher-dot"></span>Pose &amp; hands</button>
+    </div>
   </nav>
 
   <dialog id="tissueModal" class="studio-modal" aria-labelledby="tissueModalTitle">
@@ -311,7 +374,7 @@
   <footer class="dock">
     <button id="materials" class="materials-button" type="button" aria-controls="materialPanel" aria-expanded="false">
       <span class="chip" aria-hidden="true"></span>
-      <span class="materials-copy"><small>FABRIC CONTROLS</small><b>Materials & simulation</b></span>
+      <span class="materials-copy"><small>EDIT THE SCENE</small><b>Materials &amp; skin</b></span>
       <span class="chevron" aria-hidden="true">⌃</span>
     </button>
     <div class="tools" aria-label="Fabric actions">
@@ -321,8 +384,8 @@
     </div>
   </footer>
 
-  <div id="scene-hint">Drag fabric or press the skin to interact · drag the background to orbit · scroll to zoom</div>
-  <div id="fabricStatus" class="stage-toast" role="status" aria-live="polite">Drag the skirt hem or legwear to interact.</div>
+  <div id="scene-hint"><span class="hint-key">DRAG</span> fabric or skin <span class="hint-separator">·</span> orbit background <span class="hint-separator">·</span> scroll to zoom</div>
+  <div id="fabricStatus" class="stage-toast" role="status" aria-live="polite">Scene ready · drag fabric or press the skin to interact.</div>
 
   <script type="module" src="./src/fabric/main.js"></script>
   <script>

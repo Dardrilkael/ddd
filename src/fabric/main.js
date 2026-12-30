@@ -172,16 +172,30 @@ $('markSave').addEventListener('click', () => {
   link.download = 'skin-marks.json';
   link.click();
 });
-document.getElementById('skinScale').addEventListener('input', event => skin.setScale(Number(event.target.value)));
+document.getElementById('skinScale').addEventListener('input', event => {
+  const value = Number(event.target.value);
+  skin.setScale(value);
+  $('skinScaleValue').textContent = value.toFixed(2);
+});
 const skinInputs = {tone: 'skinTone', roughness: 'skinRoughness', redness: 'skinRedness',
   mottling: 'skinMottling', poreRelief: 'skinPoreRelief',
   veins: 'skinVeins', joints: 'skinJoints', palms: 'skinPalms', sunSpots: 'skinSunSpots', creases: 'skinCreases', nipples: 'skinNipples'};
+function syncSkinReadout(name, value) {
+  const output = $(skinInputs[name] + 'Value');
+  if (output) output.textContent = Number(value).toFixed(2);
+}
 function showSkinSettings() {
-  for (const [name, value] of Object.entries(skin.getSettings())) $(skinInputs[name]).value = value;
+  for (const [name, value] of Object.entries(skin.getSettings())) {
+    $(skinInputs[name]).value = value;
+    syncSkinReadout(name, value);
+  }
 }
 for (const [name, id] of Object.entries(skinInputs)) {
-  $(id).addEventListener('input', ({target}) =>
-    skin.setSettings({[name]: name === 'tone' ? target.value : Number(target.value)}));
+  $(id).addEventListener('input', ({target}) => {
+    const value = name === 'tone' ? target.value : Number(target.value);
+    skin.setSettings({[name]: value});
+    if (name !== 'tone') syncSkinReadout(name, value);
+  });
 }
 $('skinSave').addEventListener('click', () => {
   const link = document.createElement('a');
