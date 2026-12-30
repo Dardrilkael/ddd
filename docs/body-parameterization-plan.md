@@ -71,7 +71,7 @@ All 21 initial controls use a bounded 0.75–1.25 multiplier range. A value of 1
 - Compare default geometry against the branch baseline.
 - Test asymmetric invalid inputs, min/max values, non-finite values, seam continuity, and garment fit after rebuild.
 - Measure startup and frame-rate impact; do not add per-frame parameter work.
-- Only then consider length/height controls, head/neck/foot controls, presets, JSON import/export, and a unified regional surface framework. Those require corresponding rig, hand, footwear, and garment retargeting rather than an isolated mesh scale.
+- Only then consider overall stature, torso/limb lengths, foot dimensions, expanded user-authored presets, and a fully unified regional surface framework. Those require coordinated rig, hand, footwear, and garment retargeting rather than isolated mesh scaling.
 
 ## Acceptance criteria
 
