@@ -9,6 +9,10 @@ const WIDTH = 1024;
 export function createGpuPose({THREE, renderer, bodyGroup, parts, bones, data}) {
   const {count, rest, restNormal, detail, mask, bent, boneIds, weights,
     neighbours, faces, ties, iterations} = data;
+  // AMD's ANGLE D3D11 compiler can miscompile loops whose bound comes from a
+  // texture fetch. Use a compile-time bound while retaining the same CSR data.
+  let maxNeighbors = 1;
+  for (const list of neighbours) maxNeighbors = Math.max(maxNeighbors, list?.length ?? 0);
   const rows = size => Math.max(1, Math.ceil(size / WIDTH));
   const texture = (size, fill) => {
     const height = rows(size);
@@ -150,7 +154,12 @@ export function createGpuPose({THREE, renderer, bodyGroup, parts, bones, data}) 
     + "  int first = int(range.x), size = int(range.y);\n"
     + "  if (size == 0) { result = at(uFrom, i); return; }\n"
     + "  vec3 sum = vec3(0.0);\n"
-    + "  for (int k = 0; k < size; k++) sum += at(uFrom, int(at(uNear, first + k).x)).xyz;\n"
+    + "  for (int k = 0; k < " + maxNeighbors + "; k++) {\n"
+    + "    if (k < size) {\n"
+    + "      int neighbor = int(at(uNear, first + k).x + 0.5);\n"
+    + "      sum += at(uFrom, neighbor).xyz;\n"
+    + "    }\n"
+    + "  }\n"
     + "  result = vec4(sum / float(size), 1.0);\n"
     + "}\n");
   const relaxProbe = pass(["uRanges", "uNear", "uFrom"],
