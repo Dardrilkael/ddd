@@ -389,11 +389,7 @@ button:active { transform: translateY(1px); }
 }
 .studio-modal:not([hidden]) .modal-heading .x { margin: 0; }
 .studio-modal:not([hidden]) .modal-help { line-height: 1.6; }
-<<<<<<< HEAD
-.pose-modal:not([hidden]) { width: min(390px, calc(100vw - 36px)); }
-=======
 .pose-modal:not([hidden]) { width: min(400px, calc(100vw - 36px)); }
->>>>>>> Make the body controls easier to find and use
 .pose-modal:not([hidden]) .pose-modal-content {
   max-height: none;
   overflow: visible;
