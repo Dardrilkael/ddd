@@ -153,6 +153,28 @@ export function createGpuPose({THREE, renderer, bodyGroup, parts, bones, data}) 
     + "  for (int k = 0; k < size; k++) sum += at(uFrom, int(at(uNear, first + k).x)).xyz;\n"
     + "  result = vec4(sum / float(size), 1.0);\n"
     + "}\n");
+  const relaxProbe = pass(["uRanges", "uNear", "uFrom"],
+    "uniform sampler2D uRanges, uNear, uFrom;\n"
+    + "uniform int uProbeVertex;\n"
+    + "void main() {\n"
+    + "  int x = int(gl_FragCoord.x);\n"
+    + "  vec4 range = at(uRanges, uProbeVertex);\n"
+    + "  int first = int(range.x), size = int(range.y);\n"
+    + "  if (x == 0) { result = range; return; }\n"
+    + "  if (x <= 6) { result = x <= size ? at(uNear, first + x - 1) : vec4(0.0); return; }\n"
+    + "  int slot = x - 7;\n"
+    + "  if (slot < size) { int j = int(at(uNear, first + slot).x); result = at(uFrom, j); }\n"
+    + "  else { result = vec4(0.0); }\n"
+    + "}\n", {uProbeVertex: {value: 0}});
+  const relaxProbeTarget = new THREE.WebGLRenderTarget(WIDTH, 1, {
+    type: THREE.FloatType,
+    format: THREE.RGBAFormat,
+    minFilter: THREE.NearestFilter,
+    magFilter: THREE.NearestFilter,
+    depthBuffer: false,
+    stencilBuffer: false
+  });
+
   const combine = pass(["uRest", "uDetail", "uBend", "uMush", "uTurn", "uTouch"],
     "uniform sampler2D uRest, uDetail, uBend, uMush, uTurn, uTouch;\n"
     + "void main() {\n"
@@ -391,6 +413,19 @@ export function createGpuPose({THREE, renderer, bodyGroup, parts, bones, data}) 
       }
       const expectedGpuReadback = Array.from(bendPixels.subarray(peakVertex * 4, peakVertex * 4 + 4));
       const rangeAtPeak = Array.from(ranges.subarray(peakVertex * 4, peakVertex * 4 + 4));
+      const previousTarget = renderer.getRenderTarget();
+      let sampledByGpu = [];
+      try {
+        relaxProbe.uniforms.uProbeVertex.value = peakVertex;
+        run(relaxProbe, relaxProbeTarget, {uFrom: bend.texture});
+        const probePixels = new Float32Array(13 * 4);
+        renderer.readRenderTargetPixels(relaxProbeTarget, 0, 0, 13, 1, probePixels);
+        sampledByGpu = Array.from({length: 13}, (_, i) => ({
+          pixel: i, value: Array.from(probePixels.subarray(i * 4, i * 4 + 4))
+        }));
+      } finally {
+        renderer.setRenderTarget(previousTarget);
+      }
       return {
         rotation: summarize(rotation),
         bend: summarize(bend),
@@ -404,7 +439,8 @@ export function createGpuPose({THREE, renderer, bodyGroup, parts, bones, data}) 
           cpuRange: [peakOffset, peakDegree],
           expectedAverageFromGpuBend: expectedAverage,
           sourceBendValue: expectedGpuReadback,
-          firstTwelveNeighbors: peakNeighbors
+          firstTwelveNeighbors: peakNeighbors,
+          actualGpuTextureSamples: sampledByGpu
         },
         adjacencyInputs: {
           ranges: rangeStats,
