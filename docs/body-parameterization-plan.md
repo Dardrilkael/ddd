@@ -31,27 +31,30 @@ All initial controls use a bounded 0.75–1.25 multiplier range. A value of 100%
 ## Implementation phases
 
 ### Phase 1 — Contract and safety
-- Add the versioned parameter schema, defaults, bounds, normalization, and safe local persistence.
-- Add pure tests for defaults, bounds, malformed persisted data, and geometry no-op behavior.
-- Record the plan and invariants in this document.
+- [x] Add the versioned parameter schema, defaults, bounds, normalization, and safe local persistence.
+- [x] Add tests for defaults, bounds, malformed persisted data, and geometry no-op behavior.
+- [x] Record the plan and invariants in this document.
 
 ### Phase 2 — Lower-body generator
-- Pass normalized parameters through `createBody` into `createParametricBody`.
-- Apply row-aware cross-section changes to the existing leg, lower-torso, and pelvis grids.
-- Keep ankle and foot joins fixed; build the inner bridge and waist cap from the already parameterized boundary geometry.
-- Recompute normals and bounds only for geometries whose parameters differ from 1.0.
+- [x] Pass normalized parameters through `createBody` into `createParametricBody`.
+- [x] Apply row-aware cross-section changes to the existing leg, lower-torso, and pelvis grids.
+- [x] Keep the foot geometry unchanged and fade calf influence in above the ankle/foot transition.
+- [x] Build the inner bridge and waist cap after the corresponding leg/torso surfaces are parameterized.
+- [x] Recompute normals and bounds only for geometries whose parameters differ from 1.0.
+- [ ] Validate the actual measured body data, including bridge and garment-fit tests, in CI and the local studio.
 
 ### Phase 3 — Upper-body generator
-- Pass the same normalized object into `createUpperBodyGeometry`.
-- Parameterize the trunk profile and arm radial sections without changing the measured source tables.
-- Use the parameterized lower torso seam as the upper-body attachment boundary.
-- Add regression tests for seam position, valid normals, and measurable parameter response.
+- [x] Pass the same normalized object into `createUpperBodyGeometry`.
+- [x] Parameterize trunk width/depth, waist, chest, shoulder envelope, and arm radial sections without changing measured source tables.
+- [x] Continue to use the parameterized lower torso seam as the upper-body attachment boundary.
+- [x] Add regression tests for seam position, valid normals, and measurable parameter response.
+- [ ] Validate hand/wrist registration at parameter extremes; arm width/depth changes currently reshape the forearm profile but the separately generated SDF hand fitting must be checked at limits.
 
 ### Phase 4 — Studio controls and persistence
-- Add grouped body-shape sliders and percentage readouts.
-- Save the selected shape to local storage and apply it with an explicit rebuild action.
-- Add a reset-to-reference action and expose the active parameter snapshot on `window.__FABRIC_APP__`.
-- Keep body parameters separate from skin appearance and simulation settings.
+- [x] Add grouped body-shape sliders and percentage readouts.
+- [x] Save the selected shape to local storage and apply it with an explicit rebuild action.
+- [x] Add a reset-to-reference action and expose the active parameter snapshot on `window.__FABRIC_APP__`.
+- [x] Keep body parameters separate from skin appearance and simulation settings.
 
 ### Phase 5 — Validation and refinement
 - Run project checks, syntax checks, body parameter tests, body geometry tests, upper-body tests, bridge tests, and browser coverage.

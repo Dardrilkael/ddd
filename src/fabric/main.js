@@ -131,7 +131,6 @@ const bodySource = 'parametric-surface';
 // Body proportions are deliberately applied on rebuild, so garments, rig anchors,
 // and soft-tissue rest shapes are created against the same geometry.
 const bodyParameterDraft = {...bodyParameters};
-const bodyParameterInputs = new Map();
 const bodyParameterRoot = $('bodyParameterControls');
 let activeParameterGroup = '';
 for (const field of BODY_PARAMETER_FIELDS) {
@@ -163,7 +162,6 @@ for (const field of BODY_PARAMETER_FIELDS) {
   });
   label.append(caption, input);
   bodyParameterRoot.append(label);
-  bodyParameterInputs.set(field.key, input);
 }
 $('bodyParametersApply').addEventListener('click', () => {
   try {

@@ -353,6 +353,27 @@ for (const f of [0.60, 0.643, 0.68]) {
   const upper = createUpperBodyGeometry({seam: readTorsoSeam(torso)});
   checkTopology(upper, 'seam at ' + f);
   checkSeam(upper, torso);
+  upper.dispose();
+}
+
+{
+  const torso = syntheticTorso(0.643);
+  const upper = createUpperBodyGeometry({
+    seam: readTorsoSeam(torso),
+    bodyParameters: {
+      torsoWidth: 1.14,
+      torsoDepth: 1.08,
+      waistWidth: 0.9,
+      chestWidth: 1.16,
+      chestDepth: 1.12,
+      shoulderWidth: 1.12,
+      armWidth: 1.1,
+      armDepth: 0.92
+    }
+  });
+  checkTopology(upper, 'parameterized upper-body seam');
+  checkSeam(upper, torso);
+  upper.dispose();
 }
 assert.throws(() => createUpperBodyGeometry({seam: readTorsoSeam(syntheticTorso(0.8))}), /supported range/);
 
