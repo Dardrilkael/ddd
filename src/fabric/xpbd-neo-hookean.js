@@ -38,7 +38,7 @@ export function solveNeoHookeanXPBD(displacement, home, links, dt, complianceSca
         + BULK_MODULUS * Math.max(0.1, 1 - strain) * inverseStretchSq;
       // Compliance scales inversely with the material tangent; clamp it to
       // prevent singular constraints when a link is severely compressed.
-      const compliance = complianceScale / Math.max(0.05, tangent * restLength * restLength);
+      const compliance = 1e-5 * complianceScale / Math.max(0.05, tangent * restLength * restLength);
       const alpha = compliance / (dt * dt);
       const deltaLambda = (-strain - alpha * multipliers[id]) / (2 / (length * length) + alpha);
       multipliers[id] += deltaLambda;
