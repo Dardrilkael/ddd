@@ -319,6 +319,37 @@ export function createGpuPose({THREE, renderer, bodyGroup, parts, bones, data}) 
       renderer.readRenderTargetPixels(posed, 0, 0, WIDTH, rows(count), pixels);
       for (let i = 0; i < count; i++) out.set(pixels.subarray(i * 4, i * 4 + 3), i * 3);
       return out;
+    },
+    /** Read per-pass numeric ranges for hardware-driver regression diagnosis. */
+    inspect() {
+      const sampleIds = [...new Set([0, 1, Math.floor(count / 2), count - 1])];
+      const summarize = renderTarget => {
+        const pixels = new Float32Array(WIDTH * rows(count) * 4);
+        renderer.readRenderTargetPixels(renderTarget, 0, 0, WIDTH, rows(count), pixels);
+        let min = Infinity, max = -Infinity, maxAbs = 0, nonFinite = 0;
+        for (let i = 0; i < count * 4; i++) {
+          const value = pixels[i];
+          if (!Number.isFinite(value)) { nonFinite++; continue; }
+          min = Math.min(min, value);
+          max = Math.max(max, value);
+          maxAbs = Math.max(maxAbs, Math.abs(value));
+        }
+        return {
+          min: Number.isFinite(min) ? min : null,
+          max: Number.isFinite(max) ? max : null,
+          maxAbs,
+          nonFinite,
+          samples: sampleIds.map(i => ({index: i, value: Array.from(pixels.subarray(i * 4, i * 4 + 4))}))
+        };
+      };
+      return {
+        rotation: summarize(rotation),
+        bend: summarize(bend),
+        relaxA: summarize(mushA),
+        relaxB: summarize(mushB),
+        combined: summarize(combined),
+        posed: summarize(posed)
+      };
     }
   };
 }
