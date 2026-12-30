@@ -182,7 +182,7 @@ try {
   assert.ok(await page.locator('#materialPanel').isVisible(), 'Materials control should open the panel');
   assert.ok(await page.locator('#regionalSkin').isVisible(), 'Regional skin controls are available in the materials panel');
   assert.ok(await page.locator('#regionalSkin').evaluate(details => details.open), 'Regional controls should be expanded by default');
-  assert.ok(await page.locator('label[for="skinNipples"]').count() === 0, 'Slider remains nested in its accessible label');
+  assert.equal(await page.locator('#skinNipples').evaluate(input => input.labels.length), 1, 'Regional slider keeps its associated accessible label');
   await page.locator('#skinNipples').evaluate(input => {
     input.value = '1.5';
     input.dispatchEvent(new Event('input', {bubbles: true}));

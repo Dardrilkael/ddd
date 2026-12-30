@@ -389,7 +389,7 @@
 
   <script type="module" src="./src/fabric/main.js"></script>
   <script>
-    for (const id of ['wind','denier','elasticity','skinFirmness','globalElasticity']) {
+    for (const id of ['wind','denier','elasticity','skinFirmness','globalElasticity','paintSize','markSize']) {
       const input = document.getElementById(id);
       const output = document.getElementById(id + 'Value');
       const update = () => output.textContent = id === 'wind' || id === 'globalElasticity' ? input.value + '%' : input.value;
