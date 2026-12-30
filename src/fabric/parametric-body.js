@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {applyBodyParameterMorph, normalizeBodyParameters} from './body-parameters.js';
+import {BODY_REFERENCE_FRAME, applyBodyParameterMorph, normalizeBodyParameters} from './body-parameters.js';
 
 const TAU = Math.PI * 2;
 const HEIGHT = 3.92;
@@ -107,7 +107,7 @@ function sourceToStudio(geometry) {
     const sourceY = values[i + 1];
     const sourceZ = values[i + 2];
     values[i + 1] = sourceZ;
-    values[i + 2] = sourceY - 4.0;
+    values[i + 2] = sourceY - BODY_REFERENCE_FRAME.sourceHeightOffset;
   }
   position.needsUpdate = true;
 
