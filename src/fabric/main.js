@@ -379,6 +379,7 @@ setStartupStage('Building the pose and skeleton systems', 86, 'Connecting joints
 await yieldToBrowser();
 const joints = createJoints({THREE, bodyGroup, meshes: [...body.meshes, ...upper.meshes],
   garments: fabric.hosiery.legs.map(leg => leg.cloth), hands: upper.hands, handRig, head: upper.head});
+startupMetrics.joints = joints.report().timings;
 let skeletonShown = false;
 // Off by default: compare it against processor posing with this switch.
 joints.anchors = fabric.softSkin.anchors;

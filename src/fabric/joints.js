@@ -12,6 +12,7 @@ import {createFollowers} from './follow.js';
 import {createGpuPose} from './gpu-pose.js';
 import {createGpuBend} from './gpu-bend.js';
 import {GAIT_REFERENCE} from './gait-reference.js';
+import {createNearestVertexIndex} from './spatial-index.js';
 
 // Functional ranges are based on published upper-limb ADL task requirements,
  // not presented as universal clinical ROM limits.
@@ -72,6 +73,14 @@ const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a
 const bump = (v, c, h) => Math.max(0, 1 - ((v - c) / h) ** 2) ** 2;
 
 export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], hands = [], handRig = null, head = null}) {
+  const profileStartedAt = performance.now();
+  const profilePhases = [];
+  let profilePhaseStartedAt = profileStartedAt;
+  const markProfilePhase = name => {
+    const now = performance.now();
+    profilePhases.push({name, durationMs: Number((now - profilePhaseStartedAt).toFixed(1))});
+    profilePhaseStartedAt = now;
+  };
   const V = (...a) => new THREE.Vector3(...a);
   bodyGroup.updateWorldMatrix(true, true);
   const upperMesh = sources.find(m => m.geometry.userData.bodySurface?.kind === 'upper-body');
@@ -146,6 +155,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     const index = geometry.index?.array ?? Uint32Array.from({length: p.count}, (_, i) => i);
     return {source, mesh, geometry, weld, original, index};
   });
+  markProfilePhase('skeleton and mesh welding');
   const n = rest.length;
   const armWeld = new Set([...arm.keys()].filter(i => arm[i]));
   const near = Array.from({length: n}, () => new Set());
@@ -165,6 +175,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     }
     return values;
   };
+
+  markProfilePhase('welded adjacency graph');
 
   // Arm weight spreads over the surface from the arm into the shoulder.
   const shoulderOf = i => limbs[rest[i].x < 0 ? 0 : 1];
@@ -199,6 +211,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   const useShapes = report.armMismatch !== null && report.armMismatch < 0.05 && report.raisedMotion > 0.3;
   report.mode = useShapes ? 'shapes' : 'bones';
   if (upperWeld && !useShapes) console.warn('Raised shoulder shapes do not fit this mesh; rotating the arm instead.', report);
+  markProfilePhase('shoulder shape validation and arm falloff');
   const morph = out => {
     if (!useShapes) return;
     const base = shape(KEYS[0]), done = new Set();
@@ -260,6 +273,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     add(0, trunk * (1 - low));
     return [...w];
   });
+  markProfilePhase('per-vertex skin weights');
 
   // Up to four bone slots per vertex, flat so the frame loop allocates nothing.
   const boneIds = new Uint8Array(n * 4), weights = new Float32Array(n * 4);
@@ -301,6 +315,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     return from === buffer ? buffer : (buffer.set(from), buffer);
   };
   const detail = relax(restFlat.slice()).map((v, i) => restFlat[i] - v);
+  markProfilePhase('relaxation mask and rest-space detail');
 
   // Breast tissue: centred on the most forward point of each side of the chest.
   const chest = [], bust = [];
@@ -324,6 +339,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     }
   }
   report.bust = bust;
+  markProfilePhase('chest tissue influence maps');
 
   const restNormal = (() => {
     const out = rest.map(() => V()), a = V(), b = V();
@@ -336,6 +352,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     }
     return out.map(v => v.normalize());
   })();
+  markProfilePhase('rest normals');
+
   // Couple the anatomical clavicle and scapula motion to the torso skin. The
   // patches are authored from the same landmarks used by the skeleton overlay,
   // so there is no second, independently-tuned shoulder motion model.
@@ -432,6 +450,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       .reduce((sum, patch) => sum + patch.entries.length, 0)
   } : null;
 
+  markProfilePhase('shoulder girdle influence maps');
   const swell = createHingeSwell({rest, normals: restNormal, limbs,
     // Share of the vertex that belongs to the bone carrying each muscle.
     shareOf: (i, bone, l) => {
@@ -448,6 +467,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   const muscleOverlay = createMuscleOverlay(THREE, muscles);
   overlay.add(muscleOverlay);
   const muscleBone = (part, side) => bones[part === 'pelvis' ? 11 : (side < 0 ? 1 : 6) + (part === 'thigh' ? 2 : 3)];
+  markProfilePhase('muscle and hinge influence maps');
 
   // The inner-thigh bridge only joins two legs, so it rides on the leg skin beside it.
   const tied = [];
@@ -457,29 +477,31 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     const box = new THREE.Box3().setFromPoints([...bridge].map(i => rest[i])).expandByScalar(0.2);
     const sides = ['left', 'right'].map(key => [...idsOf(name => name.includes(key + ' parametric skin'))]
       .filter(i => !bridge.has(i) && box.containsPoint(rest[i])));
-    // A wide blend of leg points (both sides) keeps the connector smooth.
+    // Exact k-nearest queries replace the previous bridge-vertex × leg-vertex scan.
+    const nearestLeg = sides.map(ids => ids.length ? createNearestVertexIndex(restFlat, ids) : null);
     if (sides.every(ids => ids.length)) {
       for (const i of bridge) {
-        const links = sides.flatMap(ids => {
-          const best = [];
-          for (const j of ids) {
-            const d2 = rest[i].distanceToSquared(rest[j]);
-            if (best.length === 12 && d2 >= best[11][1]) continue;
-            let at = best.length;
-            while (at && best[at - 1][1] > d2) at--;
-            best.splice(at, 0, [j, d2]);
-            if (best.length > 12) best.pop();
-          }
-          return best;
-        });
-        const weights = links.map(([, d2]) => 1 / (d2 + 2e-2));
+        const point = rest[i];
+        const links = nearestLeg.flatMap(index => index
+          ? index.nearest(point.x, point.y, point.z, 12)
+          : []);
+        const weights = links.map(({distanceSquared}) => 1 / (distanceSquared + 2e-2));
         const total = weights.reduce((a, b) => a + b, 0);
-        tied.push([i, links.map(([j]) => j * 3), weights.map(w => w / total)]);
+        tied.push([i, links.map(({index}) => index * 3), weights.map(w => w / total)]);
       }
     }
+    report.bridge = {
+      bridgeVertices: bridge.size,
+      leftCandidates: sides[0].length,
+      rightCandidates: sides[1].length,
+      indexed: nearestLeg.every((index, side) => !sides[side].length || index?.size === sides[side].length)
+    };
+  } else {
+    report.bridge = {bridgeVertices: 0, leftCandidates: 0, rightCandidates: 0, indexed: true};
   }
   const isTied = new Set(tied.map(([i]) => i));
   report.tied = tied.length;
+  markProfilePhase('bridge nearest-neighbor attachment mapping');
 
   // The hands are separate meshes. Each one is carried as a solid piece by the end
   // of its forearm, so it follows bones and raised shoulder shapes alike, and its
@@ -520,6 +542,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     };
     return {side, hand, matrix, ids, frame, rest: frame(ids.map(i => rest[i]))};
   });
+  markProfilePhase('hand carry anchor fitting');
   const carry = buffer => {
     for (const {hand, matrix, ids, frame, rest: from} of carried) {
       const to = frame(ids.map(i => V().fromArray(buffer, i * 3)));
@@ -815,6 +838,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   // Feet and chest never reach a garment at the hips, so they are left out.
   const trunk = Uint32Array.from(rest.keys()).filter(i => !armWeld.has(i) && rest[i].z > -3.2 && rest[i].z < 0.6);
   const followers = createFollowers({THREE, bodyGroup, garments, rest, allowed: i => !armWeld.has(i)});
+  markProfilePhase('garment follower preprocessing');
   let active = false, last = null, still = 0;
   const show = on => {
     if (on === active) return;
@@ -1053,6 +1077,11 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       face: {...hit.face, normal: THREE.Triangle.getNormal(...corners, V())}};
   }
 
+  markProfilePhase('remaining rig setup');
+  report.timings = {
+    totalMs: Number((performance.now() - profileStartedAt).toFixed(1)),
+    phases: profilePhases
+  };
   return {muscles: () => muscles.state(muscleBone), report: () => report, skeleton, posedSkeleton, showSkeleton, pose, setPose, update, toRestHit, meshes: parts.map(p => p.mesh),
     /** Skeleton motion of every welded vertex, without soft-skin offsets. */
     get motion() { return active && last !== null ? {parts, points: bare, rotation} : null; },

@@ -8,6 +8,38 @@ import {createJoints, JOINTS, MOTIONS} from '../src/fabric/joints.js';
 import {GAIT_REFERENCE} from '../src/fabric/gait-reference.js';
 import {createBodyOutline} from '../src/fabric/body-fit.js';
 import {createFollowers} from '../src/fabric/follow.js';
+import {createNearestVertexIndex} from '../src/fabric/spatial-index.js';
+
+// Verify exact nearest-neighbour results, including duplicate-position ties,
+// against a brute-force reference over a deterministic point cloud.
+{
+  const positions = new Float32Array(3 * 257);
+  let seed = 0x12345678;
+  for (let i = 0; i < 257; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    positions[i * 3] = (seed / 0x100000000) * 4 - 2;
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    positions[i * 3 + 1] = (seed / 0x100000000) * 4 - 2;
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    positions[i * 3 + 2] = (seed / 0x100000000) * 4 - 2;
+  }
+  positions.set([0, 0, 0, 0, 0, 0, 1, 0, 0], 0);
+  const candidates = Array.from({length: 257}, (_, i) => i).filter(i => i % 3 !== 1);
+  const spatial = createNearestVertexIndex(positions, candidates);
+  for (const point of [[0, 0, 0], [1.2, -0.5, 0.7], [-2, 1.5, -1]]) {
+    for (const count of [1, 12, 40, 999]) {
+      const expected = candidates.map((index, order) => {
+        const dx = positions[index * 3] - point[0];
+        const dy = positions[index * 3 + 1] - point[1];
+        const dz = positions[index * 3 + 2] - point[2];
+        return {index, distanceSquared: dx * dx + dy * dy + dz * dz, order};
+      }).sort((a, b) => a.distanceSquared - b.distanceSquared || a.order - b.order)
+        .slice(0, count);
+      assert.deepEqual(spatial.nearest(...point, count), expected.map(({index, distanceSquared}) =>
+        ({index, distanceSquared})), 'kd-tree agrees with brute-force nearest neighbours');
+    }
+  }
+}
 
 const bodyGroup = new THREE.Group();
 const leg = side => new THREE.CylinderGeometry(0.3, 0.15, 2.4, 40, 80, true)
@@ -18,6 +50,12 @@ head.position.set(0, 0, 3.0);
 bodyGroup.add(...meshes, head);
 const before = meshes.map(m => m.geometry.getAttribute('position').array.slice());
 const joints = createJoints({THREE, bodyGroup, meshes, head});
+const jointSetup = joints.report().timings;
+assert.ok(Number.isFinite(jointSetup?.totalMs) && jointSetup.totalMs >= 0,
+  'joint setup reports its total duration');
+assert.ok(jointSetup.phases.length >= 8
+  && jointSetup.phases.every(phase => phase.name && Number.isFinite(phase.durationMs) && phase.durationMs >= 0),
+'joint setup reports finite durations for its preprocessing phases');
 // Node regression: exercise GPU-mode scheduling and CPU picking mirrors without
 // requiring a native WebGL context. Real shader compilation is tested separately.
 joints.renderer = {
