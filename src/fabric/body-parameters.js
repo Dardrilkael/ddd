@@ -1,9 +1,12 @@
 export const BODY_PARAMETERS_SCHEMA = 'body-parameters-v1';
 export const BODY_PARAMETER_STORAGE_KEY = 'cloth-form.body-parameters.v1';
 
-// Matches the studio-space conversion and stature used by the upper-body seam fit.
-const REFERENCE_FLOOR_Z = -4.54;
-const REFERENCE_STATURE = 7.68;
+// Shared studio reference frame. Keep the lower and upper generators in sync.
+export const BODY_REFERENCE_FRAME = Object.freeze({
+  floorZ: -4.54,
+  stature: 7.68,
+  sourceHeightOffset: 4
+});
 
 const MIN_SCALE = 0.75;
 const MAX_SCALE = 1.25;
@@ -132,7 +135,7 @@ function parameterScales(region, row, rows, centerZ, parameters) {
   const t = rows > 1 ? row / (rows - 1) : 0;
   if (region === 'legs') {
     // sourceToStudio maps source Y to studio Z with a -4 unit offset.
-    const sourceHeight = centerZ + 4;
+    const sourceHeight = centerZ + BODY_REFERENCE_FRAME.sourceHeightOffset;
     const hip = smoothstep(2.72, 3.02, sourceHeight) * (1 - smoothstep(3.52, 3.88, sourceHeight));
     const thigh = smoothstep(1.88, 2.18, sourceHeight) * (1 - smoothstep(2.82, 3.12, sourceHeight));
     // Keep the foot/ankle attachment unchanged; calf shaping fades in above it.
@@ -148,7 +151,7 @@ function parameterScales(region, row, rows, centerZ, parameters) {
   if (region === 'lower-torso') {
     // The lower torso's final ring is the upper-body waist seam. Calculate its
     // waist influence from the same normalized height used by trunkPoint().
-    const normalizedHeight = (centerZ - REFERENCE_FLOOR_Z) / REFERENCE_STATURE;
+    const normalizedHeight = (centerZ - BODY_REFERENCE_FRAME.floorZ) / BODY_REFERENCE_FRAME.stature;
     const waist = smoothstep(0.60, 0.66, normalizedHeight)
       * (1 - smoothstep(0.70, 0.75, normalizedHeight));
     return {

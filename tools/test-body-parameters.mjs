@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {createUpperBodyGeometry} from '../src/fabric/upper-body/upper-body.js';
 import {
   BODY_PARAMETER_FIELDS,
+  BODY_REFERENCE_FRAME,
   BODY_PARAMETERS_SCHEMA,
   DEFAULT_BODY_PARAMETERS,
   applyBodyParameterMorph,
@@ -15,6 +16,9 @@ import {
 
 assert.equal(BODY_PARAMETER_FIELDS.length, 14);
 assert.equal(BODY_PARAMETERS_SCHEMA, 'body-parameters-v1');
+assert.deepEqual(BODY_REFERENCE_FRAME, {floorZ: -4.54, stature: 7.68, sourceHeightOffset: 4});
+assert.equal(normalizeBodyParameters({hipWidth: 0.75}).hipWidth, 0.75);
+assert.equal(normalizeBodyParameters({hipWidth: 1.25}).hipWidth, 1.25);
 assert.deepEqual({...normalizeBodyParameters()}, {...DEFAULT_BODY_PARAMETERS});
 assert.equal(Object.isFrozen(normalizeBodyParameters()), true);
 assert.equal(normalizeBodyParameters({values: {thighWidth: 1.1}}).thighWidth, 1.1);
@@ -114,6 +118,26 @@ for (let i = 0; i < normal.count; i++) {
   assert.ok(Math.abs(length - 1) < 1e-4, 'Morph produced a non-unit normal');
 }
 
+function assertValidSurfaceGeometry(geometry, label) {
+  const position = geometry.getAttribute('position');
+  const normal = geometry.getAttribute('normal');
+  for (let i = 0; i < position.count; i++) {
+    assert.ok(Number.isFinite(position.getX(i)) && Number.isFinite(position.getY(i))
+      && Number.isFinite(position.getZ(i)), label + ': non-finite position');
+    const length = Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i));
+    assert.ok(Number.isFinite(length) && Math.abs(length - 1) < 1e-4,
+      label + ': invalid normal');
+  }
+  const indices = geometry.index.array;
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = new THREE.Vector3().fromBufferAttribute(position, indices[i]);
+    const b = new THREE.Vector3().fromBufferAttribute(position, indices[i + 1]);
+    const c = new THREE.Vector3().fromBufferAttribute(position, indices[i + 2]);
+    assert.ok(b.sub(a).cross(c.sub(a)).lengthSq() > 1e-14,
+      label + ': collapsed triangle');
+  }
+}
+
 function geometryRadiusAtRow(geometry, row) {
   const position = geometry.getAttribute('position');
   const columns = 17;
@@ -145,8 +169,15 @@ const pelvisVariant = ringGeometry([3.5, 3.7, 3.9]);
 assert.equal(applyBodyParameterMorph(pelvisVariant, {pelvisWidth: 1.2, pelvisDepth: 1.1}, 'pelvis').applied, true);
 assert.ok(geometryRadiusAtRow(pelvisVariant, 1) > geometryRadiusAtRow(pelvisReference, 1) * 1.15,
   'Pelvis width parameter did not expand its cross-section');
+assertValidSurfaceGeometry(lowerTorso, 'lower torso');
+assertValidSurfaceGeometry(pelvisVariant, 'pelvis');
 
 const upperReference = createUpperBodyGeometry();
+const upperExplicitDefault = createUpperBodyGeometry({bodyParameters: DEFAULT_BODY_PARAMETERS});
+assert.deepEqual([...upperReference.getAttribute('position').array],
+  [...upperExplicitDefault.getAttribute('position').array],
+  'Explicit reference parameters must reproduce the implicit default geometry exactly');
+upperExplicitDefault.dispose();
 const upperVariant = createUpperBodyGeometry({
   bodyParameters: {
     torsoWidth: 1.12,

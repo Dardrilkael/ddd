@@ -6,7 +6,7 @@
  */
 import {applyNailTexture} from '../nail-texture.js';
 import * as THREE from 'three';
-import {DEFAULT_BODY_PARAMETERS, normalizeBodyParameters} from '../body-parameters.js';
+import {BODY_REFERENCE_FRAME, DEFAULT_BODY_PARAMETERS, normalizeBodyParameters} from '../body-parameters.js';
 import {ARM, DIGIT, FINGERS, HEAD, LANDMARKS as L, SHOULDER, THUMB, TRUNK} from './profiles.js';
 import {createCurve} from './spline.js';
 import {add, sub, scale, mix, length, normalize, cross, smooth, hermite,
@@ -31,8 +31,8 @@ const FAIR_RINGS = 9, FAIR_ITERATIONS = 220, FAIR_STEP = 0.30;
 
 // Scene floor is FOOT_BASELINE - 4. Stature and depth alignment were fitted by
 // matching reference hip and waist sections to the existing body (4.82 units/m).
-export const DEFAULT_FLOOR_Z = -4.54;
-export const DEFAULT_STATURE = 7.68;
+export const DEFAULT_FLOOR_Z = BODY_REFERENCE_FRAME.floorZ;
+export const DEFAULT_STATURE = BODY_REFERENCE_FRAME.stature;
 const DEPTH_OFFSET = -0.026;             // H; used when there is no seam
 export const DEFAULT_ABDUCTION = 12;     // degrees; the reference A-pose is ~43
 export const SEAM_RANGE = Object.freeze([0.60, 0.68]);

@@ -9,7 +9,7 @@ Give Cloth & Form Studio one validated, persistent body-shape parameter model th
 
 ## Architectural rules
 
-1. **One parameter contract.** A versioned schema owns defaults, supported ranges, labels, and persistence. Generators receive a normalized immutable parameter object.
+1. **One parameter contract.** A versioned schema owns defaults, supported ranges, labels, and persistence. Generators receive a normalized immutable parameter object, and the lower/upper generators share one studio reference frame.
 2. **Regional generators remain specialized.** The lower-body Hermite profile generator and upper-body loft remain responsible for their anatomy. They consume the same parameter contract; they do not become a monolithic generator.
 3. **Shape controls are not simulation controls.** Body dimensions are applied before garment/rest-shape construction. Stiffness, damping, jiggle, and other runtime simulation settings remain independent.
 4. **Default is a strict no-op.** Every multiplier defaults to 1.0. The default model must retain its existing vertex positions; tests compare default geometry byte-for-byte where applicable.
@@ -40,6 +40,7 @@ All initial controls use a bounded 0.75–1.25 multiplier range. A value of 100%
 - [x] Apply row-aware cross-section changes to the existing leg, lower-torso, and pelvis grids.
 - [x] Keep the foot geometry unchanged and fade calf influence in above the ankle/foot transition.
 - [x] Match the lower-torso waist influence to the upper torso's normalized-height waist function at the shared seam.
+- [x] Centralize the reference floor/stature/source-height offset so both generators cannot drift apart.
 - [x] Build the inner bridge and waist cap after the corresponding leg/torso surfaces are parameterized.
 - [x] Recompute normals and bounds only for geometries whose parameters differ from 1.0.
 - [x] Add a region-specific reference-shape fast path, avoiding geometry scans when that region remains at its default.
