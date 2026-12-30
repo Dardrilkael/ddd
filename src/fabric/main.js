@@ -206,6 +206,11 @@ $('skinReset').addEventListener('click', () => {
   showSkinSettings();
 });
 showSkinSettings();
+document.getElementById('tetAbdomen').addEventListener('click', ({currentTarget}) => {
+  const on = fabric.softSkin?.setVolumetric(currentTarget.getAttribute('aria-pressed') !== 'true') ?? false;
+  currentTarget.setAttribute('aria-pressed', String(on));
+  currentTarget.textContent = `Volume abdomen: ${on ? 'on' : 'off'}`;
+});
 document.getElementById('bounceBody').addEventListener('click', () => fabric.softSkin?.bounce());
 for (const leg of fabric.hosiery.legs) leg.skin.visible = false;
 

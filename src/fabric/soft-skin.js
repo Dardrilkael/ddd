@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {createTetTissue} from './tet-tissue.js';
 import {createBodyDynamics} from './body-dynamics.js';
 import {createBodyStructures} from './body-structures.js';
 import {createBodyZones} from './body-zones.js';
@@ -1024,6 +1025,53 @@ export function createSoftSkin({
     });
   }
 
+  // Prototype volumetric abdomen: overrides those vertices after the normal pass.
+  let tet = null, volumetric = false;
+  const pelvisWas = new Three.Vector3(), pelvisSpeed = new Three.Vector3(), pelvisNow = new Three.Vector3();
+  const inertia = new Three.Vector3(), turn = new Three.Quaternion();
+  let tracked = false;
+  function setVolumetric(on) {
+    if (on && !tet) {
+      const picked = [];
+      let facing = 0;
+      for (let i = 0; i < vertexCount; i++) if (TISSUE_NAMES[regionOfVertex[i]] === 'abdomen') {
+        picked.push(i);
+        facing += restNormal[i * 3 + 1];
+      }
+      if (picked.length) tet = createTetTissue(rest, picked, facing < 0 ? -1 : 1);
+    }
+    volumetric = Boolean(on && tet);
+    tracked = false;
+    tet?.reset();
+    for (const v of tet?.skin ?? []) wake(v.index);
+    return volumetric;
+  }
+  function stepVolumetric(dt) {
+    const pivot = rig?.jointRegistry?.get('Pelvis')?.pivot, parent = slots[0].mesh?.parent;
+    inertia.set(0, 0, 0);
+    if (pivot) {
+      pivot.getWorldPosition(pelvisNow);
+      const speed = pelvisNow.clone().sub(pelvisWas).divideScalar(dt);
+      if (tracked) inertia.copy(pelvisSpeed).sub(speed).divideScalar(dt).clampLength(0, 120);
+      if (parent) inertia.applyQuaternion(parent.getWorldQuaternion(turn).invert());
+      pelvisSpeed.copy(tracked ? speed : speed.set(0, 0, 0));
+      pelvisWas.copy(pelvisNow);
+      tracked = true;
+    }
+    tet.step(dt, inertia.toArray(), presses.map(p =>
+      ({center: p.center, direction: p.direction, radius: p.radius, depth: maxDepth * p.strength * 0.6})));
+    for (const v of tet.skin) {
+      const slot = slots[slotIndex[v.index]], w = (v.index - slot.base) * 3, out = slot.position.array;
+      for (let k = 0; k < 3; k++) {
+        const o = v.index * 3 + k;
+        const old = displacement[o] + bulk[o];
+        out[w + k] = rest[o] + old + (tet.offset(v, k) - old) * v.blend;
+      }
+      slot.position.needsUpdate = true;
+      slotPositionDirty[slotIndex[v.index]] = true;
+    }
+  }
+
   function step(deltaSeconds) {
     if (disposed) return;
     accumulator += Math.min(Math.max(deltaSeconds, 0), 0.055);
@@ -1037,6 +1085,7 @@ export function createSoftSkin({
       iterations++;
     }
     if (iterations) flush();
+    if (volumetric && iterations) stepVolumetric(iterations * FIXED_STEP);
   }
 
   /** Start a fingertip-sized load. Returns a press id, or -1 when ignored. */
@@ -1293,6 +1342,7 @@ export function createSoftSkin({
   }
 
   return {
+    setVolumetric,
     meshes: slots.map(slot => slot.mesh),
     beginPress,
     movePress,
