@@ -45,7 +45,7 @@ All 21 initial controls use a bounded 0.75–1.25 multiplier range. A value of 1
 - [x] Build the inner bridge and waist cap after the corresponding leg/torso surfaces are parameterized.
 - [x] Recompute normals and bounds only for geometries whose parameters differ from 1.0.
 - [x] Add a region-specific reference-shape fast path, avoiding geometry scans when that region remains at its default.
-- [ ] Validate the actual measured body data, including bridge and garment-fit tests, in CI and the local studio.
+- [ ] Validate the actual measured body data, including bridge and garment-fit tests, in the local studio. CI cannot access the uncommitted local profile.
 - [x] Add synthetic cross-section tests for lower torso and pelvis morphs; measured-data integration remains pending because the local body profile asset is intentionally not committed.
 
 ### Phase 3 — Upper-body generator
@@ -65,12 +65,15 @@ All 21 initial controls use a bounded 0.75–1.25 multiplier range. A value of 1
 - [x] Keep body parameters separate from skin appearance and simulation settings.
 
 ### Phase 5 — Validation and refinement
-- [ ] Run project checks, syntax checks, body parameter tests, body geometry tests, upper-body tests, bridge tests, and browser coverage.
+- [x] Run the complete CI validation workflow: 29/29 steps passed on code revision `d18d7d6` (run [52703523574](https://github.com/Dardrilkael/ddd/actions/runs/52703523574)).
+- [x] Verify default parameter no-op behavior for lower-body regions and exact default upper-body geometry.
+- [x] Test bounds, min/max values, null/NaN rejection, unsupported schemas, corrupt persistence, finite positions, unit normals, and non-degenerate triangles.
+- [x] Test same-snapshot lower/upper waist continuity, SDF wrist/digit registration at arm extremes, neck boundary continuity, and head width/depth/height response.
 - [x] Add shape JSON export/import; imported files are validated before persistence and trigger a full rebuild.
-- [x] Add a real-scene browser workflow test for slider editing, draft export, unsupported-schema rejection, import/rebuild, and measured thigh-width response.
-- Compare default geometry against the branch baseline.
-- Test asymmetric invalid inputs, min/max values, non-finite values, seam continuity, and garment fit after rebuild.
-- Measure startup and frame-rate impact; do not add per-frame parameter work.
+- [x] Add a real-scene browser workflow test for slider editing, draft export, unsupported-schema rejection, import/rebuild, and measured thigh-width response. The harness is syntax-checked in CI; its actual 3D scene path skips when the uncommitted local profile is absent.
+- [ ] Compare the complete generated body against the user's actual measured profile and validate bridge/garment fit in the local studio.
+- [ ] Measure startup time and frame rate on the user's local PC; no parameter calculations run in the animation loop.
+- [ ] Visually inspect the real model at minimum, reference, maximum, and mixed parameter combinations.
 - Only then consider overall stature, torso/limb lengths, foot dimensions, expanded user-authored presets, and a fully unified regional surface framework. Those require coordinated rig, hand, footwear, and garment retargeting rather than isolated mesh scaling.
 
 ## Acceptance criteria
