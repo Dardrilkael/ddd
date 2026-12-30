@@ -181,7 +181,7 @@ $('bodyParametersReset').addEventListener('click', () => {
   location.reload();
 });
 $('bodyParametersExport').addEventListener('click', () => {
-  const blob = new Blob([JSON.stringify(bodyParameterSnapshot(bodyParameters), null, 2)], {
+  const blob = new Blob([JSON.stringify(bodyParameterSnapshot(bodyParameterDraft), null, 2)], {
     type: 'application/json'
   });
   const url = URL.createObjectURL(blob);
