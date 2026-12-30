@@ -54,7 +54,7 @@ All 16 initial controls use a bounded 0.75–1.25 multiplier range. A value of 1
 - [x] Test the lower and upper generators together with the same non-default parameter snapshot, including seam normals and tangents.
 - [x] Add regression tests for seam position, valid normals, and measurable parameter response.
 - [x] Keep arm width/depth influence tapered out before the measured wrist rim so the separately generated SDF hand retains its reference attachment profile.
-- [ ] Validate hand/wrist registration at parameter extremes in CI; the extremal test previously detected a wrist-fit error and now verifies the tapered attachment.
+- [x] Validate hand/wrist registration at parameter extremes in CI; the parameter-extreme test verifies the tapered attachment and SDF digit registration (full suite passed in run 52701797144).
 
 ### Phase 4 — Studio controls and persistence
 - [x] Add grouped body-shape sliders and percentage readouts.
@@ -77,6 +77,6 @@ All 16 initial controls use a bounded 0.75–1.25 multiplier range. A value of 1
 - All supported values are validated and clamped or rejected consistently; corrupt saved data falls back safely to defaults.
 - Lower and upper body respond to the same parameter schema.
 - Parameter changes do not introduce NaN/Infinity vertices, zero-area triangles, broken periodic normals, or detached waist/bridge/ankle boundaries.
-- Garments and soft tissue are rebuilt against the selected body shape.
+- Garments and soft tissue are constructed after the parameterized body and upper-body rest geometry. CI validates the construction/test paths; the real measured-profile garment fit still needs local verification.
 - No parameter calculations run in the animation loop.
 - The plan is updated as phases are completed and any unsupported dimensions are explicitly documented.
