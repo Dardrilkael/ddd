@@ -24,24 +24,24 @@ const TELEPORT = 0.5;    // a jump this far is a reset, not a motion
  * The others are estimates.
  */
 export const TISSUE_DYNAMICS = {
-  bust: {hz: 4, damping: 0.22, limit: 0.18, material: 0.72},
-  abdomen: {hz: 6.5, damping: 0.3, limit: 0.1, material: 0.62},
-  hips: {hz: 7, damping: 0.3, limit: 0.1, material: 0.72},
-  waist: {hz: 9, damping: 0.35, limit: 0.06, material: 0.85},
-  thigh: {hz: 10, damping: 0.3, limit: 0.06, material: 0.95},
-  arm: {hz: 10, damping: 0.35, limit: 0.04, material: 0.9},
-  shoulder: {hz: 12, damping: 0.45, limit: 0.025, material: 1.15},
-  upperArm: {hz: 10, damping: 0.38, limit: 0.04, material: 0.95},
-  elbow: {hz: 18, damping: 0.68, limit: 0.008, material: 1.35},
-  forearm: {hz: 14, damping: 0.48, limit: 0.018, material: 1.15},
-  wrist: {hz: 20, damping: 0.7, limit: 0.005, material: 1.5},
-  neck: {hz: 14, damping: 0.5, limit: 0.012, material: 1.25},
-  calf: {hz: 14, damping: 0.35, limit: 0.04, material: 1.05},
-  back: {hz: 12, damping: 0.5, limit: 0.025, material: 1.25},
-  chest: {hz: 12, damping: 0.5, limit: 0.025, material: 1.25},
-  knee: {hz: 20, damping: 0.7, limit: 0.006, material: 1.55},
-  ankle: {hz: 20, damping: 0.7, limit: 0.006, material: 1.6},
-  foot: {hz: 20, damping: 0.7, limit: 0.004, material: 1.7}
+  bust: {hz: 4, damping: 0.22, limit: 0.18},
+  abdomen: {hz: 6.5, damping: 0.3, limit: 0.1},
+  hips: {hz: 7, damping: 0.3, limit: 0.1},
+  waist: {hz: 9, damping: 0.35, limit: 0.06},
+  thigh: {hz: 10, damping: 0.3, limit: 0.06},
+  arm: {hz: 10, damping: 0.35, limit: 0.04},
+  shoulder: {hz: 12, damping: 0.45, limit: 0.025},
+  upperArm: {hz: 10, damping: 0.38, limit: 0.04},
+  elbow: {hz: 18, damping: 0.68, limit: 0.008},
+  forearm: {hz: 14, damping: 0.48, limit: 0.018},
+  wrist: {hz: 20, damping: 0.7, limit: 0.005},
+  neck: {hz: 14, damping: 0.5, limit: 0.012},
+  calf: {hz: 14, damping: 0.35, limit: 0.04},
+  back: {hz: 12, damping: 0.5, limit: 0.025},
+  chest: {hz: 12, damping: 0.5, limit: 0.025},
+  knee: {hz: 20, damping: 0.7, limit: 0.006},
+  ankle: {hz: 20, damping: 0.7, limit: 0.006},
+  foot: {hz: 20, damping: 0.7, limit: 0.004}
 };
 
 /** neighbourStart/neighbour: vertex adjacency of the skin, seams stitched. */
@@ -87,8 +87,6 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
   // The vertex nearest each particle reports how the skeleton moves it.
   const anchor = new Int32Array(size);
   let materialCompliance = 1;
-  const materialStiffness = new Float64Array(size);
-  let linkBaseWeight = null, areaBaseWeight = null;
   for (const node of nodes) {
     for (let k = 0; k < 3; k++) home[node.id * 3 + k] = node.sum[k] / node.members.length;
     let best = Infinity;
@@ -107,34 +105,18 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
     // both the inertial springs and the membrane material together.
     materialCompliance = elasticity / firmness;
     for (const node of nodes) {
-      let hz = 0, ratio = 0, most = 0, modulus = 0;
+      let hz = 0, ratio = 0, most = 0;
       for (const i of node.members) {
         const tissue = TISSUE_DYNAMICS[tissueOf(i)];
         hz += tissue.hz; ratio += tissue.damping; most += tissue.limit;
-        modulus += tissue.material;
       }
       const n = node.members.length;
       omega[node.id] = 2 * Math.PI * hz / n * frequencyScale;
       zeta[node.id] = ratio / n;
       limit[node.id] = most / n * amplitudeScale;
-      materialStiffness[node.id] = modulus / n;
-    }
-    // Region material coefficients modulate the constraints as well as the
-    // inertial springs: softer regions shear and spread more readily.
-    if (linkBaseWeight) {
-      for (let link = 0; link < links.length; link += 4) {
-        const a = links[link], b = links[link + 1];
-        links[link + 3] = linkBaseWeight[link / 4] * Math.sqrt(materialStiffness[a] * materialStiffness[b]);
-      }
-    }
-    if (areaBaseWeight) {
-      for (let tri = 0; tri < triangles.length; tri += 5) {
-        const a = triangles[tri], b = triangles[tri + 1], c = triangles[tri + 2];
-        triangles[tri + 4] = areaBaseWeight[tri / 5]
-          * (materialStiffness[a] + materialStiffness[b] + materialStiffness[c]) / 3;
-      }
     }
   }
+  tune();
   const directPairs = new Set();
   const pairKey = (a, b) => a < b ? a + ':' + b : b + ':' + a;
   for (const a of nodes) {
@@ -197,11 +179,6 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
   const inverseMass = new Float64Array(size);
   const averageMembers = count / Math.max(1, size);
   for (const node of nodes) inverseMass[node.id] = averageMembers / node.members.length;
-  linkBaseWeight = new Float64Array(links.length / 4);
-  for (let link = 0; link < links.length; link += 4) linkBaseWeight[link / 4] = links[link + 3];
-  areaBaseWeight = new Float64Array(triangles.length / 5);
-  areaBaseWeight.fill(1);
-  tune();
   const linkLambda = new Float64Array(links.length / 4);
   const areaLambda = new Float64Array(triangles.length / 5);
 
