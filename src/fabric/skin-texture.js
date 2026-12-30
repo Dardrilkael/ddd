@@ -30,8 +30,9 @@ float skinPores() {
 const GENERATED = `
         float blotch = skinNoise(vRest * 3.0) - 0.5;
         float speckle = skinNoise(vRest * 14.0) - 0.5;
-        diffuseColor.rgb *= vec3(1.0 + blotch * 0.16, 1.0 - blotch * 0.04, 1.0 - blotch * 0.07);
-        diffuseColor.rgb *= 1.0 + speckle * (0.09 + vTone.y * 0.22) + skinPores() * (0.1 + vTone.y * 0.15);
+        float flush = skinNoise(vRest * 7.0) - 0.5;
+        diffuseColor.rgb *= 1.0 + mottling * (blotch * vec3(0.16, -0.04, -0.07) + flush * vec3(0.05, -0.05, -0.03));
+        diffuseColor.rgb *= 1.0 + speckle * (0.09 * mottling + vTone.y * 0.22) + skinPores() * (0.1 + vTone.y * 0.15);
         // Small soft sun spots, faded out before they get finer than a pixel.
         float spotFade = 1.0 - smoothstep(0.3, 0.9, length(fwidth(vRest * 70.0)));
         float freckle = smoothstep(0.68, 0.94, skinNoise(vRest * 70.0)) * spotFade;
@@ -72,6 +73,23 @@ vec3 skinImage() {
 }
 `;
 
+// Pores as relief: the noise is read as a height and tilts the normal, so the
+// light picks it up. Each size fades out once it is too fine for the screen.
+const RELIEF = `
+uniform float poreRelief;
+float skinHeight(float frequency) {
+  vec3 p = vRest * frequency;
+  return skinNoise(p) * (1.0 - smoothstep(0.5, 1.3, length(fwidth(p))));
+}
+vec3 skinBump(vec3 n) {
+  float height = poreRelief * (0.0008 * skinHeight(90.0) + 0.0009 * skinHeight(38.0));
+  vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition);
+  vec3 r1 = cross(dy, n), r2 = cross(n, dx);
+  float det = dot(dx, r1);
+  return normalize(abs(det) * n - sign(det) * (dFdx(height) * r1 + dFdy(height) * r2));
+}
+`;
+
 // Finger joint creases, adapted from sleepy-character-lab lace.js (see
 // THIRD_PARTY_NOTICES.md). detail comes from bindHand: gate, signed distance to
 // the two bend joints (hand template units) and palm/back side. Meshes without
@@ -108,8 +126,9 @@ uniform int markCount;
 
 /** The values that make up one saved skin. */
 export const SKIN_DEFAULTS = Object.freeze(
-  {tone: '#c89478', roughness: 0.62, redness: 1, sunSpots: 0.4, creases: 1});
-const SKIN_RANGES = {roughness: [0.35, 0.9], redness: [0, 2], sunSpots: [0, 1], creases: [0, 2]};
+  {tone: '#c89478', roughness: 0.62, redness: 1, mottling: 1, poreRelief: 1,
+    sunSpots: 0.4, creases: 1});
+const SKIN_RANGES = {roughness: [0.35, 0.9], redness: [0, 2], mottling: [0, 2], poreRelief: [0, 2], sunSpots: [0, 1], creases: [0, 2]};
 
 /** Makes a complete, in-range skin from loaded data; unknown or bad values keep the default. */
 export function readSkinSettings(data) {
@@ -131,13 +150,15 @@ export function applySkinTexture(Three, material, root) {
   const creaseStrength = {value: settings.creases};
   const sunSpots = {value: settings.sunSpots};
   const redness = {value: settings.redness};
+  const mottling = {value: settings.mottling};
+  const poreRelief = {value: settings.poreRelief};
   // Marks are points in body space, so they never stretch and stay put when posed.
   const marks = {value: Array.from({length: MAX_MARKS}, () => new Three.Vector4())};
   const markColors = {value: Array.from({length: MAX_MARKS}, () => new Three.Color())};
   const markCount = {value: 0};
   material.customProgramCacheKey = () => image ? (full ? 'skin-full' : 'skin-image') : 'skin-procedural';
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, {marks, markColors, markCount, creaseStrength, sunSpots, redness});
+    Object.assign(shader.uniforms, {marks, markColors, markCount, creaseStrength, sunSpots, redness, mottling, poreRelief});
     if (image) {
       shader.uniforms.skinMap = {value: image};
       shader.uniforms.skinScale = scale;
@@ -152,13 +173,14 @@ export function applySkinTexture(Three, material, root) {
       .replace('#include <common>', '#include <common>\nattribute vec3 restPosition;\nattribute vec4 skinTone;\nattribute vec4 detail;\nvarying vec4 vJoint;\nvarying vec3 vRest;\nvarying vec4 vTone;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = restPosition;\nvTone = skinTone;\nvJoint = detail;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${NOISE}\nuniform float sunSpots;\nuniform float redness;${CREASES}${MARKS}${image ? (full ? FULL : IMAGE) : ''}`)
+      .replace('#include <common>', `#include <common>\n${NOISE}\nuniform float sunSpots;\nuniform float redness;\nuniform float mottling;${RELIEF}${CREASES}${MARKS}${image ? (full ? FULL : IMAGE) : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${image ? 'diffuseColor.rgb *= skinImage();' : GENERATED}
         ${image && full ? '' : `diffuseColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.76, 0.74), clamp(vTone.x * redness, 0.0, 1.0));
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.76, 0.68), vTone.z);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(1.09, 1.08, 1.07), vTone.w);`}
         applyCreases(diffuseColor.rgb);`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = skinBump(normal);')
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
         for (int i = 0; i < ${MAX_MARKS}; i++) {
           if (i >= markCount) break;
@@ -278,6 +300,8 @@ export function applySkinTexture(Three, material, root) {
       if (!image) material.color.set(settings.tone);
       material.roughness = settings.roughness;
       redness.value = settings.redness;
+      mottling.value = settings.mottling;
+      poreRelief.value = settings.poreRelief;
       sunSpots.value = settings.sunSpots;
       creaseStrength.value = settings.creases;
     },
