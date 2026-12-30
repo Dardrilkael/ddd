@@ -39,6 +39,7 @@ jobs:
       - run: npm run test:shoulder-girdle
       - run: npm run test:hand-motion
       - run: npm run test:deformation-audit
+      - run: npm run test:skin-texture
       - run: npx playwright install --with-deps chromium
       - run: npm run test:gpu-webgl
       - run: npm run test:gpu-jiggle
