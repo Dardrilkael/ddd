@@ -1026,10 +1026,9 @@ export function createSoftSkin({
   }
 
   // Prototype volumetric abdomen: overrides those vertices after the normal pass.
-  let tet = null, volumetric = false;
-  const pelvisWas = new Three.Vector3(), pelvisSpeed = new Three.Vector3(), pelvisNow = new Three.Vector3();
-  const inertia = new Three.Vector3(), turn = new Three.Quaternion();
-  let tracked = false;
+  let tet = null, volumetric = false, tetSample = [];
+  // Skeleton motion at the patch, taken from the momentum layer's drive.
+  const tetKick = [0, 0, 0], tetPull = [0, 0, 0];
   function setVolumetric(on) {
     if (on && !tet) {
       const picked = [];
@@ -1039,26 +1038,18 @@ export function createSoftSkin({
         facing += restNormal[i * 3 + 1];
       }
       if (picked.length) tet = createTetTissue(rest, picked, facing < 0 ? -1 : 1);
+      tetSample = picked.filter((_, k) => k % 16 === 0);
     }
     volumetric = Boolean(on && tet);
-    tracked = false;
+    tetKick.fill(0);
     tet?.reset();
     for (const v of tet?.skin ?? []) wake(v.index);
     return volumetric;
   }
   function stepVolumetric(dt) {
-    const pivot = rig?.jointRegistry?.get('Pelvis')?.pivot, parent = slots[0].mesh?.parent;
-    inertia.set(0, 0, 0);
-    if (pivot) {
-      pivot.getWorldPosition(pelvisNow);
-      const speed = pelvisNow.clone().sub(pelvisWas).divideScalar(dt);
-      if (tracked) inertia.copy(pelvisSpeed).sub(speed).divideScalar(dt).clampLength(0, 120);
-      if (parent) inertia.applyQuaternion(parent.getWorldQuaternion(turn).invert());
-      pelvisSpeed.copy(tracked ? speed : speed.set(0, 0, 0));
-      pelvisWas.copy(pelvisNow);
-      tracked = true;
-    }
-    tet.step(dt, inertia.toArray(), presses.map(p =>
+    tet.kick(tetKick);
+    tetKick.fill(0);
+    tet.step(dt, tetPull, presses.map(p =>
       ({center: p.center, direction: p.direction, radius: p.radius, depth: maxDepth * p.strength * 0.6})));
     for (const v of tet.skin) {
       const slot = slots[slotIndex[v.index]], w = (v.index - slot.base) * 3, out = slot.position.array;
@@ -1222,6 +1213,8 @@ export function createSoftSkin({
     dynamicsShown = false;
     bulk.fill(0);
     written.fill(0);
+    tet?.reset();
+    tetKick.fill(0);
     displacement.fill(0);
     velocity.fill(0);
     pressWeight.fill(0);
@@ -1261,12 +1254,17 @@ export function createSoftSkin({
    */
   function drive(motion, dt) {
     if (disposed) return;
-    if (!motion) return dynamics.drive(null, dt);
+    if (!motion) {
+      dynamics.drive(null, dt);
+      if (volumetric) dynamics.motionAt(tetSample, tetKick, tetPull);
+      return;
+    }
     const welds = new Map(motion.parts.map(part => [part.source, part.weld]));
     dynamics.drive(i => {
       const slot = slots[slotIndex[i]], weld = welds.get(slot.mesh);
       return weld ? {points: motion.points, rotation: motion.rotation, index: weld[i - slot.base]} : null;
     }, dt);
+    if (volumetric) dynamics.motionAt(tetSample, tetKick, tetPull);
   }
 
   function setFirmness(value) {

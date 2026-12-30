@@ -181,3 +181,30 @@ test('after moving, the skin returns to the exact rest shape', () => {
   for (let i = 0; i < 600; i++) { skin.drive(null, 1 / 60); skin.step(1 / 60); }
   assert.deepEqual(b.position.array, start);
 });
+
+test('the volume abdomen moves when the skeleton does, and reset clears it', () => {
+  const b = body(), rest = b.position.array.slice(), count = b.position.count;
+  // Call the front of the lower trunk "abdomen", as the generated upper body stops above it.
+  const lower = i => i < b.info.armStart && rest[i * 3 + 1] > 0.1 && rest[i * 3 + 2] < b.info.floorZ + 0.72 * b.info.stature;
+  const skin = createSoftSkin({THREE, meshes: [b.mesh], regionOf: (_, i) => lower(i) ? 'abdomen' : 'chest'});
+  assert.equal(skin.setVolumetric(true), true);
+  const points = rest.slice(), rotation = new Float32Array(count * 4);
+  for (let i = 0; i < count; i++) rotation[i * 4 + 3] = 1;
+  const motion = {points, rotation, parts: [{source: b.mesh, weld: Uint32Array.from({length: count}, (_, i) => i)}]};
+  const moved = () => {
+    let worst = 0;
+    for (let i = 0; i < count; i++) if (lower(i)) worst = Math.max(worst, Math.abs(b.position.array[i * 3 + 1] - rest[i * 3 + 1]));
+    return worst;
+  };
+  let peak = 0;
+  for (let frame = 1; frame <= 60; frame++) {
+    for (let i = 0; i < count; i++) points[i * 3 + 1] = rest[i * 3 + 1] + 1.5 * Math.min(frame / 60, 0.5);
+    skin.drive(motion, 1 / 60);
+    skin.step(1 / 60);
+    if (frame > 30) peak = Math.max(peak, moved());
+  }
+  assert.ok(peak > 0.005, 'the belly carries on after the stop: ' + peak);
+  skin.reset();
+  skin.step(1 / 60);
+  assert.ok(moved() < 1e-6, 'left after reset: ' + moved());
+});

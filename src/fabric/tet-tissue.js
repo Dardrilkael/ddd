@@ -127,6 +127,10 @@ export function createTetTissue(rest, indices, front) {
       const [a, b, c] = [1, 2, 3].map(v => sub(position, t.n[v] * 3, t.n[0] * 3));
       return sum + dot(a, cross(b, c)) / 6;
     }, 0),
+    /** Change the velocity of every free node, as when the skeleton starts or stops. */
+    kick(change) {
+      for (let i = 0; i < count; i++) if (inv[i]) for (let k = 0; k < 3; k++) velocity[i * 3 + k] += change[k];
+    },
     reset() { position.set(home); velocity.fill(0); }
   };
 }

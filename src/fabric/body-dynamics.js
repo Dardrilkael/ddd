@@ -153,6 +153,8 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
   const home0 = Float64Array.from({length: size * 3}, (_, i) => rest[anchor[i / 3 | 0] * 3 + i % 3]);
   at.set(home0);
   let driven = false;
+  // Velocity change of the skeleton at each particle in the latest drive.
+  const kicked = new Float64Array(size * 3);
 
   /** Rotate (x, y, z) by the inverse of the unit quaternion at q[o]. */
   const out = [0, 0, 0];
@@ -173,6 +175,7 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
   function drive(sample, dt) {
     if (!(dt > 0)) return;
     let any = false;
+    kicked.fill(0);
     const soften = 1 - Math.exp(-2 * Math.PI * CUSHION_HZ * dt);
     for (let n = 0; n < size; n++) {
       const o = n * 3, pose = sample?.(anchor[n]);
@@ -198,6 +201,7 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
       } else sag.fill(0, o, o + 3);
       // The tissue lags: it receives the opposite of the skeleton's velocity change.
       v[o] -= kx; v[o + 1] -= ky; v[o + 2] -= kz;
+      kicked[o] = kx; kicked[o + 1] = ky; kicked[o + 2] = kz;
       if (kick > 1e-3 || Math.hypot(sag[o], sag[o + 1], sag[o + 2]) > 0.05) any = true;
     }
     driven = any;
@@ -259,6 +263,20 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
     anchors: anchor,
     tune,
     drive,
+    /**
+     * What the latest drive did to the tissue around these vertices: adds its
+     * velocity change to kick, and writes the standing gravity change to pull.
+     */
+    motionAt(vertices, kick, pull) {
+      pull[0] = pull[1] = pull[2] = 0;
+      for (const i of vertices) {
+        const o = ids[i * INFLUENCES] * 3;
+        for (let k = 0; k < 3; k++) {
+          kick[k] -= kicked[o + k] / vertices.length;
+          pull[k] += sag[o + k] / vertices.length;
+        }
+      }
+    },
     step(dt) {
       if (!active) return false;
       let energy = 0;
