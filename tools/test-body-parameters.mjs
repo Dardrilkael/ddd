@@ -23,6 +23,8 @@ assert.deepEqual({...normalizeBodyParameters()}, {...DEFAULT_BODY_PARAMETERS});
 assert.equal(Object.isFrozen(normalizeBodyParameters()), true);
 assert.equal(normalizeBodyParameters({values: {thighWidth: 1.1}}).thighWidth, 1.1);
 assert.throws(() => normalizeBodyParameters({thighWidth: NaN}), /finite number/);
+assert.throws(() => normalizeBodyParameters({thighWidth: null}), /finite number/);
+assert.throws(() => { BODY_PARAMETER_FIELDS[0].label = 'mutated'; }, TypeError);
 assert.throws(() => normalizeBodyParameters({thighWidth: 1.5}), /between 0.75 and 1.25/);
 assert.throws(() => normalizeBodyParameters([]), /must be an object/);
 assert.deepEqual(bodyParameterSnapshot({calfWidth: 1.1}), {

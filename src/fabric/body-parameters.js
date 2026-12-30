@@ -32,7 +32,7 @@ export const BODY_PARAMETER_FIELDS = Object.freeze([
   {key: 'shoulderWidth', label: 'Shoulder width', group: 'Shoulders & arms', min: 75, max: 125, step: 1},
   {key: 'armWidth', label: 'Arm width', group: 'Shoulders & arms', min: 75, max: 125, step: 1},
   {key: 'armDepth', label: 'Arm depth', group: 'Shoulders & arms', min: 75, max: 125, step: 1}
-]);
+].map(field => Object.freeze(field)));
 
 export const DEFAULT_BODY_PARAMETERS = Object.freeze(Object.fromEntries(
   BODY_PARAMETER_FIELDS.map(({key}) => [key, 1])
@@ -62,7 +62,7 @@ export function normalizeBodyParameters(input = {}) {
   }
   const normalized = {};
   for (const {key} of BODY_PARAMETER_FIELDS) {
-    const value = source[key] ?? DEFAULT_BODY_PARAMETERS[key];
+    const value = Object.hasOwn(source, key) ? source[key] : DEFAULT_BODY_PARAMETERS[key];
     normalized[key] = finiteScale(value, key);
   }
   return Object.freeze(normalized);
