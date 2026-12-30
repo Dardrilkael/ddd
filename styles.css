@@ -415,3 +415,77 @@ button:active { transform: translateY(1px); }
   }
   .pose-modal:not([hidden]) { width: min(340px, calc(100vw - 14px)); }
 }
+
+
+/* Progressive startup: the canvas can render the body behind this compact status card. */
+.startup-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  padding: max(88px, calc(env(safe-area-inset-top) + 76px)) 16px 18px;
+  background: linear-gradient(180deg, rgba(8, 20, 27, .14), transparent 46%, rgba(8, 20, 27, .16));
+  pointer-events: auto;
+  opacity: 1;
+  transition: opacity .24s ease;
+}
+.startup-overlay.is-complete {
+  opacity: 0;
+  pointer-events: none;
+}
+.startup-card {
+  width: min(390px, 100%);
+  padding: 15px 17px 13px;
+  border: 1px solid rgba(190,224,220,.22);
+  border-radius: 16px;
+  color: var(--ink);
+  background: rgba(13, 29, 38, .94);
+  box-shadow: 0 16px 48px rgba(3,12,19,.28);
+  backdrop-filter: blur(18px);
+}
+.startup-heading { display: flex; align-items: center; gap: 10px; }
+.startup-heading > div { min-width: 0; flex: 1; }
+.startup-heading .eyebrow { margin-bottom: 2px; font-size: 7px; }
+.startup-heading strong { display: block; font-size: 12px; font-weight: 650; }
+.startup-percent {
+  color: var(--accent);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.startup-spinner {
+  width: 19px;
+  height: 19px;
+  flex: none;
+  border: 2px solid rgba(148,234,213,.2);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: startup-spin .8s linear infinite;
+}
+.startup-detail { margin: 9px 0 8px; color: #c0d1d1; font-size: 10px; }
+.startup-track {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: rgba(220,241,238,.1);
+}
+.startup-track span {
+  display: block;
+  width: 4%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), #b8b9f6);
+  transition: width .2s ease;
+}
+.startup-footnote { margin: 8px 0 0; color: rgba(193,213,213,.65); font-size: 9px; }
+.startup-overlay.has-error { background: rgba(8,20,27,.28); }
+.startup-overlay.has-error .startup-spinner { display: none; }
+.startup-overlay.has-error .startup-card { border-color: rgba(240,153,130,.55); }
+.startup-overlay.has-error .startup-detail { color: #ffc5b3; }
+@keyframes startup-spin { to { transform: rotate(360deg); } }
+@media(prefers-reduced-motion: reduce) {
+  .startup-spinner { animation: none; }
+  .startup-overlay, .startup-track span { transition: none; }
+}

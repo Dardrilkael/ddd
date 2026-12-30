@@ -83,7 +83,21 @@ try {
     timeout: 45000
   });
   assert.ok(response && response.status() < 400, 'Fabric Lab page should load successfully');
+  await page.waitForFunction(() => window.__FABRIC_STARTUP__?.bodyFrameRenderedAt !== null,
+    null, {timeout: 45000});
   await page.waitForFunction(() => window.__FABRIC_APP_READY__ === true, null, {timeout: 45000});
+
+  const startup = await page.evaluate(() => ({...window.__FABRIC_STARTUP__}));
+  assert.equal(startup.failed, null, 'Startup should complete without a loader error');
+  assert.ok(startup.bodyReadyAt !== null, 'Body geometry completion should be measured');
+  assert.ok(startup.bodyFrameRenderedAt !== null, 'Renderer should draw the body during initialization');
+  assert.ok(startup.upperBodyReadyAt > startup.bodyReadyAt,
+    'Upper-body construction should happen after the first body stage');
+  assert.ok(startup.readyAt > startup.bodyFrameRenderedAt,
+    'The body must be drawn before the full studio reports ready');
+  assert.ok(startup.stages.some(stage => stage.name === 'Generating the body geometry'),
+    'Startup should report body geometry timing');
+  await page.waitForFunction(() => document.querySelector('#startup').hidden, null, {timeout: 3000});
 
   const metrics = await page.evaluate(() => {
     const app = window.__FABRIC_APP__;
@@ -354,6 +368,7 @@ try {
     page: '/',
     timestamp: new Date().toISOString(),
     metrics,
+    startup,
     interactions: ['cut', 'material', 'wind', 'denier', 'elasticity', 'skinFirmness', 'skinPress', 'repair', 'reset'],
     softSkin: {pressed: skinPressed, releasedDepth: skinReleased, pressedDepth: skinDepth},
     bodyViews: Object.keys(viewShots),

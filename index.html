@@ -14,6 +14,25 @@
 <body id="stage" class="stage">
   <div class="studio-backdrop" aria-hidden="true"></div>
 
+  <section id="startup" class="startup-overlay" role="status" aria-live="polite" aria-label="Loading Cloth and Form Studio">
+    <div class="startup-card">
+      <div class="startup-heading">
+        <span class="startup-spinner" aria-hidden="true"></span>
+        <div>
+          <p class="eyebrow">CLOTH &amp; FORM STUDIO</p>
+          <strong id="startupTitle">Preparing your workspace</strong>
+        </div>
+        <output id="startupPercent" class="startup-percent">4%</output>
+      </div>
+      <p id="startupDetail" class="startup-detail">Starting the 3D renderer…</p>
+      <div id="startupTrack" class="startup-track" role="progressbar" aria-label="Studio initialization"
+        aria-valuemin="0" aria-valuemax="100" aria-valuenow="4">
+        <span id="startupProgress"></span>
+      </div>
+      <p id="startupFootnote" class="startup-footnote">The model will appear first; simulation tools follow.</p>
+    </div>
+  </section>
+
   <header class="topbar">
     <a class="brand" href="./index.html" aria-label="Cloth &amp; Form Studio home">
       <svg class="brand-symbol" viewBox="0 0 32 32" aria-hidden="true">

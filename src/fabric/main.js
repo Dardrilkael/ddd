@@ -13,6 +13,57 @@ const $ = id => document.getElementById(id);
 const app = createScene(THREE, {alpha: true});
 const {scene, camera, renderer, controls, limbMat, bodyGroup} = app;
 
+const startupOverlay = $('startup');
+const startupTitle = $('startupTitle');
+const startupDetail = $('startupDetail');
+const startupProgress = $('startupProgress');
+const startupPercent = $('startupPercent');
+const startupTrack = $('startupTrack');
+const startupMetrics = {
+  startedAt: performance.now(),
+  currentStage: null,
+  currentStageStartedAt: performance.now(),
+  stages: [],
+  bodyReadyAt: null,
+  bodyFrameRenderedAt: null,
+  upperBodyReadyAt: null,
+  readyAt: null,
+  failed: null
+};
+window.__FABRIC_APP_READY__ = false;
+window.__FABRIC_STARTUP__ = startupMetrics;
+
+function setStartupStage(name, percent, detail = name) {
+  const now = performance.now();
+  if (startupMetrics.currentStage) {
+    startupMetrics.stages.push({
+      name: startupMetrics.currentStage,
+      durationMs: Number((now - startupMetrics.currentStageStartedAt).toFixed(1))
+    });
+  }
+  startupMetrics.currentStage = name;
+  startupMetrics.currentStageStartedAt = now;
+  startupTitle.textContent = name;
+  startupDetail.textContent = detail;
+  startupProgress.style.width = percent + '%';
+  startupPercent.textContent = percent + '%';
+  startupTrack.setAttribute('aria-valuenow', String(percent));
+}
+function yieldToBrowser() {
+  return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+}
+function failStartup(error) {
+  startupMetrics.failed = String(error?.message ?? error ?? 'Unknown startup error');
+  startupTitle.textContent = 'Studio could not finish loading';
+  startupDetail.textContent = startupMetrics.failed;
+  startupPercent.textContent = '!';
+  startupTrack.hidden = true;
+  $('startupFootnote').textContent = 'Open the browser console for the technical details.';
+  startupOverlay.classList.add('has-error');
+}
+window.addEventListener('error', event => failStartup(event.error ?? event.message));
+window.addEventListener('unhandledrejection', event => failStartup(event.reason));
+
 const materialPanel = $('materialPanel');
 const materialsToggle = $('materials');
 function setMaterialPanelOpen(open) {
@@ -44,6 +95,20 @@ controls.enableZoom = true;
 controls.minZoom = 0.72;
 controls.maxZoom = 2.7;
 
+// Keep drawing while asynchronous data loads and between expensive construction stages.
+let startupBodyDrawn = false;
+renderer.setAnimationLoop(() => {
+  controls.update();
+  renderer.render(scene, camera);
+  if (startupMetrics.bodyReadyAt !== null && !startupBodyDrawn) {
+    startupBodyDrawn = true;
+    startupMetrics.bodyFrameRenderedAt = Number((performance.now() - startupMetrics.startedAt).toFixed(1));
+  }
+});
+
+setStartupStage('Loading the body profile', 8, 'Retrieving and validating the local body data…');
+await yieldToBrowser();
+
 const model = selectedModel(location.search);
 const modelSelect = document.getElementById('bodyModel');
 for (const {id, label} of MODELS) modelSelect.add(new Option(label, id, false, id === model.id));
@@ -53,19 +118,57 @@ modelSelect.addEventListener('change', () => {
   location.assign(url);
 });
 const bodyData = await loadBodySurfaceData(new URL(model.data, import.meta.url));
+setStartupStage('Generating the body geometry', 23, 'Building the fitted legs, feet, pelvis and torso surface…');
+await yieldToBrowser();
 const body = createBody({THREE, bodyGroup, material: limbMat, bodyData});
+const bodySource = 'parametric-surface';
+const rig = body.rig;
+const pelvis = body.pelvis;
+
+// Frame the first available geometry immediately; the regular frame control below
+// takes over after the upper body and garment systems have been created.
+function frameInitialBody() {
+  bodyGroup.updateMatrixWorld(true);
+  const pelvisWorld = new THREE.Vector3().setFromMatrixPosition(pelvis.matrixWorld);
+  const target = pelvisWorld.clone().add(new THREE.Vector3(0, 0, -0.75));
+  const halfHeight = 4.05;
+  const aspect = Math.max(0.1, innerWidth / innerHeight);
+  camera.left = -halfHeight * aspect;
+  camera.right = halfHeight * aspect;
+  camera.top = halfHeight;
+  camera.bottom = -halfHeight;
+  camera.near = 0.01;
+  camera.far = 100;
+  camera.up.set(0, 0, 1);
+  camera.position.copy(target).add(new THREE.Vector3(0, 12, 0));
+  camera.lookAt(target);
+  camera.updateProjectionMatrix();
+  controls.target.copy(target);
+  controls.update();
+}
+frameInitialBody();
+startupMetrics.bodyReadyAt = Number((performance.now() - startupMetrics.startedAt).toFixed(1));
+setStartupStage('Body ready · adding the upper body', 43, 'Your body model is now being rendered while the remaining systems load.');
+await yieldToBrowser();
+
 const upper = attachUpperBody({
   THREE,
   body,
   bodyGroup,
   material: limbMat
 });
+startupMetrics.upperBodyReadyAt = Number((performance.now() - startupMetrics.startedAt).toFixed(1));
+setStartupStage('Building hand articulation', 55, 'Creating the hand rig and finger motion controls…');
+await yieldToBrowser();
 const handRig = createHandRig({THREE, geometry: upper.mesh.geometry, hands: upper.hands});
 const handMotion = createHandMotionController(handRig);
-const bodySource = 'parametric-surface';
-const rig = body.rig;
-const pelvis = body.pelvis;
+
+setStartupStage('Building garments and soft tissue', 68, 'Generating the skirt, hosiery and connected skin simulation…');
+await yieldToBrowser();
 const fabric = createFabricStudio({THREE, bodyGroup, rig, limbMaterial: limbMat, pelvis, body, extraSkin: upper.meshes});
+
+setStartupStage('Preparing skin appearance', 76, 'Creating procedural skin materials and regional details…');
+await yieldToBrowser();
 
 const studioDialogs = [
   ['tissueOpen', 'tissueModal'],
@@ -121,6 +224,8 @@ $('tissueReset').addEventListener('click', () => {
   $('skinFirmness').value = '55';
   $('skinFirmness').dispatchEvent(new Event('input', {bubbles: true}));
 });
+setStartupStage('Preparing the skin renderer', 81, 'Applying the procedural skin shader and saved texture defaults…');
+await yieldToBrowser();
 const skin = applySkinTexture(THREE, limbMat, bodyGroup);
 // The loaded image is kept while the generated skin is shown, to switch back.
 let skinImage = null;
@@ -270,6 +375,8 @@ function frameFabric(view = 'front') {
 frameFabric();
 
 let skirtVisible = true;
+setStartupStage('Building the pose and skeleton systems', 86, 'Connecting joints, shoulders, finger chains and tissue anchors…');
+await yieldToBrowser();
 const joints = createJoints({THREE, bodyGroup, meshes: [...body.meshes, ...upper.meshes],
   garments: fabric.hosiery.legs.map(leg => leg.cloth), hands: upper.hands, handRig, head: upper.head});
 let skeletonShown = false;
@@ -394,6 +501,9 @@ $('handWristFlex').addEventListener('input', () => {
   $('handWristFlexValue').textContent = (Number($('handWristFlex').value) / 100).toFixed(2);
 });
 syncHandControls();
+setStartupStage('Connecting studio interactions', 93, 'Wiring the viewport, garment tools and simulation controls…');
+await yieldToBrowser();
+
 function startMotion(name) {
   motion = MOTIONS[name];
   motionStart = performance.now();
@@ -684,6 +794,7 @@ addEventListener('resize', () => {
 
 window.__FABRIC_APP__ = {
   scene, camera, renderer, controls, bodyGroup, body, bodySource, bodyMesh: body.bodyMesh, rig, fabric, handRig, handMotion,
+  startup: startupMetrics,
   get skirtMesh() { return fabric.skirt.mesh; },
   get hosieryMeshes() { return fabric.hosieryMeshes(); },
   get softSkin() { return fabric.softSkin; },
@@ -736,4 +847,14 @@ renderer.setAnimationLoop(time => {
   if (!structuresDialog.hidden && ++structureUiFrames % 30 === 0) syncStructureMetrics();
   renderer.render(scene, camera);
 });
+const startupNow = performance.now();
+startupMetrics.stages.push({
+  name: startupMetrics.currentStage,
+  durationMs: Number((startupNow - startupMetrics.currentStageStartedAt).toFixed(1))
+});
+startupMetrics.readyAt = Number((startupNow - startupMetrics.startedAt).toFixed(1));
+startupMetrics.ready = true;
+setStartupStage('Studio ready', 100, 'The model, garment tools and simulation are ready.');
 window.__FABRIC_APP_READY__ = true;
+startupOverlay.classList.add('is-complete');
+window.setTimeout(() => { startupOverlay.hidden = true; }, 280);
