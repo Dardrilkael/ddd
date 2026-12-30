@@ -80,7 +80,6 @@ assert.equal(noOp.applied, false);
 assert.deepEqual([...untouched.getAttribute('position').array], [...original]);
 
 const shaped = ringGeometry(heights);
-const before = shaped.getAttribute('position').array.slice();
 const result = applyBodyParameterMorph(shaped, {
   thighWidth: 1.2,
   calfWidth: 0.8,
@@ -108,6 +107,38 @@ for (let i = 0; i < normal.count; i++) {
   const length = Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i));
   assert.ok(Math.abs(length - 1) < 1e-4, 'Morph produced a non-unit normal');
 }
+
+function radiusAtRow(geometry, row) {
+  const position = geometry.getAttribute('position');
+  const columns = 17;
+  let centerX = 0, centerY = 0;
+  for (let column = 0; column < 16; column++) {
+    centerX += position.getX(row * columns + column);
+    centerY += position.getY(row * columns + column);
+  }
+  centerX /= 16;
+  centerY /= 16;
+  return Math.hypot(position.getX(row * columns) - centerX,
+    position.getY(row * columns) - centerY);
+}
+
+const lowerTorsoReference = ringGeometry([3.6, 3.9, 4.2, 4.4, 4.65]);
+const lowerTorso = ringGeometry([3.6, 3.9, 4.2, 4.4, 4.65]);
+const lowerTorsoResult = applyBodyParameterMorph(lowerTorso, {
+  torsoWidth: 1.1, torsoDepth: 1.15, waistWidth: 1.2
+}, 'lower-torso');
+assert.ok(lowerTorsoResult.applied, 'Lower torso parameters did not change the torso surface');
+const lowerTorsoReferenceRadius = radiusAtRow(lowerTorsoReference, 3);
+const lowerTorsoVariantRadius = radiusAtRow(lowerTorso, 3);
+assert.ok(lowerTorsoVariantRadius > lowerTorsoReferenceRadius * 1.25,
+  'Waist width was not applied at the waist/upper-body boundary');
+assert.ok(radiusAtRow(lowerTorso, 0) > radiusAtRow(lowerTorsoReference, 0) * 1.05,
+  'Torso width did not apply to the lower torso');
+const pelvisReference = ringGeometry([3.5, 3.7, 3.9]);
+const pelvisVariant = ringGeometry([3.5, 3.7, 3.9]);
+assert.equal(applyBodyParameterMorph(pelvisVariant, {pelvisWidth: 1.2, pelvisDepth: 1.1}, 'pelvis').applied, true);
+assert.ok(radiusAtRow(pelvisVariant, 1) > radiusAtRow(pelvisReference, 1) * 1.15,
+  'Pelvis width parameter did not expand its cross-section');
 
 const upperReference = createUpperBodyGeometry();
 const upperVariant = createUpperBodyGeometry({
@@ -144,5 +175,7 @@ console.log(JSON.stringify({
   status: 'valid',
   parameters: BODY_PARAMETER_FIELDS.map(field => field.key),
   lowerBodyMorph: result,
+  lowerTorsoMorph: lowerTorsoResult,
+  pelvisMorph: 'validated',
   upperBodyMorph: {changedVertices: upperChangedVertices, maximumDisplacement: upperMaximumDelta}
 }, null, 2));

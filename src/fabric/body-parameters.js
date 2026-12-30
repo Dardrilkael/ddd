@@ -1,6 +1,11 @@
 export const BODY_PARAMETERS_SCHEMA = 'body-parameters-v1';
 export const BODY_PARAMETER_STORAGE_KEY = 'cloth-form.body-parameters.v1';
 
+// Matches the studio-space conversion and stature used by the upper-body seam fit.
+const REFERENCE_SOURCE_HEIGHT_OFFSET = 4;
+const REFERENCE_FLOOR_Z = -4.54;
+const REFERENCE_STATURE = 7.68;
+
 const MIN_SCALE = 0.75;
 const MAX_SCALE = 1.25;
 
@@ -24,8 +29,6 @@ export const BODY_PARAMETER_FIELDS = Object.freeze([
 export const DEFAULT_BODY_PARAMETERS = Object.freeze(Object.fromEntries(
   BODY_PARAMETER_FIELDS.map(({key}) => [key, 1])
 ));
-
-const FIELD_KEYS = new Set(BODY_PARAMETER_FIELDS.map(({key}) => key));
 
 function smoothstep(a, b, value) {
   const t = Math.max(0, Math.min(1, (value - a) / (b - a)));
@@ -138,13 +141,16 @@ function parameterScales(region, row, rows, centerZ, parameters) {
     return {width, depth};
   }
   if (region === 'lower-torso') {
-    const waist = 1 - smoothstep(0.18, 0.68, t);
-    const chest = smoothstep(0.36, 0.72, t) * (1 - smoothstep(0.88, 1, t));
-    const width = parameters.torsoWidth
-      * (1 + (parameters.waistWidth - 1) * waist)
-      * (1 + (parameters.chestWidth - 1) * chest);
-    const depth = parameters.torsoDepth * (1 + (parameters.chestDepth - 1) * chest);
-    return {width, depth};
+    // The lower torso's final ring is the upper-body waist seam. Calculate its
+    // waist influence from the same normalized height used by trunkPoint().
+    const normalizedHeight = (centerZ + REFERENCE_SOURCE_HEIGHT_OFFSET - REFERENCE_FLOOR_Z)
+      / REFERENCE_STATURE;
+    const waist = smoothstep(0.60, 0.66, normalizedHeight)
+      * (1 - smoothstep(0.70, 0.75, normalizedHeight));
+    return {
+      width: parameters.torsoWidth * (1 + (parameters.waistWidth - 1) * waist),
+      depth: parameters.torsoDepth
+    };
   }
   if (region === 'pelvis') {
     return {width: parameters.pelvisWidth, depth: parameters.pelvisDepth};

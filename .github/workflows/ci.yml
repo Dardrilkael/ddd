@@ -30,6 +30,7 @@ jobs:
       - run: npm run test:geometry
       - run: npm run test:soft-skin
       - run: npm run test:body-structures
+      - run: npm run test:body-parameters
       - run: npm run test:upper-body
       - run: npm run test:hand-rig
       - run: npm run test:sdf-hand

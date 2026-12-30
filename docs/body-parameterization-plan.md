@@ -39,9 +39,11 @@ All initial controls use a bounded 0.75–1.25 multiplier range. A value of 100%
 - [x] Pass normalized parameters through `createBody` into `createParametricBody`.
 - [x] Apply row-aware cross-section changes to the existing leg, lower-torso, and pelvis grids.
 - [x] Keep the foot geometry unchanged and fade calf influence in above the ankle/foot transition.
+- [x] Match the lower-torso waist influence to the upper torso's normalized-height waist function at the shared seam.
 - [x] Build the inner bridge and waist cap after the corresponding leg/torso surfaces are parameterized.
 - [x] Recompute normals and bounds only for geometries whose parameters differ from 1.0.
 - [ ] Validate the actual measured body data, including bridge and garment-fit tests, in CI and the local studio.
+- [x] Add synthetic cross-section tests for lower torso and pelvis morphs; measured-data integration remains pending because the local body profile asset is intentionally not committed.
 
 ### Phase 3 — Upper-body generator
 - [x] Pass the same normalized object into `createUpperBodyGeometry`.
