@@ -70,6 +70,14 @@ export function normalizeBodyParameters(input = {}) {
   if (source === null || typeof source !== 'object' || Array.isArray(source)) {
     throw new TypeError('Body parameters must be an object.');
   }
+  // Reject misspelled and unknown fields instead of silently saving a shape
+  // that the generators will partially or completely ignore.
+  const supportedKeys = new Set(BODY_PARAMETER_FIELDS.map(field => field.key));
+  for (const key of Object.keys(source)) {
+    if (!supportedKeys.has(key)) {
+      throw new RangeError('Unknown body parameter: "' + key + '".');
+    }
+  }
   const normalized = {};
   for (const {key} of BODY_PARAMETER_FIELDS) {
     const value = Object.hasOwn(source, key) ? source[key] : DEFAULT_BODY_PARAMETERS[key];
