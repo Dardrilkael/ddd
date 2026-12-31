@@ -267,7 +267,7 @@ export function generateLabiaMajora(context, side, overrides = {}) {
   return createPart(THREE, group, project, scale, {
     forkZ, name: side < 0 ? 'Labia majora left' : 'Labia majora right',
     referenceRegion: 'labiaMajora', material: outerSkin, side,
-    centerXCm: 0.86, centerHeightCm: 89.17, halfWidthCm: 0.86, halfHeightCm: 0.71,
+    centerXCm: 0.86, centerHeightCm: 89.17, halfWidthCm: 0.66, halfHeightCm: 0.71,
     bulgeCm: 0.197, baseLiftCm: 0.010, profilePower: 1.18,
     radialSegments: 18, angularSegments: 40, ...overrides
   });
@@ -280,7 +280,7 @@ export function generateLabiaMinora(context, side, overrides = {}) {
   return createPart(THREE, group, project, scale, {
     forkZ, name: side < 0 ? 'Labia minora left' : 'Labia minora right',
     referenceRegion: 'labiaMinora', material: innerSkin, side,
-    centerXCm: 0.33, centerHeightCm: 88.83, halfWidthCm: 0.34, halfHeightCm: 0.40,
+    centerXCm: 0.33, centerHeightCm: 88.83, halfWidthCm: 0.23, halfHeightCm: 0.40,
     bulgeCm: 0.56, baseLiftCm: 0.012, profilePower: 1.25,
     radialSegments: 16, angularSegments: 36, ...overrides
   });
