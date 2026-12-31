@@ -452,6 +452,22 @@ volumeAllButton.addEventListener('click', () => {
   for (const button of volumeButtons) setVolumePart(button, wanted);
   syncVolumeAll();
 });
+// Draws every surface as its triangle edges. The same materials are used, so
+// posing and soft tissue show on the lines too.
+const meshLines = document.getElementById('meshLines');
+meshLines.addEventListener('click', () => {
+  const on = meshLines.getAttribute('aria-pressed') !== 'true';
+  meshLines.setAttribute('aria-pressed', String(on));
+  meshLines.textContent = `Mesh lines: ${on ? 'on' : 'off'}`;
+  scene.traverse(object => {
+    if (!object.isMesh) return;
+    for (const material of [object.material].flat()) {
+      if (on) material.userData.solidWireframe ??= material.wireframe;
+      material.wireframe = on || (material.userData.solidWireframe ?? material.wireframe);
+    }
+  });
+});
+
 document.getElementById('bounceBody').addEventListener('click', () => startMotion('hop'));
 for (const button of document.querySelectorAll('[data-motion]')) {
   button.addEventListener('click', () => startMotion(button.dataset.motion));
