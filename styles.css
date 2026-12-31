@@ -389,11 +389,7 @@ button:active { transform: translateY(1px); }
 }
 .studio-modal:not([hidden]) .modal-heading .x { margin: 0; }
 .studio-modal:not([hidden]) .modal-help { line-height: 1.6; }
-<<<<<<< HEAD
 .pose-modal:not([hidden]) { width: min(390px, calc(100vw - 36px)); }
-=======
-.pose-modal:not([hidden]) { width: min(400px, calc(100vw - 36px)); }
->>>>>>> Make the body controls easier to find and use
 .pose-modal:not([hidden]) .pose-modal-content {
   max-height: none;
   overflow: visible;
@@ -507,3 +503,6 @@ button:active { transform: translateY(1px); }
 .toggle:focus-visible { outline: 2px solid #e8fff6; outline-offset: 2px; }
 #bodyControls .wide-button { box-sizing: border-box; width: 100%; margin-inline: 0; }
 #bodyControls .button-row { margin-bottom: 8px; }
+
+.button-row.volume-parts { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 10px; }
+.volume-parts button { font-size: 10px; }

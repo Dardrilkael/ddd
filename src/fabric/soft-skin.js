@@ -1025,41 +1025,150 @@ export function createSoftSkin({
     });
   }
 
-  // Prototype volumetric abdomen: overrides those vertices after the normal pass.
-  let tet = null, volumetric = false, tetSample = [];
-  // Skeleton motion at the patch, taken from the momentum layer's drive.
-  const tetKick = [0, 0, 0], tetPull = [0, 0, 0];
-  function setVolumetric(on) {
-    if (on && !tet) {
-      const picked = [];
-      let facing = 0;
-      for (let i = 0; i < vertexCount; i++) if (TISSUE_NAMES[regionOfVertex[i]] === 'abdomen') {
-        picked.push(i);
-        facing += restNormal[i * 3 + 1];
+  // Volume parts: tetrahedral layers that override the vertices they cover, each
+  // switched on its own. mu is shear stiffness; depth and fade are scene units.
+  const VOLUME_PARTS = {
+    abdomen: {regions: ['abdomen', 'waist'], forward: 1, nu: 8, nv: 7, nw: 2, depth: 0.18, mu: 2200, drag: 7, fade: 0.12},
+    bust: {regions: ['bust'], sides: true, forward: 1, nu: 4, nv: 4, nw: 2, depth: 0.25, mu: 500, drag: 5, fade: 0.18},
+    buttocks: {regions: ['hips', 'back', 'thigh', 'glute'], sides: true, forward: -1, above: 0.46, below: 0.575, nu: 5, nv: 5, nw: 2, depth: 0.2, mu: 1500, drag: 7, fade: 0.14},
+    thighs: {regions: ['thigh'], sides: true, sleeve: true, nu: 10, nv: 6, nw: 1, depth: 0.11, mu: 4500, drag: 8, fade: 0.25},
+    calves: {regions: ['calf'], sides: true, sleeve: true, nu: 8, nv: 5, nw: 1, depth: 0.08, mu: 2500, drag: 9, fade: 0.15},
+    arms: {regions: ['upperArm'], sides: true, sleeve: true, upperArm: true, nu: 8, nv: 5, nw: 1, depth: 0.07, mu: 1500, drag: 8, fade: 0.15}
+  };
+  const volumeBuilt = new Map(), volumeOn = new Set();
+  const bodyInfoOf = () => slots.map(slot => slot.geometry.userData?.bodySurface).find(info => info?.stature);
+  const offsetOut = [0, 0, 0];
+
+  /** 0 at the edge of the set, 1 at the fade distance or further in, measured over the skin. */
+  function fadeFromEdge(indices, fade) {
+    const distance = new Map(indices.map(i => [i, Infinity])), queue = [];
+    const gap = (i, j) => Math.hypot(rest[i * 3] - rest[j * 3], rest[i * 3 + 1] - rest[j * 3 + 1], rest[i * 3 + 2] - rest[j * 3 + 2]);
+    for (const i of indices) {
+      for (let p = neighbourStart[i]; p < neighbourStart[i + 1]; p++) {
+        const j = neighbour[p];
+        // The hidden waist cap is stitched across the seam; it is not an edge of the skin.
+        if (!distance.has(j) && !slots[slotIndex[j]].mesh.name.includes('cap')) { distance.set(i, 0); queue.push(i); break; }
       }
-      if (picked.length) tet = createTetTissue(rest, picked, facing < 0 ? -1 : 1);
-      tetSample = picked.filter((_, k) => k % 16 === 0);
     }
-    volumetric = Boolean(on && tet);
-    tetKick.fill(0);
-    tet?.reset();
-    for (const v of tet?.skin ?? []) wake(v.index);
-    return volumetric;
-  }
-  function stepVolumetric(dt) {
-    tet.kick(tetKick);
-    tetKick.fill(0);
-    tet.step(dt, tetPull, presses.map(p =>
-      ({center: p.center, direction: p.direction, radius: p.radius, depth: maxDepth * p.strength * 0.6})));
-    for (const v of tet.skin) {
-      const slot = slots[slotIndex[v.index]], w = (v.index - slot.base) * 3, out = slot.position.array;
-      for (let k = 0; k < 3; k++) {
-        const o = v.index * 3 + k;
-        const old = displacement[o] + bulk[o];
-        out[w + k] = rest[o] + old + (tet.offset(v, k) - old) * v.blend;
+    for (let q = 0; q < queue.length; q++) {
+      const i = queue[q], d = distance.get(i);
+      for (let p = neighbourStart[i]; p < neighbourStart[i + 1]; p++) {
+        const j = neighbour[p], next = d + gap(i, j);
+        if (next < fade && next < distance.get(j)) { distance.set(j, next); queue.push(j); }
       }
-      slot.position.needsUpdate = true;
-      slotPositionDirty[slotIndex[v.index]] = true;
+    }
+    return Float32Array.from(indices, i => {
+      const t = Math.min(1, distance.get(i) / fade);
+      return t * t * (3 - 2 * t);
+    });
+  }
+
+  /** The ends of a limb patch: centres of its lowest and highest tenth. */
+  function limbAxis(indices) {
+    const sorted = [...indices].sort((a, b) => rest[a * 3 + 2] - rest[b * 3 + 2]);
+    const tenth = Math.max(1, sorted.length / 10 | 0);
+    return [sorted.slice(0, tenth), sorted.slice(-tenth)].map(end =>
+      [0, 1, 2].map(k => end.reduce((sum, i) => sum + rest[i * 3 + k], 0) / end.length));
+  }
+
+  /** Vertices of each patch of one part: one, or right and left. */
+  function volumePatches(spec) {
+    const info = bodyInfoOf();
+    const lists = spec.sides ? [[], []] : [[]];
+    const axes = [];
+    if (spec.upperArm) {
+      const marks = info?.landmarks;
+      if (!marks?.shoulderOrigin || !marks?.elbow) return [];
+      const xyz = v => Array.isArray(v) ? v : [v.x, v.y, v.z];
+      for (const side of [1, -1]) axes.push([xyz(marks.shoulderOrigin), xyz(marks.elbow)].map(p => [side * Math.abs(p[0]), p[1], p[2]]));
+    }
+    for (let i = 0; i < vertexCount; i++) {
+      if (!spec.regions.includes(TISSUE_NAMES[regionOfVertex[i]])) continue;
+      const x = rest[i * 3], side = !spec.sides || x >= 0 ? 0 : 1;
+      if (spec.forward && restNormal[i * 3 + 1] * spec.forward < 0.2) continue;
+      if (spec.below && info && rest[i * 3 + 2] > info.floorZ + spec.below * info.stature) continue;
+      if (spec.above && info && rest[i * 3 + 2] < info.floorZ + spec.above * info.stature) continue;
+      // The inner-thigh bridge is tied to the legs and follows them.
+      if (slots[slotIndex[i]].mesh.name.includes('inner-thigh')) continue;
+      if (spec.upperArm) {
+        const [from, to] = axes[side], along = to.map((v, k) => v - from[k]);
+        const t = along.reduce((sum, v, k) => sum + v * (rest[i * 3 + k] - from[k]), 0) / along.reduce((sum, v) => sum + v * v, 0);
+        if (t < 0.12 || t > 1) continue;
+      }
+      lists[side].push(i);
+    }
+    return lists.flatMap((indices, side) => {
+      if (indices.length < 40) return [];
+      let options = spec;
+      if (spec.sleeve) {
+        const [from, to] = spec.upperArm ? axes[side] : limbAxis(indices);
+        options = {...spec, from, to};
+      } else {
+        const facing = indices.reduce((sum, i) => sum + restNormal[i * 3 + 1], 0);
+        options = {...spec, front: spec.forward ?? (facing < 0 ? -1 : 1)};
+      }
+      return [{
+        tet: createTetTissue(rest, indices, options), indices, blend: fadeFromEdge(indices, spec.fade),
+        sample: indices.filter((_, k) => k % 16 === 0),
+        // Skeleton motion at the patch, taken from the momentum layer's drive.
+        kick: [0, 0, 0], pull: [0, 0, 0]
+      }];
+    });
+  }
+
+  const activePatches = () => [...volumeOn].flatMap(name => volumeBuilt.get(name));
+
+  /** Switch one volume part; returns whether it is on. */
+  function setVolumetric(on, part = 'abdomen') {
+    const spec = VOLUME_PARTS[part];
+    if (!spec) return false;
+    if (on && !volumeBuilt.has(part)) volumeBuilt.set(part, volumePatches(spec));
+    const patches = volumeBuilt.get(part) ?? [];
+    if (on && patches.length) volumeOn.add(part);
+    else volumeOn.delete(part);
+    for (const patch of patches) {
+      patch.tet.reset();
+      patch.kick.fill(0);
+      for (const index of patch.indices) wake(index);
+    }
+    return volumeOn.has(part);
+  }
+
+  const senseVolume = () => {
+    for (const patch of activePatches()) dynamics.motionAt(patch.sample, patch.kick, patch.pull);
+  };
+  function stepVolumetric(dt) {
+    const pressing = presses.map(p =>
+      ({center: p.center, direction: p.direction, radius: p.radius, depth: maxDepth * p.strength * 0.6}));
+    const hop = dynamics.hop;
+    for (const patch of activePatches()) {
+      const {tet, indices, blend, kick, pull} = patch;
+      const still = !dynamics.active && !pressing.length && tet.quiet && !kick.some(Boolean) && !pull.some(Boolean);
+      // A settled patch keeps what it last drew.
+      if (still && patch.drawn) continue;
+      patch.drawn = still;
+      tet.kick(kick);
+      kick.fill(0);
+      tet.step(dt, [pull[0], pull[1], pull[2] + hop], pressing);
+      for (let s = 0; s < indices.length; s++) {
+        const index = indices[s], o = index * 3, slot = slots[slotIndex[index]];
+        const w = (index - slot.base) * 3, out = slot.position.array, share = blend[s];
+        tet.offset(s, offsetOut);
+        // A dent is never shallower than without the volume layer, which is
+        // too coarse to take the shape of a fingertip.
+        let dent = 0, volume = 0;
+        for (let k = 0; k < 3; k++) {
+          dent += displacement[o + k] * restNormal[o + k];
+          volume += offsetOut[k] * restNormal[o + k];
+        }
+        const extra = dent < 0 ? Math.min(0, dent - volume) : 0;
+        for (let k = 0; k < 3; k++) {
+          const old = displacement[o + k] + bulk[o + k];
+          out[w + k] = rest[o + k] + old + (offsetOut[k] + extra * restNormal[o + k] - old) * share;
+        }
+        slot.position.needsUpdate = true;
+        slotPositionDirty[slotIndex[index]] = true;
+      }
     }
   }
 
@@ -1076,7 +1185,7 @@ export function createSoftSkin({
       iterations++;
     }
     if (iterations) flush();
-    if (volumetric && iterations) stepVolumetric(iterations * FIXED_STEP);
+    if (volumeOn.size && iterations) stepVolumetric(iterations * FIXED_STEP);
   }
 
   /** Start a fingertip-sized load. Returns a press id, or -1 when ignored. */
@@ -1213,8 +1322,7 @@ export function createSoftSkin({
     dynamicsShown = false;
     bulk.fill(0);
     written.fill(0);
-    tet?.reset();
-    tetKick.fill(0);
+    for (const patch of activePatches()) { patch.tet.reset(); patch.kick.fill(0); patch.drawn = false; }
     displacement.fill(0);
     velocity.fill(0);
     pressWeight.fill(0);
@@ -1256,7 +1364,7 @@ export function createSoftSkin({
     if (disposed) return;
     if (!motion) {
       dynamics.drive(null, dt);
-      if (volumetric) dynamics.motionAt(tetSample, tetKick, tetPull);
+      senseVolume();
       return;
     }
     const welds = new Map(motion.parts.map(part => [part.source, part.weld]));
@@ -1264,7 +1372,7 @@ export function createSoftSkin({
       const slot = slots[slotIndex[i]], weld = welds.get(slot.mesh);
       return weld ? {points: motion.points, rotation: motion.rotation, index: weld[i - slot.base]} : null;
     }, dt);
-    if (volumetric) dynamics.motionAt(tetSample, tetKick, tetPull);
+    senseVolume();
   }
 
   function setFirmness(value) {

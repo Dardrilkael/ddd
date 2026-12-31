@@ -65,8 +65,16 @@
         <span class="summary-chevron">⌄</span>
       </summary>
       <div class="accordion-body">
-        <p class="section-description">To test the belly, switch the volume on, then walk or bounce. Switch it off to compare.</p>
-        <button type="button" id="tetAbdomen" class="wide-button toggle" aria-pressed="false">Volume abdomen: off</button>
+        <p class="section-description">Enable a volume layer on one or more body parts, then walk, bounce or press the skin to compare its depth response.</p>
+        <button type="button" id="volumeAll" class="wide-button toggle" aria-pressed="false">All volume: off</button>
+        <div class="button-row volume-parts">
+          <button type="button" id="tetAbdomen" class="toggle" data-volume="abdomen" data-label="Belly" aria-pressed="false">Belly: off</button>
+          <button type="button" id="tetBust" class="toggle" data-volume="bust" data-label="Bust" aria-pressed="false">Bust: off</button>
+          <button type="button" id="tetButtocks" class="toggle" data-volume="buttocks" data-label="Buttocks" aria-pressed="false">Buttocks: off</button>
+          <button type="button" id="tetThighs" class="toggle" data-volume="thighs" data-label="Thighs" aria-pressed="false">Thighs: off</button>
+          <button type="button" id="tetCalves" class="toggle" data-volume="calves" data-label="Calves" aria-pressed="false">Calves: off</button>
+          <button type="button" id="tetArms" class="toggle" data-volume="arms" data-label="Upper arms" aria-pressed="false">Upper arms: off</button>
+        </div>
         <div class="button-row three">
           <button type="button" id="quickWalk">Walk</button>
           <button type="button" id="quickStop">Stop</button>
@@ -136,11 +144,7 @@
 
     <details class="control-section" id="fabricControls">
       <summary>
-<<<<<<< HEAD
         <span class="section-symbol">03</span>
-=======
-        <span class="section-symbol">02</span>
->>>>>>> Make the body controls easier to find and use
         <span class="summary-copy">Fabric behavior<small>Wind, stretch and touch response</small></span>
         <span class="summary-chevron">⌄</span>
       </summary>
@@ -166,11 +170,7 @@
 
     <details class="control-section" id="skinAppearance">
       <summary>
-<<<<<<< HEAD
         <span class="section-symbol">04</span>
-=======
-        <span class="section-symbol">03</span>
->>>>>>> Make the body controls easier to find and use
         <span class="summary-copy">Skin appearance<small>Texture source, tone and surface finish</small></span>
         <span class="summary-chevron">⌄</span>
       </summary>
@@ -224,11 +224,7 @@
 
     <details class="control-section" id="regionalSkin" open>
       <summary>
-<<<<<<< HEAD
         <span class="section-symbol">05</span>
-=======
-        <span class="section-symbol">04</span>
->>>>>>> Make the body controls easier to find and use
         <span class="summary-copy">Regional skin detail<small>Adjust local color and surface characteristics</small></span>
         <span class="summary-chevron">⌄</span>
       </summary>
@@ -265,11 +261,7 @@
 
     <details class="control-section" id="paintControls">
       <summary>
-<<<<<<< HEAD
         <span class="section-symbol">06</span>
-=======
-        <span class="section-symbol">05</span>
->>>>>>> Make the body controls easier to find and use
         <span class="summary-copy">Paint &amp; markings<small>Hand-paint the UV skin or add test marks</small></span>
         <span class="summary-chevron">⌄</span>
       </summary>
@@ -315,11 +307,7 @@
 
     <details class="control-section" id="viewControls">
       <summary>
-<<<<<<< HEAD
         <span class="section-symbol">07</span>
-=======
-        <span class="section-symbol">06</span>
->>>>>>> Make the body controls easier to find and use
         <span class="summary-copy">View &amp; scene<small>Camera angles, diagnostics and export</small></span>
         <span class="summary-chevron">⌄</span>
       </summary>

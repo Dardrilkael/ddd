@@ -431,10 +431,26 @@ $('skinReset').addEventListener('click', () => {
   showSkinSettings();
 });
 showSkinSettings();
-document.getElementById('tetAbdomen').addEventListener('click', ({currentTarget}) => {
-  const on = fabric.softSkin?.setVolumetric(currentTarget.getAttribute('aria-pressed') !== 'true') ?? false;
-  currentTarget.setAttribute('aria-pressed', String(on));
-  currentTarget.textContent = `Volume abdomen: ${on ? 'on' : 'off'}`;
+const volumeButtons = [...document.querySelectorAll('[data-volume]')];
+const volumeAllButton = document.getElementById('volumeAll');
+const isOn = button => button.getAttribute('aria-pressed') === 'true';
+function syncVolumeAll() {
+  const allOn = volumeButtons.length > 0 && volumeButtons.every(isOn);
+  volumeAllButton.setAttribute('aria-pressed', String(allOn));
+  volumeAllButton.textContent = `All volume: ${allOn ? 'on' : 'off'}`;
+}
+function setVolumePart(button, wanted) {
+  const on = fabric.softSkin?.setVolumetric(wanted, button.dataset.volume) ?? false;
+  button.setAttribute('aria-pressed', String(on));
+  button.textContent = `${button.dataset.label}: ${on ? 'on' : 'off'}`;
+  syncVolumeAll();
+}
+for (const button of volumeButtons) button.addEventListener('click', () => setVolumePart(button, !isOn(button)));
+// If any part is active, the master switch turns every part off; otherwise it turns them on.
+volumeAllButton.addEventListener('click', () => {
+  const wanted = !volumeButtons.some(isOn);
+  for (const button of volumeButtons) setVolumePart(button, wanted);
+  syncVolumeAll();
 });
 document.getElementById('bounceBody').addEventListener('click', () => fabric.softSkin?.bounce());
 for (const leg of fabric.hosiery.legs) leg.skin.visible = false;

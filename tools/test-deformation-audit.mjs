@@ -208,3 +208,31 @@ test('the volume abdomen moves when the skeleton does, and reset clears it', () 
   skin.step(1 / 60);
   assert.ok(moved() < 1e-6, 'left after reset: ' + moved());
 });
+
+test('each volume part keeps the full press depth and leaves nothing behind', () => {
+  for (const part of ['bust', 'arms']) {
+    const b = body(), rest = b.position.array.slice();
+    const skin = createSoftSkin({THREE, meshes: [b.mesh]});
+    let at = b.apex;
+    if (part === 'arms') {
+      const arm = [...Array(b.position.count).keys()].filter(i => skin.regionAt(b.mesh, i) === 'upperArm');
+      at = arm[arm.length >> 1];
+    }
+    const point = b.point(at), normal = V().fromBufferAttribute(b.mesh.geometry.getAttribute('normal'), at);
+    const dent = volume => {
+      skin.reset();
+      assert.equal(skin.setVolumetric(volume, part), volume);
+      const id = skin.beginPress(point, normal);
+      run(skin, 40);
+      const depth = -b.point(at).sub(point).dot(normal);
+      skin.endPress(id);
+      run(skin, 400);
+      return depth;
+    };
+    const plain = dent(false), layered = dent(true);
+    assert.ok(plain > 0.003 && layered > plain * 0.9, part + ' dent ' + plain + ' vs ' + layered);
+    skin.setVolumetric(false, part);
+    run(skin, 400);
+    assert.deepEqual(b.position.array, rest);
+  }
+});

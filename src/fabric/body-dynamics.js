@@ -168,6 +168,8 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
   }
 
   let active = false, hop = 0, clock = 0;
+  // A small hop on the spot: 2.5 Hz, about 0.27 g of body acceleration.
+  const hopAt = () => hop > 0 ? 12 * Math.sin(clock * 2 * Math.PI * 2.5) : 0;
   /**
    * sample(vertex) returns {points, rotation, index} of the posed skeleton
    * motion, or null for a vertex that is at its fitting position.
@@ -209,13 +211,11 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
   }
 
   function substep(h) {
-    let az = 0;
     if (hop > 0) {
       hop -= h;
       clock += h;
-      // A small hop on the spot: 2.5 Hz, about 0.27 g of body acceleration.
-      az = 12 * Math.sin(clock * 2 * Math.PI * 2.5);
     }
+    const az = hopAt();
     before.set(u);
     for (let n = 0; n < size; n++) {
       const o = n * 3, w = omega[n];
@@ -260,6 +260,8 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
   return {
     get active() { return active; },
     get size() { return size; },
+    /** Vertical acceleration of a bounce in progress. */
+    get hop() { return hopAt(); },
     anchors: anchor,
     tune,
     drive,
