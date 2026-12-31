@@ -535,7 +535,7 @@ def main() -> None:
         "caveats": [
             "The STL is bilateral-averaged and not semantically segmented.",
             "The lateral bands are geometric comparison regions, not verified anatomical labels.",
-            "Profile envelopes are estimated from barycentric samples inside STL facets, not exact posteriorytic surface intersections.",
+            "Profile envelopes are estimated from barycentric samples inside STL facets, not exact analytic surface intersections.",
             "Nearest-reference distances remain nearest-vertex approximations, not exact point-to-triangle distances.",
             "The fitted depth translation is a single robust offset; any remaining profile error reflects shape or registration differences.",
         ],
