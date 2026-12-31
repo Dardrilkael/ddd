@@ -479,6 +479,18 @@ meshLines.addEventListener('click', () => {
   });
 });
 
+// Everything at its most faithful, whatever the frame rate: every volume part
+// at high detail, and card posing that matches the processor where supported.
+document.getElementById('realism').addEventListener('click', ({currentTarget}) => {
+  const on = !isOn(currentTarget);
+  fabric.softSkin?.setDetail(on);
+  for (const button of volumeButtons) setVolumePart(button, on);
+  syncVolumeAll();
+  joints.gpu = on && joints.canUseGpu;
+  syncGpuPoseButton();
+  currentTarget.setAttribute('aria-pressed', String(on));
+  currentTarget.textContent = `Realistic physics: ${on ? 'on' : 'off'}`;
+});
 document.getElementById('bounceBody').addEventListener('click', () => startMotion('hop'));
 for (const button of document.querySelectorAll('[data-motion]')) {
   button.addEventListener('click', () => startMotion(button.dataset.motion));

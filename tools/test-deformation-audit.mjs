@@ -236,3 +236,35 @@ test('each volume part keeps the full press depth and leaves nothing behind', ()
     assert.deepEqual(b.position.array, rest);
   }
 });
+
+test('high detail stays finite, lights a dent and returns to the exact rest shape', () => {
+  const b = body(), rest = b.position.array.slice();
+  const normal = b.mesh.geometry.getAttribute('normal'), authored = normal.array.slice();
+  const skin = createSoftSkin({THREE, meshes: [b.mesh]});
+  assert.equal(skin.setDetail(true), true);
+  assert.equal(skin.setVolumetric(true, 'bust'), true);
+  const id = skin.beginPress(b.at, b.n);
+  run(skin, 40);
+  assert.ok(b.position.array.every(Number.isFinite) && normal.array.every(Number.isFinite));
+  assert.ok(skin.depthAt(b.mesh, b.apex) > 0.003);
+  assert.ok(normal.array.some((v, i) => Math.abs(v - authored[i]) > 0.02), 'normals follow the dent');
+  skin.endPress(id);
+  run(skin, 500);
+  skin.setVolumetric(false, 'bust');
+  skin.setDetail(false);
+  run(skin, 400);
+  assert.deepEqual(b.position.array, rest);
+});
+
+test('high detail also works with the breast-shaped volume', () => {
+  const b = body(), skin = createSoftSkin({THREE, meshes: [b.mesh]});
+  skin.setDetail(true);
+  if (!skin.setVolumetric(true, 'breast')) return;
+  const id = skin.beginPress(b.at, b.n);
+  run(skin, 60);
+  assert.ok(b.position.array.every(Number.isFinite));
+  skin.endPress(id);
+  skin.setVolumetric(false, 'breast');
+  skin.setDetail(false);
+  assert.ok(b.mesh.geometry.getAttribute('normal').array.every(Number.isFinite));
+});

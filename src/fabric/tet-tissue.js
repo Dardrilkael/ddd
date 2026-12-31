@@ -70,7 +70,7 @@ function sleeveShape(rest, indices, {from, to, nu, nv, nw, depth}) {
  * (cells), depth, mu (shear stiffness) and drag.
  */
 export function createTetTissue(rest, indices, options) {
-  const {mu, drag, stiffVolume = 20, shell = 1} = options, lambda = stiffVolume * mu;
+  const {mu, drag, stiffVolume = 20, shell = 1, substeps = SUBSTEPS} = options, lambda = stiffVolume * mu;
   // A ready-made shape brings its own grid size.
   const shape = options.shape ?? (options.from ? sleeveShape(rest, indices, options) : slabShape(rest, indices, options));
   const {nu, nv, nw} = options.shape ?? options;
@@ -160,8 +160,8 @@ export function createTetTissue(rest, indices, options) {
   let speed = 0, strain = 0; // fastest node, and farthest from its place
   /** accel: standing acceleration; presses: {center, direction, radius, depth}. */
   function step(dt, accel = [0, 0, 0], presses = []) {
-    const h = dt / SUBSTEPS, keep = Math.max(0, 1 - drag * h);
-    for (let s = 0; s < SUBSTEPS; s++) {
+    const h = dt / substeps, keep = Math.max(0, 1 - drag * h);
+    for (let s = 0; s < substeps; s++) {
       for (let i = 0; i < count; i++) if (inv[i]) for (let k = 0; k < 3; k++) {
         const o = i * 3 + k;
         previous[o] = position[o];
