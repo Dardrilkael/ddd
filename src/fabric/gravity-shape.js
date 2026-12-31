@@ -2,7 +2,7 @@
  * How the breasts change shape with the direction of gravity. The fitting shape
  * is the standing one, so only the change from standing is applied: lying on
  * the back flattens and spreads them, bending or lying face down lengthens and
- * narrows them. Tuned by eye, not simulated. Offsets and normals are in the
+ * narrows them. Tuned by eye, not simulated. Offsets are in the
  * fitting frame (Z up, +Y front).
  */
 const FLATTEN = 0.35;  // share of the depth lost on the back
@@ -64,27 +64,6 @@ export function createGravityShape({rest, restNormal, slots, excluded}) {
   }
   const count = excluded.length;
   const offsets = new Float32Array(count * 3);
-  const moved = new Set(points.map(point => point.index));
-
-  // Triangles that touch a moved vertex, per mesh, for the normals.
-  const faces = slots.map(slot => {
-    const index = slot.geometry.index.array, found = [];
-    for (let t = 0; t < index.length; t += 3) {
-      if ([0, 1, 2].some(k => moved.has(slot.base + index[t + k]))) {
-        found.push(slot.base + index[t], slot.base + index[t + 1], slot.base + index[t + 2]);
-      }
-    }
-    return found;
-  }).flat();
-  const before = new Float64Array(count * 3), after = new Float64Array(count * 3);
-  function addFace(out, a, b, c, shifted) {
-    const at = (i, k) => rest[i * 3 + k] + (shifted ? offsets[i * 3 + k] : 0);
-    const ux = at(b, 0) - at(a, 0), uy = at(b, 1) - at(a, 1), uz = at(b, 2) - at(a, 2);
-    const vx = at(c, 0) - at(a, 0), vy = at(c, 1) - at(a, 1), vz = at(c, 2) - at(a, 2);
-    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
-    for (const i of [a, b, c]) { out[i * 3] += x; out[i * 3 + 1] += y; out[i * 3 + 2] += z; }
-  }
-  for (let t = 0; t < faces.length; t += 3) addFace(before, faces[t], faces[t + 1], faces[t + 2], false);
 
   // Gravity change in g, eased by a soft spring so the shape settles with a wobble.
   const value = [0, 0, 0], speed = [0, 0, 0], shown = [0, 0, 0];
@@ -106,7 +85,7 @@ export function createGravityShape({rest, restNormal, slots, excluded}) {
   return {
     vertices: points.map(point => point.index),
     offsets,
-    /** True after a step that altered the shape; the caller redraws and refreshes normals. */
+    /** True after a step that altered the shape; the caller redraws. */
     get changed() { return changed; },
     /** pull: gravity minus standing gravity in the chest's own frame, in g. */
     step(pull, dt) {
@@ -120,19 +99,6 @@ export function createGravityShape({rest, restNormal, slots, excluded}) {
       }
       changed = difference > 2e-3 || (difference > 0 && value.every((v, k) => v === pull[k]));
       if (changed) { shape(); for (let k = 0; k < 3; k++) shown[k] = value[k]; }
-    },
-    /** Tilt the normals in `slots` by the change of the surface around each vertex. */
-    normals(write) {
-      after.fill(0);
-      for (let t = 0; t < faces.length; t += 3) addFace(after, faces[t], faces[t + 1], faces[t + 2], true);
-      for (const i of moved) {
-        const o = i * 3;
-        const a = Math.hypot(after[o], after[o + 1], after[o + 2]) || 1;
-        const b = Math.hypot(before[o], before[o + 1], before[o + 2]) || 1;
-        const n = [0, 1, 2].map(k => restNormal[o + k] + after[o + k] / a - before[o + k] / b);
-        const length = Math.hypot(...n) || 1;
-        write(i, n[0] / length, n[1] / length, n[2] / length);
-      }
     },
     reset() {
       value.fill(0); speed.fill(0); shown.fill(0); offsets.fill(0); changed = false;

@@ -4,6 +4,7 @@ import {createBodyDynamics} from './body-dynamics.js';
 import {createBodyStructures} from './body-structures.js';
 import {createBodyZones} from './body-zones.js';
 import {createGravityShape} from './gravity-shape.js';
+import {createSurfaceSettler} from './settle-surface.js';
 import {UNITS_PER_METRE} from './body-dynamics.js';
 
 // Hand outline in the tangent plane, [across, up] in scene units (about 4.5 per metre).
@@ -609,6 +610,9 @@ export function createSoftSkin({
   let dynamicsShown = false;
   const gravity = createGravityShape({rest, restNormal, slots, excluded: armMask});
   const gravityKick = [0, 0, 0], gravityPull = [0, 0, 0];
+  const surface = createSurfaceSettler({slots, rest, restNormal, edges: links});
+  const shaped = new Set(gravity.vertices);
+  let surfaceMoved = false;
 
   function stepGravity(dt) {
     if (!gravity.vertices.length) return;
@@ -996,7 +1000,18 @@ export function createSoftSkin({
     normals[w + 2] = hz / length;
   }
 
-  function flush() {
+  /** Let every layer write, then settle the surface they made together. */
+  function flush(volumeTime = 0) {
+    surface.restore();
+    writeLayers();
+    if (volumeOn.size && volumeTime) stepVolumetric(volumeTime);
+    const dirty = slots.some(slot => slot.position.version !== slot.seen);
+    if (dirty || surfaceMoved) surface.apply();
+    surfaceMoved = dynamics.active || presses.length > 0 || awakeCount > 0 || volumeOn.size > 0;
+    for (const slot of slots) slot.seen = slot.position.version;
+  }
+
+  function writeLayers() {
     maxDisplacement = 0;
     for (let k = 0; k < awakeCount; k++) {
       const index = awakeList[k];
@@ -1023,13 +1038,6 @@ export function createSoftSkin({
       dynamicsShown = carried;
       zones.shown();
     }
-    if (gravity.changed) gravity.normals((index, x, y, z) => {
-      // A dented vertex already has the normal of its dent.
-      if (awake[index]) return;
-      const slot = slots[slotIndex[index]];
-      slot.normal.array.set([x, y, z], (index - slot.base) * 3);
-      slotDirty[slotIndex[index]] = true;
-    });
     slots.forEach((slot, s) => {
       if (slotPositionDirty[s]) {
         slot.position.needsUpdate = true;
@@ -1126,6 +1134,7 @@ export function createSoftSkin({
       }
       return [{
         tet: createTetTissue(rest, indices, options), indices, blend: fadeFromEdge(indices, spec.fade),
+        shaped: indices.some(i => shaped.has(i)),
         sample: indices.filter((_, k) => k % 16 === 0),
         // Skeleton motion at the patch, taken from the momentum layer's drive.
         kick: [0, 0, 0], pull: [0, 0, 0]
@@ -1166,7 +1175,9 @@ export function createSoftSkin({
       patch.drawn = still;
       tet.kick(kick);
       kick.fill(0);
-      tet.step(dt, [pull[0], pull[1], pull[2] + hop], pressing);
+      // The gravity shape already holds the resting sag of the breasts.
+      const sag = patch.shaped ? 0 : 1;
+      tet.step(dt, [pull[0] * sag, pull[1] * sag, pull[2] * sag + hop], pressing);
       for (let s = 0; s < indices.length; s++) {
         const index = indices[s], o = index * 3, slot = slots[slotIndex[index]];
         const w = (index - slot.base) * 3, out = slot.position.array, share = blend[s];
@@ -1181,7 +1192,8 @@ export function createSoftSkin({
         const extra = dent < 0 ? Math.min(0, dent - volume) : 0;
         for (let k = 0; k < 3; k++) {
           const old = displacement[o + k] + bulk[o + k];
-          out[w + k] = rest[o + k] + old + (offsetOut[k] + extra * restNormal[o + k] - old) * share;
+          const volumed = offsetOut[k] + gravity.offsets[o + k] + extra * restNormal[o + k];
+          out[w + k] = rest[o + k] + old + (volumed - old) * share;
         }
         slot.position.needsUpdate = true;
         slotPositionDirty[slotIndex[index]] = true;
@@ -1202,8 +1214,7 @@ export function createSoftSkin({
       accumulator -= FIXED_STEP;
       iterations++;
     }
-    if (iterations) flush();
-    if (volumeOn.size && iterations) stepVolumetric(iterations * FIXED_STEP);
+    if (iterations) flush(iterations * FIXED_STEP);
   }
 
   /** Start a fingertip-sized load. Returns a press id, or -1 when ignored. */
@@ -1338,6 +1349,8 @@ export function createSoftSkin({
     structures.reset();
     zones.reset();
     gravity.reset();
+    surface.reset();
+    surfaceMoved = false;
     dynamicsShown = false;
     bulk.fill(0);
     written.fill(0);
