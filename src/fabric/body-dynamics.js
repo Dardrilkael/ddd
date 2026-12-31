@@ -113,6 +113,11 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
     }
     return field;
   }
+  // The breasts take their resting shape under gravity from gravity-shape.js, so
+  // here they sag only a little; they still swing in full.
+  const sagShare = Float64Array.from(nodes, node =>
+    1 - 0.8 * node.members.filter(i => tissueOf(i) === 'bust').length / node.members.length);
+  spread(sagShare, 1, 12);
   function tune(stiffnessScale = 1, elasticityScale = 1) {
     const elasticity = Math.max(0.25, Math.min(2, Number(elasticityScale) || 1));
     const frequencyScale = Math.sqrt(stiffnessScale / elasticity);
@@ -243,9 +248,9 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
       // Tissue stiffens as it stretches.
       const stretch = (u[o] ** 2 + u[o + 1] ** 2 + u[o + 2] ** 2) / limit[n] ** 2;
       const spring = w * w * (1 + 2 * stretch), drag = 2 * zeta[n] * w;
-      v[o] += (sag[o] - spring * u[o] - drag * v[o]) * h;
-      v[o + 1] += (sag[o + 1] - spring * u[o + 1] - drag * v[o + 1]) * h;
-      v[o + 2] += (sag[o + 2] + az - spring * u[o + 2] - drag * v[o + 2]) * h;
+      v[o] += (sag[o] * sagShare[n] - spring * u[o] - drag * v[o]) * h;
+      v[o + 1] += (sag[o + 1] * sagShare[n] - spring * u[o + 1] - drag * v[o + 1]) * h;
+      v[o + 2] += (sag[o + 2] * sagShare[n] + az - spring * u[o + 2] - drag * v[o + 2]) * h;
       u[o] += v[o] * h; u[o + 1] += v[o + 1] * h; u[o + 2] += v[o + 2] * h;
     }
     const alpha = 0.0008 * linkCompliance / (h * h);

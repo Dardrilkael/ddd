@@ -3,6 +3,8 @@ import {createTetTissue} from './tet-tissue.js';
 import {createBodyDynamics} from './body-dynamics.js';
 import {createBodyStructures} from './body-structures.js';
 import {createBodyZones} from './body-zones.js';
+import {createGravityShape} from './gravity-shape.js';
+import {UNITS_PER_METRE} from './body-dynamics.js';
 
 // Hand outline in the tangent plane, [across, up] in scene units (about 4.5 per metre).
 const HAND = (() => {
@@ -605,6 +607,14 @@ export function createSoftSkin({
   const written = new Float32Array(vertexCount * 3);
   const offset = [0, 0, 0];
   let dynamicsShown = false;
+  const gravity = createGravityShape({rest, restNormal, slots, excluded: armMask});
+  const gravityKick = [0, 0, 0], gravityPull = [0, 0, 0];
+
+  function stepGravity(dt) {
+    if (!gravity.vertices.length) return;
+    dynamics.motionAt(gravity.vertices, gravityKick, gravityPull);
+    gravity.step(gravityPull.map(v => v / (9.81 * UNITS_PER_METRE)), dt);
+  }
 
   /** Visit vertices by distance walked along the surface from the seed vertices. */
   function geodesic(seeds, limit, visit) {
@@ -660,7 +670,7 @@ export function createSoftSkin({
       dynamics.offset(i, offset);
       if (swelling) zones.offset(i, offset);
       const o = i * 3;
-      bulk[o] = offset[0]; bulk[o + 1] = offset[1]; bulk[o + 2] = offset[2];
+      for (let k = 0; k < 3; k++) bulk[o + k] = offset[k] + gravity.offsets[o + k];
       if (awake[i]) { writeVertex(i, true); continue; }
       const slot = slots[slotIndex[i]], w = (i - slot.base) * 3, out = slot.position.array;
       for (let k = 0; k < 3; k++) out[w + k] = rest[o + k] + displacement[o + k] + bulk[o + k];
@@ -1006,13 +1016,20 @@ export function createSoftSkin({
     zones.measure();
     // Volume swelling only changes when some dented vertex did.
     const carried = dynamics.active || presses.length > 0;
-    const moving = carried || zones.changed;
+    const moving = carried || zones.changed || gravity.changed;
     // One more write after momentum or a press ends clears its offsets.
     if (moving || dynamicsShown) {
       writeDynamics();
       dynamicsShown = carried;
       zones.shown();
     }
+    if (gravity.changed) gravity.normals((index, x, y, z) => {
+      // A dented vertex already has the normal of its dent.
+      if (awake[index]) return;
+      const slot = slots[slotIndex[index]];
+      slot.normal.array.set([x, y, z], (index - slot.base) * 3);
+      slotDirty[slotIndex[index]] = true;
+    });
     slots.forEach((slot, s) => {
       if (slotPositionDirty[s]) {
         slot.position.needsUpdate = true;
@@ -1181,6 +1198,7 @@ export function createSoftSkin({
       structures.step(FIXED_STEP, displacement, velocity, awake, wake);
       integrate(FIXED_STEP);
       dynamics.step(FIXED_STEP);
+      stepGravity(FIXED_STEP);
       accumulator -= FIXED_STEP;
       iterations++;
     }
@@ -1319,6 +1337,7 @@ export function createSoftSkin({
     dynamics.reset();
     structures.reset();
     zones.reset();
+    gravity.reset();
     dynamicsShown = false;
     bulk.fill(0);
     written.fill(0);
