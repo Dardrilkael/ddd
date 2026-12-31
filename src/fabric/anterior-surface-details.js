@@ -352,7 +352,7 @@ function createPart(Three, group, project, scale, spec) {
 }
 
 /** Broad, softly rounded central frontal pad, using the measured bilateral target envelope. */
-export function generateMonsPubis(context, overrides = {}) {
+export function generateCentralFrontalPad(context, overrides = {}) {
   const {THREE, group, project, scale, forkZ, outerSkin} = context;
   return createPart(THREE, group, project, scale, {
     forkZ, name: 'Central frontal pad', referenceRegion: 'centralFrontalPad', material: outerSkin,
@@ -411,7 +411,7 @@ export function generateCentralDetail(context, overrides = {}) {
 }
 
 /** Small meatal feature, kept separate from the surrounding vestibular surface. */
-export function generateUrethralMeatus(context, overrides = {}) {
+export function generateLowerCentralMarker(context, overrides = {}) {
   const {THREE, group, project, scale, forkZ, insetMaterial} = context;
   return createPart(THREE, group, project, scale, {
     forkZ, name: 'Lower central marker', referenceRegion: 'lowerCentralMarker', material: insetMaterial,
@@ -422,7 +422,7 @@ export function generateUrethralMeatus(context, overrides = {}) {
 }
 
 /** Small recessed vestibular opening, not a broad rectangular dark overlay. */
-export function generateVaginalOpening(context, overrides = {}) {
+export function generateLowerCentralRecess(context, overrides = {}) {
   const {THREE, group, project, scale, forkZ, openingMaterial} = context;
   return createPart(THREE, group, project, scale, {
     forkZ, name: 'Lower central recess', referenceRegion: 'lowerCentralRecess', material: openingMaterial,
@@ -472,11 +472,11 @@ export function createAnteriorSurfaceDetails({THREE: Three, bodyGroup, body, mat
   };
   const parts = [];
   try {
-    parts.push(generateMonsPubis(context));
+    parts.push(generateCentralFrontalPad(context));
     parts.push(generateOuterMedialFold(context, -1), generateOuterMedialFold(context, 1));
     parts.push(generateInnerMedialFold(context, -1), generateInnerMedialFold(context, 1));
     parts.push(generateUpperMedialCap(context), generateCentralDetail(context));
-    parts.push(generateUrethralMeatus(context), generateVaginalOpening(context));
+    parts.push(generateLowerCentralMarker(context), generateLowerCentralRecess(context));
   } catch (error) {
     for (const part of parts) {
       part.removeFromParent();

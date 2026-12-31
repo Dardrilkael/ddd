@@ -835,10 +835,10 @@ function createLegGeometry(Three, evaluator, side) {
     regularRows: REGULAR_ROWS,
     sourceDrawStartRow: LOWER_FOOT_ROWS,
     sourceSideWedgeStartRow: startRow,
-    outerLabiaSurface: 'paired front-medial leg skin',
-    outerLabiaAmplitudeMeters: 0.0028,
-    outerLabiaCenterMetersFromMidline: [0.017, 0.0178],
-    outerLabiaSigmaMeters: 0.0102,
+    outerMedialFoldSurface: 'paired front-medial leg skin',
+    outerMedialFoldAmplitudeMeters: 0.0028,
+    outerMedialFoldCenterMetersFromMidline: [0.017, 0.0178],
+    outerMedialFoldSigmaMeters: 0.0102,
     intermedialSulcusDepthMeters: 0.00085,
     intermedialSulcusCenterMetersFromMidline: [0.0087, 0.0095]
   };
@@ -1861,8 +1861,8 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   let maximumLocalizedFeatureDisplacement = 0;
   let maximumCenter grooveDisplacement = 0;
   let maximumAnterior surfaceFoldDisplacement = 0;
-  let maximumOuterLabiaDisplacement = 0;
-  let maximumInnerLabiaDisplacement = 0;
+  let maximumOuterMedialFoldDisplacement = 0;
+  let maximumInnerMedialFoldDisplacement = 0;
   let maximumIntermedialSulcusDepth = 0;
   let maximumFront-center transitionCarryDisplacement = 0;
   let maximumRearPelvicReliefDisplacement = 0;
@@ -1931,15 +1931,15 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     // front-medial leg skins, where the target lateral offsets are available.
     const anteriorFace = (1 - s.inside) * smooth(-0.17, -0.03, s.a.z);
     const lateralDistance = Math.abs((u - 0.5) * s.width);
-    const innerLabiaWindow = anteriorFace
+    const innerMedialFoldWindow = anteriorFace
       * smooth(3.12, 3.20, s.height)
       * (1 - smooth(3.40, 3.50, s.height))
       * gaussian(s.height, 3.31, 0.13);
-    const innerLabiaCenter = lerp(0.0065, 0.0085, smooth(3.20, 3.38, s.height));
+    const innerMedialFoldCenter = lerp(0.0065, 0.0085, smooth(3.20, 3.38, s.height));
     const foldEnvelope = edgeEnvelope;
-    const innerLabiaFold = gaussian(lateralDistance, innerLabiaCenter, 0.0048);
+    const innerMedialFoldFold = gaussian(lateralDistance, innerMedialFoldCenter, 0.0048);
     const innerMedialFoldOffset = foldEnvelope * (0 * SCENE_UNITS_PER_METER)
-      * innerLabiaWindow * innerLabiaFold;
+      * innerMedialFoldWindow * innerMedialFoldFold;
     // Keep these bridge attributes present for the common CSV schema. Their
     // non-zero values are now recorded on the paired leg geometries.
     const outerMedialFoldOffset = 0;
@@ -1977,10 +1977,10 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     medialGrooveOffsets[offsetIndex] = medialGrooveOffset * taper;
     maximumAnterior surfaceFoldDisplacement = Math.max(
       maximumAnterior surfaceFoldDisplacement, Math.abs(taperedAnterior surfaceFoldOffset));
-    maximumOuterLabiaDisplacement = Math.max(
-      maximumOuterLabiaDisplacement, outerMedialFoldOffset * taper);
-    maximumInnerLabiaDisplacement = Math.max(
-      maximumInnerLabiaDisplacement, innerMedialFoldOffset * taper);
+    maximumOuterMedialFoldDisplacement = Math.max(
+      maximumOuterMedialFoldDisplacement, outerMedialFoldOffset * taper);
+    maximumInnerMedialFoldDisplacement = Math.max(
+      maximumInnerMedialFoldDisplacement, innerMedialFoldOffset * taper);
     maximumIntermedialSulcusDepth = Math.max(
       maximumIntermedialSulcusDepth, Math.abs(medialGrooveOffset * taper));
 
@@ -2156,7 +2156,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     contour: 'paired adductor masses, gracilis ridges, midline separation groove, ischial landmarks',
     centralRegion: 'rearPelvic pelvic-floor transition: rear pelvic center mound, flanking paired rear recesses, ischioposterior recesses, posterior-transition dip and posterior centerlineSeam line',
     anteriorSurfaceContour: 'narrow medial inner-medial ridge blended into the bridge; outer ridge and recessed sulcus carried by paired front-medial leg surfaces',
-    outerLabiaSurface: 'paired front-medial leg skins',
+    outerMedialFoldSurface: 'paired front-medial leg skins',
     intermedialSulcusSurface: 'paired front-medial leg skins',
     frontCenterTransitionCarry: 'scan-derived anterior carry of the front wedge rows and front under-arc toward the reference plateau',
     frontCenterTransitionCarryProfileCm: FRONT_CENTER_CARRY_PROFILE_CM,
@@ -2170,11 +2170,11 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     centralBlendAmplitudeMeters: 0.002,
     localizedFeatureAmplitudeMeters: 0.003,
     centerGrooveAmplitudeMeters: 0,
-    outerLabiaAmplitudeMeters: 0.0028,
-    innerLabiaAmplitudeMeters: 0,
+    outerMedialFoldAmplitudeMeters: 0.0028,
+    innerMedialFoldAmplitudeMeters: 0,
     intermedialSulcusDepthMeters: 0.00085,
-    maximumOuterLabiaDisplacementMeters: maximumOuterLabiaDisplacement / SCENE_UNITS_PER_METER,
-    maximumInnerLabiaDisplacementMeters: maximumInnerLabiaDisplacement / SCENE_UNITS_PER_METER,
+    maximumOuterMedialFoldDisplacementMeters: maximumOuterMedialFoldDisplacement / SCENE_UNITS_PER_METER,
+    maximumInnerMedialFoldDisplacementMeters: maximumInnerMedialFoldDisplacement / SCENE_UNITS_PER_METER,
     maximumIntermedialSulcusDepthMeters: maximumIntermedialSulcusDepth / SCENE_UNITS_PER_METER,
     maximumAnterior surfaceFoldDisplacementMeters: maximumAnterior surfaceFoldDisplacement / SCENE_UNITS_PER_METER,
     maximumDisplacementMeters: maximumAddedContourDisplacement / SCENE_UNITS_PER_METER,
