@@ -172,7 +172,7 @@ function makePatchGeometry(Three, project, scale, spec) {
   return geometry;
 }
 
-function createPart(THREE, group, project, scale, spec) {
+function createPart(Three, group, project, scale, spec) {
   const geometry = makePatchGeometry(Three, project, scale, spec);
   const mesh = new Three.Mesh(geometry, spec.material);
   mesh.name = spec.name;
