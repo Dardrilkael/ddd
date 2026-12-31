@@ -66,6 +66,8 @@ export function createBody({
   if (!bodyData) throw new Error('createBody requires body surface data.');
   const body = createParametricBody({THREE: Three, bodyGroup, material, bodyData, bodyParameters});
   body.anteriorSurfaceDetails = createAnteriorSurfaceDetails({THREE: Three, bodyGroup, body, material});
+  // Not attached to the skeleton, so it is left behind in any pose: keep it off.
+  body.anteriorSurfaceDetails.setVisible(false);
   const disposeBody = body.dispose.bind(body);
   body.dispose = () => {
     body.anteriorSurfaceDetails?.dispose();

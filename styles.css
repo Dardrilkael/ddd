@@ -506,3 +506,5 @@ button:active { transform: translateY(1px); }
 
 .button-row.volume-parts { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 10px; }
 .volume-parts button { font-size: 10px; }
+#bodyControls .button-row.three, #bodyControls .button-row.volume-parts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#bodyControls .button-row button { padding-inline: 4px; }
