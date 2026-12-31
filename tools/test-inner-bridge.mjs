@@ -246,7 +246,7 @@ const sectionRearArc = refinement.sectionRearArcCm ?? [];
 assert.equal(sectionRearArc.length, position.count / columns,
   'bridge refinement is missing its per-section rear arc chain');
 let maximumRearPelvicMeters = 0;
-let minimumPerinealCm = 0;
+let minimumRearPelvicCm = 0;
 let maximumRearPelvicAsymmetry = 0;
 for (let row = 0; row < position.count / columns; row++) {
   const first = row * columns;
@@ -256,7 +256,7 @@ for (let row = 0; row < position.count / columns; row++) {
   for (let column = 0; column <= 128; column++) {
     const value = rearPelvicOffset.getX(first + column);
     maximumRearPelvicMeters = Math.max(maximumRearPelvicMeters, value);
-    minimumPerinealCm = Math.min(minimumPerinealCm, value / referenceCm);
+    minimumRearPelvicCm = Math.min(minimumRearPelvicCm, value / referenceCm);
     maximumRearPelvicAsymmetry = Math.max(maximumRearPelvicAsymmetry,
       Math.abs(value - rearPelvicOffset.getX(first + columns - 1 - column)));
   }
@@ -264,8 +264,8 @@ for (let row = 0; row < position.count / columns; row++) {
 maximumRearPelvicMeters /= sceneUnitsPerMeter;
 assert.ok(maximumRearPelvicMeters > 0.002 && maximumRearPelvicMeters <= 0.006,
   'rear pelvic center mound peak is outside the 2-6 mm band: ' + maximumRearPelvicMeters);
-assert.ok(minimumPerinealCm < -0.08,
-  'paired rear recesses are missing: ' + minimumPerinealCm);
+assert.ok(minimumRearPelvicCm < -0.08,
+  'paired rear recesses are missing: ' + minimumRearPelvicCm);
 assert.ok(maximumRearPelvicAsymmetry < 1e-6,
   'rear pelvic detail must remain bilaterally symmetric: ' + maximumRearPelvicAsymmetry);
 
@@ -305,7 +305,7 @@ assert.ok(rear pelvicMidlineCm(domeRow)
   'rear pelvic center mound does not stand above its flanks');
 console.log('rear pelvic-detail', JSON.stringify({
   maximumRearPelvicMeters,
-  minimumPerinealCm: Number(minimumPerinealCm.toFixed(3)),
+  minimumRearPelvicCm: Number(minimumRearPelvicCm.toFixed(3)),
   domeRow,
   domeRearArcCm: Number(sectionRearArc[domeRow].toFixed(2)),
   dipRow,
