@@ -41,6 +41,6 @@ This is a procedural reconstruction from measured point envelopes and morph magn
 
 ## Pubic-midline raycast coverage
 
-The mons region can cross the central topological gap between the two anterior leg surfaces. A raycast-only generator must not bridge that gap by copying a distant hit. The generator now falls back only for missing rays to the same Hermite pelvis evaluator and uses the exact waist-surface angle remap, row-centroid morph, and front normal. Existing skin hits remain authoritative; only missing samples are supplied by the parametric surface. The interpolation guard remains strict for any samples the evaluator cannot cover.
+The mons region spans both anterior medial leg surfaces and the narrow gap between them. For a missed ray, the generator now samples the exact DDD leg evaluator (`surface(u, v, side)`) at the same normalized source height, inverts its medial-side X coordinate, and interpolates between the two medial boundary curves only inside the actual gap. Existing skin ray hits remain authoritative. This avoids using the waist seam patch for a lower-body region and does not smear arbitrary nearest ray hits across the gap.
 
-The regression creates two separate front-surface halves with a central gap and verifies that mons samples are completed by the parametric pelvis evaluator, while samples on both real surface halves continue to come from raycasts.
+The regression creates two separate front-surface halves with a central gap and verifies that mons samples are completed by the parametric anterior surface evaluator, while samples on both real surface halves continue to come from raycasts.

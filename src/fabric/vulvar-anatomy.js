@@ -57,107 +57,89 @@ function makeQueryMeshes(Three, meshes) {
 }
 
 /** Ray-projects a local (X,Z) sample onto the front-most DDD skin surface. */
-function makeParametricPelvisSampler(Three, body) {
+function makeParametricAnteriorSampler(Three, body) {
   const evaluator = body.evaluator;
-  if (typeof evaluator?.samplePelvis !== 'function'
-      || typeof evaluator?.sampleTorso !== 'function'
-      || !Number.isFinite(evaluator.config?.lowerAbdomenY)) return null;
-
-  const topHeight = 3.92;
-  const lowerHeight = evaluator.config.lowerAbdomenY;
-  if (Math.abs(lowerHeight - topHeight) < 1e-6) return null;
-  const pelvisWidth = Number.isFinite(body.bodyParameters?.pelvisWidth)
-    ? body.bodyParameters.pelvisWidth : 1;
-  const pelvisDepth = Number.isFinite(body.bodyParameters?.pelvisDepth)
-    ? body.bodyParameters.pelvisDepth : 1;
+  if (typeof evaluator?.surface !== 'function') return null;
   const sourceHeightOffset = BODY_REFERENCE_FRAME.sourceHeightOffset;
-  const rowCenters = new Map();
+  const sourceHeight = 3.92;
+  const leftBoundaryU = 0.625;
+  const rightBoundaryU = 0.375;
+  const derivativeU = 0.00035;
+  const derivativeV = 0.00035;
   const pointCache = new Map();
 
-  const remappedAngle = u => {
-    const signed = u * 2 - 1;
-    const magnitude = Math.abs(signed);
-    return Math.sign(signed) * (magnitude < 0.32
-      ? magnitude / 0.32 * 0.26
-      : 0.26 + (magnitude - 0.32) / 0.68 * (Math.PI - 0.26));
-  };
-  const angleAt = (u, v) => Three.MathUtils.lerp((u - 0.5) * Math.PI * 2, remappedAngle(u), v);
-
-  function sourcePointAtU(height, v, dimensions, u) {
-    const angle = angleAt(u, v);
-    return evaluator.samplePelvis(height, Math.sin(angle), Math.cos(angle), dimensions);
+  function studioPoint(u, v, side) {
+    const source = evaluator.surface(u, v, side, 0);
+    return new Three.Vector3(source.x, source.z, source.y - sourceHeightOffset);
   }
 
-  function centerForRow(height, v, dimensions) {
-    const key = String(Math.round(height * 1e6));
-    if (rowCenters.has(key)) return rowCenters.get(key);
-    let centerX = 0, centerDepth = 0;
-    const angularSegments = 168;
-    for (let column = 0; column < angularSegments; column++) {
-      const point = sourcePointAtU(height, v, dimensions, column / angularSegments);
-      centerX += point.x;
-      centerDepth += point.z;
-    }
-    const center = {x: centerX / angularSegments, depth: centerDepth / angularSegments};
-    rowCenters.set(key, center);
-    return center;
+  function sampleSide(u, v, side) {
+    const point = studioPoint(u, v, side);
+    const u0 = Math.max(0.001, u - derivativeU);
+    const u1 = Math.min(0.999, u + derivativeU);
+    const v0 = Math.max(0.001, v - derivativeV);
+    const v1 = Math.min(0.999, v + derivativeV);
+    const tangentU = studioPoint(u1, v, side).sub(studioPoint(u0, v, side));
+    const tangentV = studioPoint(u, v1, side).sub(studioPoint(u, v0, side));
+    const normal = tangentU.cross(tangentV).normalize();
+    if (normal.y < 0) normal.negate();
+    if (!Number.isFinite(normal.y) || Math.abs(normal.y) < 0.08) return null;
+    return {point, normal, source: 'parametric-anterior'};
   }
 
-  function pointAt(x, studioZ) {
-    const key = String(Math.round(x * 1e5)) + ':' + String(Math.round(studioZ * 1e5));
-    if (pointCache.has(key)) return pointCache.get(key);
-    const height = studioZ + sourceHeightOffset;
-    const v = (height - topHeight) / (lowerHeight - topHeight);
-    if (v < -0.002 || v > 1.002) {
-      pointCache.set(key, null);
-      return null;
-    }
-    const clampedV = Three.MathUtils.clamp(v, 0, 1);
-    const dimensions = evaluator.sampleTorso(height);
-    if (!dimensions || !(dimensions.width > 1e-5)) {
-      pointCache.set(key, null);
-      return null;
-    }
-
-    // Invert the exact angle remap used by createPelvisGeometry. This makes
-    // the fallback sample the same continuous Hermite surface as the waist
-    // mesh, rather than an approximate ellipse or a nearest-neighbour smear.
-    const center = centerForRow(height, clampedV, dimensions);
-    const sourceX = center.x + (x - center.x) / pelvisWidth;
-    let low = 0.25, high = 0.75;
-    for (let i = 0; i < 36; i++) {
+  function invertSideX(targetX, v, side) {
+    let low = side > 0 ? rightBoundaryU : 0.5;
+    let high = side > 0 ? 0.5 : leftBoundaryU;
+    const lowX = studioPoint(low, v, side).x;
+    const highX = studioPoint(high, v, side).x;
+    if (targetX < Math.min(lowX, highX) - 0.002
+        || targetX > Math.max(lowX, highX) + 0.002) return null;
+    const increasing = highX >= lowX;
+    for (let i = 0; i < 32; i++) {
       const middle = 0.5 * (low + high);
-      const angle = angleAt(middle, clampedV);
-      const sampleX = dimensions.width * Math.sin(angle);
-      if (sampleX < sourceX) low = middle;
+      const x = studioPoint(middle, v, side).x;
+      if ((x < targetX) === increasing) low = middle;
       else high = middle;
     }
-    const u = 0.5 * (low + high);
-    const source = sourcePointAtU(height, clampedV, dimensions, u);
-    const local = new Three.Vector3(
-      center.x + (source.x - center.x) * pelvisWidth,
-      center.depth + (source.z - center.depth) * pelvisDepth,
-      source.y - sourceHeightOffset
-    );
-    pointCache.set(key, local);
-    return local;
+    return sampleSide(0.5 * (low + high), v, side);
   }
 
   function sample(x, z) {
-    const point = pointAt(x, z);
-    if (!point) return null;
-    const step = 0.0015;
-    const left = pointAt(x - step, z);
-    const right = pointAt(x + step, z);
-    const below = pointAt(x, z - step);
-    const above = pointAt(x, z + step);
-    if (!left || !right || !below || !above) return null;
-    const tangentX = right.clone().sub(left);
-    const tangentHeight = above.clone().sub(below);
-    const normal = tangentHeight.cross(tangentX).normalize();
-    if (normal.y < 0) normal.negate();
-    if (!Number.isFinite(normal.y) || Math.abs(normal.y) < 0.12) return null;
-    return {point: point.clone(), normal, source: 'parametric-pelvis'};
+    const key = String(Math.round(x * 1e5)) + ':' + String(Math.round(z * 1e5));
+    if (pointCache.has(key)) return pointCache.get(key);
+    const height = z + sourceHeightOffset;
+    const v = height / sourceHeight;
+    if (v <= 0.002 || v >= 0.998) {
+      pointCache.set(key, null);
+      return null;
+    }
+
+    const left = sampleSide(leftBoundaryU, v, -1);
+    const right = sampleSide(rightBoundaryU, v, 1);
+    if (!left || !right || !(left.point.x < right.point.x)) {
+      pointCache.set(key, null);
+      return null;
+    }
+
+    let result;
+    if (x < left.point.x) {
+      result = invertSideX(x, v, -1);
+    } else if (x > right.point.x) {
+      result = invertSideX(x, v, 1);
+    } else {
+      // The two leg surfaces are separated by the bridge's narrow anterior
+      // attachment gap. Interpolate between their exact medial boundary
+      // curves, not between arbitrary ray hits from opposite sides.
+      const t = Three.MathUtils.clamp(
+        (x - left.point.x) / (right.point.x - left.point.x), 0, 1);
+      const point = left.point.clone().lerp(right.point, t);
+      point.x = x;
+      const normal = left.normal.clone().lerp(right.normal, t).normalize();
+      if (normal.y < 0) normal.negate();
+      result = {point, normal, source: 'parametric-anterior'};
+    }
+    pointCache.set(key, result);
+    return result;
   }
   return sample;
 }
@@ -174,7 +156,7 @@ function makeSurfaceProjector(Three, bodyGroup, body) {
   const direction = bodyGroup.localToWorld(new Three.Vector3(0, originY - 1, 0))
     .sub(originWorld).normalize();
   const normalMatrix = new Three.Matrix3();
-  const samplePelvis = makeParametricPelvisSampler(Three, body);
+  const sampleAnterior = makeParametricAnteriorSampler(Three, body);
   const cache = new Map();
 
   function project(x, z) {
@@ -196,7 +178,7 @@ function makeSurfaceProjector(Three, bodyGroup, body) {
       result = {point, normal, source: 'raycast'};
       break;
     }
-    if (!result && samplePelvis) result = samplePelvis(x, z);
+    if (!result && sampleAnterior) result = sampleAnterior(x, z);
     cache.set(key, result);
     return result;
   }
@@ -220,7 +202,7 @@ function buildRadialPatch(Three, project, scale, spec) {
 
   samples[0] = project(centerX, centerZ);
   if (samples[0]) {
-    if (samples[0].source === 'parametric-pelvis') parametricSamples++;
+    if (samples[0].source === 'parametric-anterior') parametricSamples++;
     else projectedSamples++;
   }
   for (let ring = 1; ring <= radialSegments; ring++) {
@@ -235,7 +217,7 @@ function buildRadialPatch(Three, project, scale, spec) {
       const sample = project(x, z);
       samples[1 + (ring - 1) * ringSize + segment] = sample;
       if (sample) {
-        if (sample.source === 'parametric-pelvis') parametricSamples++;
+        if (sample.source === 'parametric-anterior') parametricSamples++;
         else projectedSamples++;
       }
     }

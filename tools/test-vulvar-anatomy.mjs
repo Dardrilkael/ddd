@@ -36,7 +36,7 @@ for (const part of anatomy.parts) {
   assert.ok(position.count > 0);
   assert.ok(index.length > 0);
   assert.ok(part.geometry.boundingBox);
-  assert.equal(part.geometry.userData.procedural.generator, 'reference-calibrated-radial-surface-v3');
+  assert.equal(part.geometry.userData.procedural.generator, 'reference-calibrated-radial-surface-v4');
   assert.equal(part.geometry.userData.procedural.independentSurface, true);
   assert.ok(part.userData.procedural.projectedSamples + part.userData.procedural.parametricSamples > part.userData.procedural.fallbackSamples);
   assert.ok(part.userData.procedural.fallbackSamples < position.count / 4);
@@ -98,16 +98,12 @@ const gapBody = {
   bridgeMesh: new THREE.Mesh(forkGeometry, skinMaterial),
   bodyParameters: {pelvisWidth: 1, pelvisDepth: 1},
   evaluator: {
-    config: {lowerAbdomenY: 3.0},
-    sampleTorso() { return {width: 0.6, front: 0, back: -0.2}; },
-    samplePelvis(height, sinAngle, cosAngle, dimensions) {
-      const halfDepth = 0.5 * (dimensions.front - dimensions.back);
-      const midDepth = 0.5 * (dimensions.front + dimensions.back);
-      return new THREE.Vector3(
-        dimensions.width * sinAngle,
-        height,
-        midDepth + halfDepth * Math.max(0, cosAngle)
-      );
+    surface(u, v, side) {
+      const medialU = 0.5 - side / 8;
+      const lateral = 0.08 + Math.abs(u - medialU) * 2.56;
+      const height = v * 3.92;
+      const depth = 0.12 + 0.025 * Math.cos((u - 0.5) * Math.PI * 2);
+      return new THREE.Vector3(side * lateral, height, depth);
     }
   }
 };
@@ -117,6 +113,6 @@ const gapAnatomy = createVulvarAnatomy({
 });
 const monsProjection = gapAnatomy.projection.find(item => item.name === 'Mons pubis');
 assert.ok(monsProjection.projected > 0, 'mons still uses actual DDD skin wherever it exists');
-assert.ok(monsProjection.parametric > 0, 'mons fills central ray holes from DDD pelvis evaluator');
-assert.equal(monsProjection.fallback, 0, 'parametric pelvis samples avoid nearest-neighbour smearing');
+assert.ok(monsProjection.parametric > 0, 'mons fills central ray holes from DDD anterior surface evaluator');
+assert.equal(monsProjection.fallback, 0, 'parametric samples avoid nearest-neighbour smearing');
 gapAnatomy.dispose();
