@@ -182,6 +182,7 @@ function makeSurfaceProjector(Three, bodyGroup, body) {
     cache.set(key, result);
     return result;
   }
+  project.parametricAnterior = sampleAnterior;
   project.dispose = query.dispose;
   return project;
 }
@@ -199,8 +200,10 @@ function buildRadialPatch(Three, project, scale, spec) {
   const centerZ = spec.forkZ + (spec.centerHeightCm - VULVAR_REFERENCE.forkHeightCm) * scale;
   let projectedSamples = 0;
   let parametricSamples = 0;
+  const sampleProjector = spec.parametricOnly && project.parametricAnterior
+    ? project.parametricAnterior : project;
 
-  samples[0] = project(centerX, centerZ);
+  samples[0] = sampleProjector(centerX, centerZ);
   if (samples[0]) {
     if (samples[0].source === 'parametric-anterior') parametricSamples++;
     else projectedSamples++;
@@ -214,7 +217,7 @@ function buildRadialPatch(Three, project, scale, spec) {
         + Math.sin(angle) * spec.halfHeightCm * radius
         + (spec.heightCurveCm ?? 0) * Math.cos(angle) * Math.cos(angle) * radius;
       const z = spec.forkZ + (height - VULVAR_REFERENCE.forkHeightCm) * scale;
-      const sample = project(x, z);
+      const sample = sampleProjector(x, z);
       samples[1 + (ring - 1) * ringSize + segment] = sample;
       if (sample) {
         if (sample.source === 'parametric-anterior') parametricSamples++;
@@ -321,7 +324,7 @@ function buildRadialPatch(Three, project, scale, spec) {
   geometry.computeBoundingSphere();
   geometry.name = 'Procedural ' + spec.name;
   geometry.userData.procedural = {
-    generator: 'reference-calibrated-radial-surface-v4',
+    generator: 'reference-calibrated-radial-surface-v5',
     source: 'sparse FBX morph-target point bounds and displacement magnitudes',
     referenceHeightCm: VULVAR_REFERENCE.statureCm,
     measuredRegion: spec.referenceRegion,
@@ -355,7 +358,7 @@ export function generateMonsPubis(context, overrides = {}) {
     forkZ, name: 'Mons pubis', referenceRegion: 'monsPubis', material: outerSkin,
     centerHeightCm: 91.20, halfWidthCm: 3.48, halfHeightCm: 2.43,
     bulgeCm: 0.266, baseLiftCm: 0.008, profilePower: 1.85,
-    radialSegments: 16, angularSegments: 48, ...overrides
+    radialSegments: 16, angularSegments: 48, parametricOnly: true, ...overrides
   });
 }
 

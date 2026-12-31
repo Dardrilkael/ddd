@@ -36,7 +36,7 @@ for (const part of anatomy.parts) {
   assert.ok(position.count > 0);
   assert.ok(index.length > 0);
   assert.ok(part.geometry.boundingBox);
-  assert.equal(part.geometry.userData.procedural.generator, 'reference-calibrated-radial-surface-v4');
+  assert.equal(part.geometry.userData.procedural.generator, 'reference-calibrated-radial-surface-v5');
   assert.equal(part.geometry.userData.procedural.independentSurface, true);
   assert.ok(part.userData.procedural.projectedSamples + part.userData.procedural.parametricSamples > part.userData.procedural.fallbackSamples);
   assert.ok(part.userData.procedural.fallbackSamples < position.count / 4);
@@ -112,7 +112,7 @@ const gapAnatomy = createVulvarAnatomy({
   THREE, bodyGroup: gapGroup, body: gapBody, material: skinMaterial
 });
 const monsProjection = gapAnatomy.projection.find(item => item.name === 'Mons pubis');
-assert.ok(monsProjection.projected > 0, 'mons still uses actual DDD skin wherever it exists');
-assert.ok(monsProjection.parametric > 0, 'mons fills central ray holes from DDD anterior surface evaluator');
+assert.equal(monsProjection.projected, 0, 'mons uses one consistent parametric source when the evaluator is available');
+assert.ok(monsProjection.parametric > 0, 'mons is generated from DDD anterior surface evaluator');
 assert.equal(monsProjection.fallback, 0, 'parametric samples avoid nearest-neighbour smearing');
 gapAnatomy.dispose();

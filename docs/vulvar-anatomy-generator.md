@@ -41,6 +41,6 @@ This is a procedural reconstruction from measured point envelopes and morph magn
 
 ## Pubic-midline raycast coverage
 
-The mons region spans both anterior medial leg surfaces and the narrow gap between them. For a missed ray, the generator now samples the exact DDD leg evaluator (`surface(u, v, side)`) at the same normalized source height, inverts its medial-side X coordinate, and interpolates between the two medial boundary curves only inside the actual gap. Existing skin ray hits remain authoritative. This avoids using the waist seam patch for a lower-body region and does not smear arbitrary nearest ray hits across the gap.
+The mons region spans both anterior medial leg surfaces and the narrow gap between them. When DDD's evaluator is present, the entire mons surface is generated from `surface(u, v, side)` at the same normalized source height. It inverts the medial-side X coordinate and interpolates between the two medial boundary curves only inside the actual gap. This avoids mixing raycast and parametric sources across the broad mons surface, avoids using the waist seam patch for a lower-body region, and does not smear arbitrary nearest ray hits across the gap. If the evaluator is unavailable, the generator falls back to ordinary skin raycasts.
 
 The regression creates two separate front-surface halves with a central gap and verifies that mons samples are completed by the parametric anterior surface evaluator, while samples on both real surface halves continue to come from raycasts.
