@@ -321,7 +321,7 @@ function buildRadialPatch(Three, project, scale, spec) {
   geometry.computeBoundingSphere();
   geometry.name = 'Procedural ' + spec.name;
   geometry.userData.procedural = {
-    generator: 'reference-calibrated-radial-surface-v3',
+    generator: 'reference-calibrated-radial-surface-v4',
     source: 'sparse FBX morph-target point bounds and displacement magnitudes',
     referenceHeightCm: VULVAR_REFERENCE.statureCm,
     measuredRegion: spec.referenceRegion,
