@@ -611,7 +611,6 @@ export function createSoftSkin({
   const gravity = createGravityShape({rest, restNormal, slots, excluded: armMask});
   const gravityKick = [0, 0, 0], gravityPull = [0, 0, 0];
   const surface = createSurfaceSettler({slots, rest, restNormal, edges: links});
-  const shaped = new Set(gravity.vertices);
   let surfaceMoved = false;
 
   function stepGravity(dt) {
@@ -1062,7 +1061,7 @@ export function createSoftSkin({
   };
   const volumeBuilt = new Map(), volumeOn = new Set();
   const bodyInfoOf = () => slots.map(slot => slot.geometry.userData?.bodySurface).find(info => info?.stature);
-  const offsetOut = [0, 0, 0], swell = [0, 0, 0];
+  const offsetOut = [0, 0, 0];
 
   /** 0 at the edge of the set, 1 at the fade distance or further in, measured over the skin. */
   function fadeFromEdge(indices, fade) {
@@ -1133,13 +1132,7 @@ export function createSoftSkin({
         options = {...spec, front: spec.forward ?? (facing < 0 ? -1 : 1)};
       }
       return [{
-        tet: createTetTissue(rest, indices, options), indices, blend: fadeFromEdge(indices, spec.fade),
-        shaped: indices.some(i => shaped.has(i)),
-        sample: indices.filter((_, k) => k % 16 === 0),
-        // Momentum-layer offset of each vertex at the previous and latest step.
-        swing: new Float32Array(indices.length * 3), before: new Float32Array(indices.length * 3),
-        // Skeleton motion at the patch, taken from the momentum layer's drive.
-        kick: [0, 0, 0], pull: [0, 0, 0]
+        tet: createTetTissue(rest, indices, options), indices, blend: fadeFromEdge(indices, spec.fade)
       }];
     });
   }
@@ -1156,34 +1149,23 @@ export function createSoftSkin({
     else volumeOn.delete(part);
     for (const patch of patches) {
       patch.tet.reset();
-      patch.kick.fill(0);
-      patch.swing.fill(0);
       for (const index of patch.indices) wake(index);
     }
     return volumeOn.has(part);
   }
 
-  const senseVolume = () => {
-    for (const patch of activePatches()) dynamics.motionAt(patch.sample, patch.kick, patch.pull);
-  };
   function stepVolumetric(dt) {
     const pressing = presses.map(p =>
       ({center: p.center, direction: p.direction, radius: p.radius, depth: maxDepth * p.strength * 0.6}));
-    const hop = dynamics.hop;
-    for (const patch of activePatches()) {
-      const {tet, kick, pull} = patch;
-      // A settled patch is left alone until something moves it again.
-      if (!dynamics.active && !pressing.length && tet.quiet && !kick.some(Boolean) && !pull.some(Boolean)) continue;
-      tet.kick(kick);
-      kick.fill(0);
-      // The gravity shape already holds the resting sag of the breasts.
-      const sag = patch.shaped ? 0 : 1;
-      tet.step(dt, [pull[0] * sag, pull[1] * sag, pull[2] * sag + hop], pressing);
+    // Inertia and gravity belong to the momentum layer, which moves the whole
+    // surface; the volume only answers contact, relative to that motion.
+    for (const {tet} of activePatches()) {
+      if (pressing.length || !tet.quiet) tet.step(dt, [0, 0, 0], pressing);
     }
   }
 
   // What the connective tissue sees: the per-vertex layer, replaced inside a
-  // volume patch by the volume's motion beyond the momentum layer's swing.
+  // volume patch by the volume's own.
   const linkedDisplacement = new Float32Array(vertexCount * 3);
   const linkedVelocity = new Float32Array(vertexCount * 3);
   const sentVelocity = new Float32Array(vertexCount * 3);
@@ -1202,19 +1184,14 @@ export function createSoftSkin({
     const patches = activePatches();
     linkedDisplacement.set(displacement);
     linkedVelocity.set(velocity);
-    for (const patch of patches) {
-      const {tet, indices, blend, swing, before} = patch;
-      before.set(swing);
+    for (const {tet, indices, blend} of patches) {
       for (let s = 0; s < indices.length; s++) {
         const index = indices[s], o = index * 3, share = blend[s];
-        dynamics.offset(index, motionOut);
-        swing.set(motionOut, s * 3);
         tet.offset(s, motionOut);
         tet.velocityAt(s, speedOut);
         for (let k = 0; k < 3; k++) {
-          const carried = swing[s * 3 + k], rate = (carried - before[s * 3 + k]) / dt;
-          linkedDisplacement[o + k] += (motionOut[k] - carried - displacement[o + k]) * share;
-          linkedVelocity[o + k] += (speedOut[k] - rate - velocity[o + k]) * share;
+          linkedDisplacement[o + k] += (motionOut[k] - displacement[o + k]) * share;
+          linkedVelocity[o + k] += (speedOut[k] - velocity[o + k]) * share;
         }
         const x = linkedDisplacement[o], y = linkedDisplacement[o + 1], z = linkedDisplacement[o + 2];
         if (x * x + y * y + z * z > WAKE_DISPLACEMENT_SQ) wake(index);
@@ -1248,9 +1225,6 @@ export function createSoftSkin({
         const index = indices[s], o = index * 3, slot = slots[slotIndex[index]];
         const w = (index - slot.base) * 3, out = slot.position.array, share = blend[s];
         tet.offset(s, offsetOut);
-        // Swelling of the surface zone belongs on top of either solution.
-        swell[0] = swell[1] = swell[2] = 0;
-        if (zones.active) zones.offset(index, swell);
         // A dent is never shallower than without the volume layer, which is
         // too coarse to take the shape of a fingertip.
         let dent = 0, volume = 0;
@@ -1259,10 +1233,12 @@ export function createSoftSkin({
           volume += offsetOut[k] * restNormal[o + k];
         }
         const extra = dent < 0 ? Math.min(0, dent - volume) : 0;
+        // The volume replaces only the per-vertex layer. Momentum, pose sag,
+        // gravity shape and zone swelling (bulk) carry on across the patch edge.
         for (let k = 0; k < 3; k++) {
-          const old = displacement[o + k] + bulk[o + k];
-          const volumed = offsetOut[k] + gravity.offsets[o + k] + swell[k] + extra * restNormal[o + k];
-          out[w + k] = rest[o + k] + old + (volumed - old) * share;
+          const local = displacement[o + k];
+          const volumed = offsetOut[k] + extra * restNormal[o + k];
+          out[w + k] = rest[o + k] + bulk[o + k] + local + (volumed - local) * share;
         }
         slot.position.needsUpdate = true;
         slotPositionDirty[slotIndex[index]] = true;
@@ -1424,7 +1400,7 @@ export function createSoftSkin({
     dynamicsShown = false;
     bulk.fill(0);
     written.fill(0);
-    for (const patch of activePatches()) { patch.tet.reset(); patch.kick.fill(0); patch.swing.fill(0); }
+    for (const patch of activePatches()) { patch.tet.reset(); }
     displacement.fill(0);
     velocity.fill(0);
     pressWeight.fill(0);
@@ -1466,7 +1442,6 @@ export function createSoftSkin({
     if (disposed) return;
     if (!motion) {
       dynamics.drive(null, dt);
-      senseVolume();
       return;
     }
     const welds = new Map(motion.parts.map(part => [part.source, part.weld]));
@@ -1474,7 +1449,6 @@ export function createSoftSkin({
       const slot = slots[slotIndex[i]], weld = welds.get(slot.mesh);
       return weld ? {points: motion.points, rotation: motion.rotation, index: weld[i - slot.base]} : null;
     }, dt);
-    senseVolume();
   }
 
   function setFirmness(value) {
