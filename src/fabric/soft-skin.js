@@ -1164,8 +1164,19 @@ export function createSoftSkin({
   }
 
   /** Switch one volume part; returns whether it is on. */
+  /** Change the breast volume's material and rebuild it, for tuning by eye. */
+  const breastTuning = {};
+  function tuneBreast(values) {
+    Object.assign(breastTuning, values);
+    const on = volumeOn.has('breast');
+    if (on) setVolumetric(false, 'breast');
+    volumeBuilt.delete('breast');
+    if (on) setVolumetric(true, 'breast');
+  }
+
   function setVolumetric(on, part = 'abdomen') {
-    const spec = VOLUME_PARTS[part];
+    const base = VOLUME_PARTS[part];
+    const spec = base?.breasts ? {...base, ...breastTuning} : base;
     if (!spec) return false;
     if (on && !volumeBuilt.has(part)) {
       // The breast shape brings its own grid, so high detail adds substeps only.
@@ -1585,6 +1596,7 @@ export function createSoftSkin({
   return {
     setVolumetric,
     setDetail,
+    tuneBreast,
     meshes: slots.map(slot => slot.mesh),
     beginPress,
     movePress,

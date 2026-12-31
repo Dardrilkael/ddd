@@ -77,6 +77,22 @@
           <button type="button" id="tetArms" class="toggle" data-volume="arms" data-label="Upper arms" aria-pressed="false">Upper arms: off</button>
         </div>
         <button type="button" id="tetBreast" class="wide-button toggle" aria-pressed="false">Breast volume (test): off</button>
+        <label for="breastStiffness" class="range-field">
+          <span>Breast stiffness <output id="breastStiffnessValue">600</output></span>
+          <input id="breastStiffness" type="range" min="200" max="1500" step="50" value="600" data-breast="mu">
+        </label>
+        <label for="breastSkin" class="range-field">
+          <span>Breast skin firmness <output id="breastSkinValue">8</output></span>
+          <input id="breastSkin" type="range" min="1" max="15" step="1" value="8" data-breast="shell">
+        </label>
+        <label for="breastDamping" class="range-field">
+          <span>Breast damping <output id="breastDampingValue">5</output></span>
+          <input id="breastDamping" type="range" min="1" max="12" step="0.5" value="5" data-breast="drag">
+        </label>
+        <label for="breastSlide" class="range-field">
+          <span>Slide toward head when lying (%) <output id="breastSlideValue">40</output></span>
+          <input id="breastSlide" type="range" min="0" max="100" step="5" value="40" data-breast="lift" data-scale="0.01">
+        </label>
         <div class="button-row three">
           <button type="button" id="quickWalk">Walk</button>
           <button type="button" id="quickStop">Stop</button>

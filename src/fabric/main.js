@@ -503,6 +503,15 @@ document.getElementById('realism').addEventListener('click', ({currentTarget}) =
   currentTarget.setAttribute('aria-pressed', String(on));
   currentTarget.textContent = `Realistic physics: ${on ? 'on' : 'off'}`;
 });
+// Breast volume sliders. The volume is rebuilt when a slider is let go.
+for (const input of document.querySelectorAll('[data-breast]')) {
+  const output = document.getElementById(`${input.id}Value`);
+  input.addEventListener('input', () => { output.textContent = input.value; });
+  input.addEventListener('change', () => {
+    fabric.softSkin?.tuneBreast({[input.dataset.breast]: Number(input.value) * Number(input.dataset.scale ?? 1)});
+  });
+}
+
 document.getElementById('bounceBody').addEventListener('click', () => startMotion('hop'));
 for (const button of document.querySelectorAll('[data-motion]')) {
   button.addEventListener('click', () => startMotion(button.dataset.motion));
