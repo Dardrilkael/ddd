@@ -79,7 +79,7 @@ function makeParametricPelvisSampler(Three, body) {
     const magnitude = Math.abs(signed);
     return Math.sign(signed) * (magnitude < 0.32
       ? magnitude / 0.32 * 0.26
-      : 0.26 + (magnitude - 0.32) / 0.68 * Math.PI - 0.26 / 0.68 * magnitude);
+      : 0.26 + (magnitude - 0.32) / 0.68 * (Math.PI - 0.26));
   };
   const angleAt = (u, v) => THREE.MathUtils.lerp((u - 0.5) * Math.PI * 2, remappedAngle(u), v);
 
@@ -122,17 +122,18 @@ function makeParametricPelvisSampler(Three, body) {
     // Invert the exact angle remap used by createPelvisGeometry. This makes
     // the fallback sample the same continuous Hermite surface as the waist
     // mesh, rather than an approximate ellipse or a nearest-neighbour smear.
+    const center = centerForRow(height, clampedV, dimensions);
+    const sourceX = center.x + (x - center.x) / pelvisWidth;
     let low = 0.25, high = 0.75;
     for (let i = 0; i < 36; i++) {
       const middle = 0.5 * (low + high);
       const angle = angleAt(middle, clampedV);
       const sampleX = dimensions.width * Math.sin(angle);
-      if (sampleX < x) low = middle;
+      if (sampleX < sourceX) low = middle;
       else high = middle;
     }
     const u = 0.5 * (low + high);
     const source = sourcePointAtU(height, clampedV, dimensions, u);
-    const center = centerForRow(height, clampedV, dimensions);
     const local = new Three.Vector3(
       center.x + (source.x - center.x) * pelvisWidth,
       center.depth + (source.z - center.depth) * pelvisDepth,
@@ -515,6 +516,7 @@ export function createVulvarAnatomy({THREE: Three, bodyGroup, body, material}) {
     projection: parts.map(part => ({
       name: part.name,
       projected: part.userData.procedural.projectedSamples,
+      parametric: part.userData.procedural.parametricSamples,
       fallback: part.userData.procedural.fallbackSamples
     })),
     setVisible(visible) { group.visible = Boolean(visible); },
