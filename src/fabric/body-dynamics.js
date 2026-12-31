@@ -192,7 +192,10 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
   }
 
   const shown = new Float64Array(size * 3);
-  const show = () => { shown.set(u); spread(shown, 3, SPREAD); };
+  const show = () => {
+    shown.set(u); spread(shown, 3, SPREAD);
+    steady.set(su); spread(steady, 3, SPREAD);
+  };
   let active = false, hop = 0, clock = 0;
   // A small hop on the spot: 2.5 Hz, about 0.27 g of body acceleration.
   const hopAt = () => hop > 0 ? 12 * Math.sin(clock * 2 * Math.PI * 2.5) : 0;
@@ -236,18 +239,28 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
     if (any) active = true;
   }
 
+  // The same particles under the pose sag alone, critically damped. What is
+  // left of u after taking this away is the answer to the body's motion.
+  const su = new Float64Array(size * 3), sv = new Float64Array(size * 3);
+  const steady = new Float64Array(size * 3);
+
   function substep(h) {
     if (hop > 0) {
       hop -= h;
       clock += h;
     }
     const az = hopAt();
+    integrate(su, sv, 0, h, true);
+    return integrate(u, v, az, h, false);
+  }
+
+  function integrate(u, v, az, h, settled) {
     before.set(u);
     for (let n = 0; n < size; n++) {
       const o = n * 3, w = omega[n];
       // Tissue stiffens as it stretches.
       const stretch = (u[o] ** 2 + u[o + 1] ** 2 + u[o + 2] ** 2) / limit[n] ** 2;
-      const spring = w * w * (1 + 2 * stretch), drag = 2 * zeta[n] * w;
+      const spring = w * w * (1 + 2 * stretch), drag = 2 * (settled ? 1 : zeta[n]) * w;
       v[o] += (sag[o] * sagShare[n] - spring * u[o] - drag * v[o]) * h;
       v[o + 1] += (sag[o + 1] * sagShare[n] - spring * u[o + 1] - drag * v[o + 1]) * h;
       v[o + 2] += (sag[o + 2] * sagShare[n] + az - spring * u[o + 2] - drag * v[o + 2]) * h;
@@ -279,7 +292,7 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
   }
 
   function reset() {
-    u.fill(0); v.fill(0); shown.fill(0); sag.fill(0); moving.fill(0); at.set(home0);
+    u.fill(0); v.fill(0); su.fill(0); sv.fill(0); steady.fill(0); shown.fill(0); sag.fill(0); moving.fill(0); at.set(home0);
     hop = 0; active = false; driven = false;
   }
 
@@ -309,7 +322,7 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
       if (!active) return false;
       let energy = 0;
       for (let s = 0; s < SUBSTEPS; s++) energy = substep(dt / SUBSTEPS);
-      if (hop <= 0 && !driven && energy < 2e-4) { u.fill(0); v.fill(0); active = false; }
+      if (hop <= 0 && !driven && energy < 2e-4) { u.fill(0); v.fill(0); su.fill(0); sv.fill(0); active = false; }
       show();
       return true;
     },
@@ -320,6 +333,15 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
         x += shown[o] * w; y += shown[o + 1] * w; z += shown[o + 2] * w;
       }
       out[0] = x; out[1] = y; out[2] = z;
+      return out;
+    },
+    /** The part of offset() that the body's motion causes, without the pose sag. */
+    momentum(i, out) {
+      out[0] = out[1] = out[2] = 0;
+      for (let k = i * INFLUENCES, end = k + INFLUENCES; k < end; k++) {
+        const o = ids[k] * 3, w = weights[k];
+        for (let c = 0; c < 3; c++) out[c] += (shown[o + c] - steady[o + c]) * w;
+      }
       return out;
     },
     impulse(point, direction, speed = 0.6, radius = 0.2) {
