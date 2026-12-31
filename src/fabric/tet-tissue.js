@@ -117,6 +117,11 @@ export function createTetTissue(rest, indices, options) {
     weight.set([(1 - a) * (1 - b), a * (1 - b), (1 - a) * b, a * b], s * 4);
   });
 
+  // Forces from outside the volume (fascia, internal tissue) reach a node
+  // through the skin vertices tied to it, averaged over those ties.
+  const load = new Float64Array(count), pushed = new Float64Array(count * 3);
+  for (let t = 0; t < bind.length; t++) load[bind[t]] += weight[t];
+
   const F = new Float64Array(9), dF = new Float64Array(9), grad = new Float64Array(12);
   /** F[c * 3 + r]: deformation gradient of tetrahedron t, column c. */
   function deformation(t) {
@@ -211,6 +216,33 @@ export function createTetTissue(rest, indices, options) {
         out[2] += w * (position[n + 2] - home[n + 2]);
       }
       return out;
+    },
+    /** Velocity of the s-th tied skin vertex, written to out. */
+    velocityAt(s, out) {
+      out[0] = out[1] = out[2] = 0;
+      for (let v = 0; v < 4; v++) {
+        const n = bind[s * 4 + v] * 3, w = weight[s * 4 + v];
+        for (let k = 0; k < 3; k++) out[k] += w * velocity[n + k];
+      }
+      return out;
+    },
+    /** Queue a velocity change felt at the s-th tied skin vertex. */
+    push(s, x, y, z) {
+      for (let v = 0; v < 4; v++) {
+        const n = bind[s * 4 + v], w = weight[s * 4 + v];
+        pushed[n * 3] += w * x; pushed[n * 3 + 1] += w * y; pushed[n * 3 + 2] += w * z;
+      }
+    },
+    /** Apply the queued changes to the free nodes; the fixed ones are anchors. */
+    commit() {
+      for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) {
+        const o = i * 3 + k;
+        if (inv[i] && load[i] && pushed[o]) {
+          velocity[o] += pushed[o] / load[i];
+          speed = Math.max(speed, Math.abs(velocity[o]));
+        }
+        pushed[o] = 0;
+      }
     },
     volume() {
       let total = 0;

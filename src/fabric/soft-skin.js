@@ -1136,6 +1136,8 @@ export function createSoftSkin({
         tet: createTetTissue(rest, indices, options), indices, blend: fadeFromEdge(indices, spec.fade),
         shaped: indices.some(i => shaped.has(i)),
         sample: indices.filter((_, k) => k % 16 === 0),
+        // Momentum-layer offset of each vertex at the previous and latest step.
+        swing: new Float32Array(indices.length * 3), before: new Float32Array(indices.length * 3),
         // Skeleton motion at the patch, taken from the momentum layer's drive.
         kick: [0, 0, 0], pull: [0, 0, 0]
       }];
@@ -1155,6 +1157,7 @@ export function createSoftSkin({
     for (const patch of patches) {
       patch.tet.reset();
       patch.kick.fill(0);
+      patch.swing.fill(0);
       for (const index of patch.indices) wake(index);
     }
     return volumeOn.has(part);
@@ -1176,6 +1179,65 @@ export function createSoftSkin({
       // The gravity shape already holds the resting sag of the breasts.
       const sag = patch.shaped ? 0 : 1;
       tet.step(dt, [pull[0] * sag, pull[1] * sag, pull[2] * sag + hop], pressing);
+    }
+  }
+
+  // What the connective tissue sees: the per-vertex layer, replaced inside a
+  // volume patch by the volume's motion beyond the momentum layer's swing.
+  const linkedDisplacement = new Float32Array(vertexCount * 3);
+  const linkedVelocity = new Float32Array(vertexCount * 3);
+  const sentVelocity = new Float32Array(vertexCount * 3);
+  const patchShare = new Float32Array(vertexCount);
+  const motionOut = [0, 0, 0], speedOut = [0, 0, 0];
+
+  /**
+   * Fascia and internal tissue act on the motion that is drawn, and their
+   * impulses go back to whichever layer drew it, in the same proportion.
+   */
+  function stepStructures(dt) {
+    if (!volumeOn.size) {
+      structures.step(dt, displacement, velocity, awake, wake);
+      return;
+    }
+    const patches = activePatches();
+    linkedDisplacement.set(displacement);
+    linkedVelocity.set(velocity);
+    for (const patch of patches) {
+      const {tet, indices, blend, swing, before} = patch;
+      before.set(swing);
+      for (let s = 0; s < indices.length; s++) {
+        const index = indices[s], o = index * 3, share = blend[s];
+        dynamics.offset(index, motionOut);
+        swing.set(motionOut, s * 3);
+        tet.offset(s, motionOut);
+        tet.velocityAt(s, speedOut);
+        for (let k = 0; k < 3; k++) {
+          const carried = swing[s * 3 + k], rate = (carried - before[s * 3 + k]) / dt;
+          linkedDisplacement[o + k] += (motionOut[k] - carried - displacement[o + k]) * share;
+          linkedVelocity[o + k] += (speedOut[k] - rate - velocity[o + k]) * share;
+        }
+        const x = linkedDisplacement[o], y = linkedDisplacement[o + 1], z = linkedDisplacement[o + 2];
+        if (x * x + y * y + z * z > WAKE_DISPLACEMENT_SQ) wake(index);
+      }
+    }
+    sentVelocity.set(linkedVelocity);
+    structures.step(dt, linkedDisplacement, linkedVelocity, awake, wake);
+    // Outside the patches the whole impulse belongs to the per-vertex layer.
+    patchShare.fill(0);
+    for (const patch of patches) {
+      const {tet, indices, blend} = patch;
+      for (let s = 0; s < indices.length; s++) {
+        const o = indices[s] * 3, share = blend[s];
+        const x = linkedVelocity[o] - sentVelocity[o], y = linkedVelocity[o + 1] - sentVelocity[o + 1];
+        const z = linkedVelocity[o + 2] - sentVelocity[o + 2];
+        patchShare[indices[s]] = share;
+        if (share > 0 && (x || y || z)) tet.push(s, x * share, y * share, z * share);
+      }
+      tet.commit();
+    }
+    for (let k = 0; k < awakeCount; k++) {
+      const index = awakeList[k], o = index * 3, keep = 1 - patchShare[index];
+      for (let c = 0; c < 3; c++) velocity[o + c] += (linkedVelocity[o + c] - sentVelocity[o + c]) * keep;
     }
   }
 
@@ -1214,7 +1276,7 @@ export function createSoftSkin({
     let iterations = 0;
     while (accumulator >= FIXED_STEP && iterations < MAX_SUBSTEPS) {
       applyPresses(FIXED_STEP);
-      structures.step(FIXED_STEP, displacement, velocity, awake, wake);
+      stepStructures(FIXED_STEP);
       integrate(FIXED_STEP);
       dynamics.step(FIXED_STEP);
       stepGravity(FIXED_STEP);
@@ -1362,7 +1424,7 @@ export function createSoftSkin({
     dynamicsShown = false;
     bulk.fill(0);
     written.fill(0);
-    for (const patch of activePatches()) { patch.tet.reset(); patch.kick.fill(0); }
+    for (const patch of activePatches()) { patch.tet.reset(); patch.kick.fill(0); patch.swing.fill(0); }
     displacement.fill(0);
     velocity.fill(0);
     pressWeight.fill(0);
