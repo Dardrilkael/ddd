@@ -111,8 +111,8 @@ gapGroup.updateMatrixWorld(true);
 const gapAnatomy = createAnteriorSurfaceDetails({
   THREE, bodyGroup: gapGroup, body: gapBody, material: skinMaterial
 });
-const central frontal padProjection = gapAnatomy.projection.find(item => item.name === 'Central frontal pad');
-assert.equal(central frontal padProjection.projected, 0, 'central frontal pad uses one consistent parametric source when the evaluator is available');
-assert.ok(central frontal padProjection.parametric > 0, 'central frontal pad is generated from DDD anterior surface evaluator');
-assert.equal(central frontal padProjection.fallback, 0, 'parametric samples avoid nearest-neighbour smearing');
+const centralFrontalPadProjection = gapAnatomy.projection.find(item => item.name === 'Central frontal pad');
+assert.equal(centralFrontalPadProjection.projected, 0, 'central frontal pad uses one consistent parametric source when the evaluator is available');
+assert.ok(centralFrontalPadProjection.parametric > 0, 'central frontal pad is generated from DDD anterior surface evaluator');
+assert.equal(centralFrontalPadProjection.fallback, 0, 'parametric samples avoid nearest-neighbour smearing');
 gapAnatomy.dispose();
