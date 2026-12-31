@@ -372,7 +372,7 @@ console.log('crease-row-details', JSON.stringify({
   profile: refinement.profile,
   centralBlendAmplitudeMeters: refinement.centralBlendAmplitudeMeters,
   localizedFeatureAmplitudeMeters: refinement.localizedFeatureAmplitudeMeters,
-  center grooveAmplitudeMeters: refinement.center grooveAmplitudeMeters,
+  centerGrooveAmplitudeMeters: refinement.centerGrooveAmplitudeMeters,
   maximumCleftDisplacementMeters: refinement.maximumCleftDisplacementMeters,
   minimumCleftOffsetMeters,
   maximumDisplacementMeters: refinement.maximumDisplacementMeters,
