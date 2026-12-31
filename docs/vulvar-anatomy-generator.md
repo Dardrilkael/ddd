@@ -37,3 +37,10 @@ The runtime API is body.vulvarAnatomy. Its nine generated meshes can be hidden w
 npm run test:vulvar-anatomy checks independent closed radial meshes, finite positions, non-degenerate triangles, bilateral placement, projection coverage, visibility, and disposal. npm run check:syntax includes the generator and test. The repository CI runs the anatomy regression before the existing geometry and simulation tests.
 
 This is a procedural reconstruction from measured point envelopes and morph magnitudes, not a vertex-identical clone. Fine shape matching still requires the generated body to be rendered side by side with the source reference at the same camera and pose.
+
+
+## Pubic-midline raycast coverage
+
+The mons region can cross the central topological gap between the two anterior leg surfaces. A raycast-only generator must not bridge that gap by copying a distant hit. The generator now falls back only for missing rays to the same Hermite pelvis evaluator and uses the exact waist-surface angle remap, row-centroid morph, and front normal. Existing skin hits remain authoritative; only missing samples are supplied by the parametric surface. The interpolation guard remains strict for any samples the evaluator cannot cover.
+
+The regression creates two separate front-surface halves with a central gap and verifies that mons samples are completed by the parametric pelvis evaluator, while samples on both real surface halves continue to come from raycasts.

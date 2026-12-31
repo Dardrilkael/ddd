@@ -57,6 +57,112 @@ function makeQueryMeshes(Three, meshes) {
 }
 
 /** Ray-projects a local (X,Z) sample onto the front-most DDD skin surface. */
+function makeParametricPelvisSampler(Three, body) {
+  const evaluator = body.evaluator;
+  if (typeof evaluator?.samplePelvis !== 'function'
+      || typeof evaluator?.sampleTorso !== 'function'
+      || !Number.isFinite(evaluator.config?.lowerAbdomenY)) return null;
+
+  const topHeight = 3.92;
+  const lowerHeight = evaluator.config.lowerAbdomenY;
+  if (Math.abs(lowerHeight - topHeight) < 1e-6) return null;
+  const pelvisWidth = Number.isFinite(body.bodyParameters?.pelvisWidth)
+    ? body.bodyParameters.pelvisWidth : 1;
+  const pelvisDepth = Number.isFinite(body.bodyParameters?.pelvisDepth)
+    ? body.bodyParameters.pelvisDepth : 1;
+  const sourceHeightOffset = BODY_REFERENCE_FRAME.sourceHeightOffset;
+  const rowCenters = new Map();
+  const pointCache = new Map();
+
+  const remappedAngle = u => {
+    const signed = u * 2 - 1;
+    const magnitude = Math.abs(signed);
+    return Math.sign(signed) * (magnitude < 0.32
+      ? magnitude / 0.32 * 0.26
+      : 0.26 + (magnitude - 0.32) / 0.68 * Math.PI - 0.26 / 0.68 * magnitude);
+  };
+  const angleAt = (u, v) => THREE.MathUtils.lerp((u - 0.5) * Math.PI * 2, remappedAngle(u), v);
+
+  function sourcePointAtU(height, v, dimensions, u) {
+    const angle = angleAt(u, v);
+    return evaluator.samplePelvis(height, Math.sin(angle), Math.cos(angle), dimensions);
+  }
+
+  function centerForRow(height, v, dimensions) {
+    const key = String(Math.round(height * 1e6));
+    if (rowCenters.has(key)) return rowCenters.get(key);
+    let centerX = 0, centerDepth = 0;
+    const angularSegments = 168;
+    for (let column = 0; column < angularSegments; column++) {
+      const point = sourcePointAtU(height, v, dimensions, column / angularSegments);
+      centerX += point.x;
+      centerDepth += point.z;
+    }
+    const center = {x: centerX / angularSegments, depth: centerDepth / angularSegments};
+    rowCenters.set(key, center);
+    return center;
+  }
+
+  function pointAt(x, studioZ) {
+    const key = String(Math.round(x * 1e5)) + ':' + String(Math.round(studioZ * 1e5));
+    if (pointCache.has(key)) return pointCache.get(key);
+    const height = studioZ + sourceHeightOffset;
+    const v = (height - topHeight) / (lowerHeight - topHeight);
+    if (v < -0.002 || v > 1.002) {
+      pointCache.set(key, null);
+      return null;
+    }
+    const clampedV = THREE.MathUtils.clamp(v, 0, 1);
+    const dimensions = evaluator.sampleTorso(height);
+    if (!dimensions || !(dimensions.width > 1e-5)) {
+      pointCache.set(key, null);
+      return null;
+    }
+
+    // Invert the exact angle remap used by createPelvisGeometry. This makes
+    // the fallback sample the same continuous Hermite surface as the waist
+    // mesh, rather than an approximate ellipse or a nearest-neighbour smear.
+    let low = 0.25, high = 0.75;
+    for (let i = 0; i < 36; i++) {
+      const middle = 0.5 * (low + high);
+      const angle = angleAt(middle, clampedV);
+      const sampleX = dimensions.width * Math.sin(angle);
+      if (sampleX < x) low = middle;
+      else high = middle;
+    }
+    const u = 0.5 * (low + high);
+    const source = sourcePointAtU(height, clampedV, dimensions, u);
+    const center = centerForRow(height, clampedV, dimensions);
+    const local = new Three.Vector3(
+      center.x + (source.x - center.x) * pelvisWidth,
+      center.depth + (source.z - center.depth) * pelvisDepth,
+      source.y - sourceHeightOffset
+    );
+    pointCache.set(key, local);
+    return local;
+  }
+
+  function sample(x, z) {
+    const point = pointAt(x, z);
+    if (!point) return null;
+    const step = 0.0015;
+    const left = pointAt(x - step, z);
+    const right = pointAt(x + step, z);
+    const below = pointAt(x, z - step);
+    const above = pointAt(x, z + step);
+    if (!left || !right || !below || !above) return null;
+    const tangentX = right.clone().sub(left);
+    const tangentHeight = above.clone().sub(below);
+    const normal = tangentHeight.cross(tangentX).normalize();
+    if (normal.y < 0) normal.negate();
+    if (!Number.isFinite(normal.y) || Math.abs(normal.y) < 0.12) return null;
+    return {point: point.clone(), normal, source: 'parametric-pelvis'};
+  }
+  return sample;
+}
+
+/** Ray-projects onto existing DDD skin, then samples its exact pelvis evaluator
+ * when the anterior waist mesh has a topological gap around the pubic midline. */
 function makeSurfaceProjector(Three, bodyGroup, body) {
   const query = makeQueryMeshes(Three, body.meshes);
   const raycaster = new Three.Raycaster();
@@ -67,6 +173,7 @@ function makeSurfaceProjector(Three, bodyGroup, body) {
   const direction = bodyGroup.localToWorld(new Three.Vector3(0, originY - 1, 0))
     .sub(originWorld).normalize();
   const normalMatrix = new Three.Matrix3();
+  const samplePelvis = makeParametricPelvisSampler(Three, body);
   const cache = new Map();
 
   function project(x, z) {
@@ -85,9 +192,10 @@ function makeSurfaceProjector(Three, bodyGroup, body) {
         .sub(point).normalize();
       if (Math.abs(normal.y) < 0.12) continue;
       if (normal.y < 0) normal.negate();
-      result = {point, normal};
+      result = {point, normal, source: 'raycast'};
       break;
     }
+    if (!result && samplePelvis) result = samplePelvis(x, z);
     cache.set(key, result);
     return result;
   }
@@ -107,9 +215,13 @@ function buildRadialPatch(Three, project, scale, spec) {
   const centerX = (spec.centerXCm ?? 0) * side * scale;
   const centerZ = spec.forkZ + (spec.centerHeightCm - VULVAR_REFERENCE.forkHeightCm) * scale;
   let projectedSamples = 0;
+  let parametricSamples = 0;
 
   samples[0] = project(centerX, centerZ);
-  if (samples[0]) projectedSamples++;
+  if (samples[0]) {
+    if (samples[0].source === 'parametric-pelvis') parametricSamples++;
+    else projectedSamples++;
+  }
   for (let ring = 1; ring <= radialSegments; ring++) {
     const radius = ring / radialSegments;
     for (let segment = 0; segment < angularSegments; segment++) {
@@ -121,7 +233,10 @@ function buildRadialPatch(Three, project, scale, spec) {
       const z = spec.forkZ + (height - VULVAR_REFERENCE.forkHeightCm) * scale;
       const sample = project(x, z);
       samples[1 + (ring - 1) * ringSize + segment] = sample;
-      if (sample) projectedSamples++;
+      if (sample) {
+        if (sample.source === 'parametric-pelvis') parametricSamples++;
+        else projectedSamples++;
+      }
     }
   }
 
@@ -223,11 +338,12 @@ function buildRadialPatch(Three, project, scale, spec) {
   geometry.computeBoundingSphere();
   geometry.name = 'Procedural ' + spec.name;
   geometry.userData.procedural = {
-    generator: 'reference-calibrated-radial-surface-v2',
+    generator: 'reference-calibrated-radial-surface-v3',
     source: 'sparse FBX morph-target point bounds and displacement magnitudes',
     referenceHeightCm: VULVAR_REFERENCE.statureCm,
     measuredRegion: spec.referenceRegion,
     projectedSamples,
+    parametricSamples,
     fallbackSamples,
     radialSegments,
     angularSegments,
