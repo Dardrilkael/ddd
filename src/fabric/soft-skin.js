@@ -1056,7 +1056,7 @@ export function createSoftSkin({
   // Volume parts: tetrahedral layers that override the vertices they cover, each
   // switched on its own. mu is shear stiffness; depth and fade are scene units.
   const VOLUME_PARTS = {
-    breast: {breasts: true, mu: 600, stiffVolume: 6, drag: 5, fade: 0.25},
+    breast: {breasts: true, mu: 600, shell: 8, lift: 0.4, stiffVolume: 6, drag: 5, fade: 0.25},
     abdomen: {regions: ['abdomen', 'waist'], forward: 1, nu: 8, nv: 7, nw: 2, depth: 0.18, mu: 2200, drag: 7, fade: 0.12},
     bust: {regions: ['bust'], sides: true, forward: 1, nu: 4, nv: 4, nw: 2, depth: 0.25, mu: 500, drag: 5, fade: 0.18},
     buttocks: {regions: ['hips', 'back'], sides: true, forward: -1, above: 0.46, below: 0.575, nu: 5, nv: 5, nw: 2, depth: 0.2, mu: 1500, drag: 7, fade: 0.14},
@@ -1153,7 +1153,7 @@ export function createSoftSkin({
       const options = {...spec, shape: breastVolume(rest, breast)};
       return {
         tet: createTetTissue(rest, indices, options), indices,
-        blend: fadeFromEdge(indices, spec.fade), owns: true
+        blend: fadeFromEdge(indices, spec.fade), owns: true, lift: spec.lift
       };
     });
   }
@@ -1178,7 +1178,7 @@ export function createSoftSkin({
       ({center: p.center, direction: p.direction, radius: p.radius, depth: maxDepth * p.strength * 0.6}));
     // The breast volume carries its own weight and momentum. For the other parts
     // those belong to the momentum layer, and the volume only answers contact.
-    for (const {tet, indices, owns} of activePatches()) {
+    for (const {tet, indices, owns, lift} of activePatches()) {
       if (!owns) {
         if (pressing.length || !tet.quiet) tet.step(dt, [0, 0, 0], pressing);
         continue;
@@ -1189,6 +1189,9 @@ export function createSoftSkin({
       // A change of the skeleton's velocity arrives once per drive().
       if (kickPending) tet.kick(volumeKick);
       // The fitted shape already stands under gravity, so only the change pulls.
+      // Lying down, the full loss of downward weight carries the breast too far
+      // toward the head to look right, so only part of it is applied.
+      if (volumePull[2] > 0) volumePull[2] *= lift;
       const loaded = Math.hypot(...volumePull) > 0.05;
       if (loaded || kickPending || pressing.length || !tet.quiet) tet.step(dt, volumePull, pressing);
     }

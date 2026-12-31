@@ -70,7 +70,7 @@ function sleeveShape(rest, indices, {from, to, nu, nv, nw, depth}) {
  * (cells), depth, mu (shear stiffness) and drag.
  */
 export function createTetTissue(rest, indices, options) {
-  const {mu, drag, stiffVolume = 20} = options, lambda = stiffVolume * mu;
+  const {mu, drag, stiffVolume = 20, shell = 1} = options, lambda = stiffVolume * mu;
   // A ready-made shape brings its own grid size.
   const shape = options.shape ?? (options.from ? sleeveShape(rest, indices, options) : slabShape(rest, indices, options));
   const {nu, nv, nw} = options.shape ?? options;
@@ -86,7 +86,7 @@ export function createTetTissue(rest, indices, options) {
     }
   }
 
-  const nodes = [], inverses = [], volumes = [], mass = new Float64Array(count);
+  const nodes = [], inverses = [], volumes = [], firmness = [], mass = new Float64Array(count);
   const edge = (p, a, b, k) => p[b * 3 + k] - p[a * 3 + k];
   for (let k = 0; k < nw; k++) for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
     for (const axes of SPLITS) {
@@ -100,6 +100,8 @@ export function createTetTissue(rest, indices, options) {
       nodes.push(...n);
       for (const row of [cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1])]) inverses.push(...row.map(v => v / det));
       volumes.push(det / 6);
+      // The outermost layer of cells can be firmer, like skin over softer tissue.
+      firmness.push(k === nw - 1 ? shell : 1);
       for (const v of n) mass[v] += DENSITY * det / 24;
     }
   }
@@ -173,7 +175,7 @@ export function createTetTissue(rest, indices, options) {
         norm = Math.sqrt(norm);
         if (norm > 1e-6) {
           for (let k = 0; k < 9; k++) dF[k] = F[k] / norm;
-          solve(t, norm - Math.sqrt(3), 1 / mu, h);
+          solve(t, norm - Math.sqrt(3), 1 / (mu * firmness[t]), h);
           deformation(t);
         }
         for (let c = 0; c < 3; c++) {
