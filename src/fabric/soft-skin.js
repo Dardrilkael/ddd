@@ -3,10 +3,8 @@ import {createTetTissue} from './tet-tissue.js';
 import {createBodyDynamics} from './body-dynamics.js';
 import {createBodyStructures} from './body-structures.js';
 import {createBodyZones} from './body-zones.js';
-import {createGravityShape} from './gravity-shape.js';
-import {breastVolume} from './breast-volume.js';
+import {breastVolume, findBreasts} from './breast-volume.js';
 import {createSurfaceSettler} from './settle-surface.js';
-import {UNITS_PER_METRE} from './body-dynamics.js';
 
 // Hand outline in the tangent plane, [across, up] in scene units (about 4.5 per metre).
 const HAND = (() => {
@@ -609,19 +607,8 @@ export function createSoftSkin({
   const written = new Float32Array(vertexCount * 3);
   const offset = [0, 0, 0];
   let dynamicsShown = false;
-  const gravity = createGravityShape({rest, restNormal, slots, excluded: armMask, edges: links});
-  const gravityKick = [0, 0, 0], gravityPull = [0, 0, 0];
   const surface = createSurfaceSettler({slots, rest, restNormal, edges: links});
   let surfaceMoved = false;
-
-  function stepGravity(dt) {
-    if (!gravity.vertices.length) return;
-    dynamics.motionAt(gravity.vertices, gravityKick, gravityPull);
-    // A volume that owns the breasts gives them their weight, so the shape
-    // eases away instead of adding to it.
-    const owned = volumeOn.has('breast') ? 0 : 1;
-    gravity.step(gravityPull.map(v => owned * v / (9.81 * UNITS_PER_METRE)), dt);
-  }
 
   /** Visit vertices by distance walked along the surface from the seed vertices. */
   function geodesic(seeds, limit, visit) {
@@ -677,7 +664,7 @@ export function createSoftSkin({
       dynamics.offset(i, offset);
       if (swelling) zones.offset(i, offset);
       const o = i * 3;
-      for (let k = 0; k < 3; k++) bulk[o + k] = offset[k] + gravity.offsets[o + k];
+      for (let k = 0; k < 3; k++) bulk[o + k] = offset[k];
       if (awake[i]) { writeVertex(i, true); continue; }
       const slot = slots[slotIndex[i]], w = (i - slot.base) * 3, out = slot.position.array;
       for (let k = 0; k < 3; k++) out[w + k] = rest[o + k] + displacement[o + k] + bulk[o + k];
@@ -1034,7 +1021,7 @@ export function createSoftSkin({
     zones.measure();
     // Volume swelling only changes when some dented vertex did.
     const carried = dynamics.active || presses.length > 0;
-    const moving = carried || zones.changed || gravity.changed;
+    const moving = carried || zones.changed;
     // One more write after momentum or a press ends clears its offsets.
     if (moving || dynamicsShown) {
       writeDynamics();
@@ -1058,7 +1045,6 @@ export function createSoftSkin({
   const VOLUME_PARTS = {
     breast: {breasts: true, mu: 1500, shell: 8, lift: 0.4, stiffVolume: 6, drag: 5, fade: 0.25},
     abdomen: {regions: ['abdomen', 'waist'], forward: 1, nu: 8, nv: 7, nw: 2, depth: 0.18, mu: 330, drag: 7, fade: 0.12},
-    bust: {regions: ['bust'], sides: true, forward: 1, nu: 4, nv: 4, nw: 2, depth: 0.25, mu: 100, drag: 5, fade: 0.18},
     buttocks: {regions: ['hips', 'back'], sides: true, forward: -1, above: 0.46, below: 0.575, nu: 5, nv: 5, nw: 2, depth: 0.2, mu: 400, drag: 7, fade: 0.14},
     thighs: {regions: ['thigh'], sides: true, sleeve: true, nu: 10, nv: 6, nw: 1, depth: 0.11, mu: 1200, drag: 8, fade: 0.25},
     calves: {regions: ['calf'], sides: true, sleeve: true, nu: 8, nv: 5, nw: 1, depth: 0.08, mu: 2500, drag: 9, fade: 0.15},
@@ -1147,13 +1133,11 @@ export function createSoftSkin({
     });
   }
 
-  // The breast-shaped volume takes the place of the flat bust slab.
-  const activePatches = () => [...volumeOn]
-    .filter(name => name !== 'bust' || !volumeOn.has('breast'))
-    .flatMap(name => volumeBuilt.get(name));
+  const activePatches = () => [...volumeOn].flatMap(name => volumeBuilt.get(name));
 
   function breastPatches(spec) {
-    return gravity.breasts.map(breast => {
+    if (!bodyInfo) return [];
+    return findBreasts(rest, bodyInfo, armMask).map(breast => {
       const {indices} = breast;
       const options = {...spec, shape: breastVolume(rest, breast)};
       return {
@@ -1163,7 +1147,6 @@ export function createSoftSkin({
     });
   }
 
-  /** Switch one volume part; returns whether it is on. */
   /** Change the breast volume's material and rebuild it, for tuning by eye. */
   const breastTuning = {};
   function tuneBreast(values) {
@@ -1174,6 +1157,7 @@ export function createSoftSkin({
     if (on) setVolumetric(true, 'breast');
   }
 
+  /** Switch one volume part; returns whether it is on. */
   function setVolumetric(on, part = 'abdomen') {
     const base = VOLUME_PARTS[part];
     const spec = base?.breasts ? {...base, ...breastTuning} : base;
@@ -1301,7 +1285,7 @@ export function createSoftSkin({
         const extra = dent < 0 ? Math.min(0, dent - volume) : 0;
         // The volume replaces the per-vertex layer and, inside the patch, what
         // it simulates itself: momentum, and for the breast volume the sag too.
-        // Zone swelling and the gravity shape carry on.
+        // Zone swelling carries on.
         if (weighted) dynamics.offset(index, carriedOut);
         else dynamics.momentum(index, carriedOut);
         for (let k = 0; k < 3; k++) {
@@ -1324,7 +1308,6 @@ export function createSoftSkin({
       stepStructures(FIXED_STEP);
       integrate(FIXED_STEP);
       dynamics.step(FIXED_STEP);
-      stepGravity(FIXED_STEP);
       if (volumeOn.size) stepVolumetric(FIXED_STEP);
       accumulator -= FIXED_STEP;
       iterations++;
@@ -1463,7 +1446,6 @@ export function createSoftSkin({
     dynamics.reset();
     structures.reset();
     zones.reset();
-    gravity.reset();
     surface.reset();
     surfaceMoved = false;
     dynamicsShown = false;

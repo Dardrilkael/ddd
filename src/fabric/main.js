@@ -434,44 +434,24 @@ showSkinSettings();
 const volumeButtons = [...document.querySelectorAll('[data-volume]')];
 const volumeAllButton = document.getElementById('volumeAll');
 const isOn = button => button.getAttribute('aria-pressed') === 'true';
-// The test breast volume takes the place of the Bust one: only one is ever on.
-const breastButton = document.getElementById('tetBreast');
-const isBust = button => button.dataset.volume === 'bust';
-const covered = button => isOn(button) || (isBust(button) && isOn(breastButton));
 function syncVolumeAll() {
-  const allOn = volumeButtons.length > 0 && volumeButtons.every(covered);
+  const allOn = volumeButtons.length > 0 && volumeButtons.every(isOn);
   volumeAllButton.setAttribute('aria-pressed', String(allOn));
   volumeAllButton.textContent = `All volume: ${allOn ? 'on' : 'off'}`;
 }
 function setVolumePart(button, wanted) {
-  // "All" and "Realistic physics" leave Bust off while the breast volume is on.
-  if (isBust(button) && isOn(breastButton)) wanted = false;
   const on = fabric.softSkin?.setVolumetric(wanted, button.dataset.volume) ?? false;
   button.setAttribute('aria-pressed', String(on));
   button.textContent = `${button.dataset.label}: ${on ? 'on' : 'off'}`;
   syncVolumeAll();
 }
-function setBreast(wanted) {
-  const on = fabric.softSkin?.setVolumetric(wanted, 'breast') ?? false;
-  breastButton.setAttribute('aria-pressed', String(on));
-  breastButton.textContent = `Breast volume (test): ${on ? 'on' : 'off'}`;
-  const bust = volumeButtons.find(isBust);
-  if (on && bust) setVolumePart(bust, false);
-  syncVolumeAll();
-}
 for (const button of volumeButtons) {
-  button.addEventListener('click', () => {
-    const wanted = !isOn(button);
-    if (wanted && isBust(button)) setBreast(false);
-    setVolumePart(button, wanted);
-  });
+  button.addEventListener('click', () => setVolumePart(button, !isOn(button)));
 }
-breastButton.addEventListener('click', () => setBreast(!isOn(breastButton)));
 
 // Turn every part on unless they are all already on; then turn every part off.
 volumeAllButton.addEventListener('click', () => {
-  const wanted = !volumeButtons.every(covered);
-  if (!wanted) setBreast(false);
+  const wanted = !volumeButtons.every(isOn);
   for (const button of volumeButtons) setVolumePart(button, wanted);
   syncVolumeAll();
 });

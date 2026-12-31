@@ -113,8 +113,8 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
     }
     return field;
   }
-  // The breasts take their resting shape under gravity from gravity-shape.js, so
-  // here they sag only a little; they still swing in full.
+  // The bust sags only a little here, so that it does not droop as a block; the
+  // breast volume carries its weight. It still swings in full.
   const sagShare = Float64Array.from(nodes, node =>
     1 - 0.8 * node.members.filter(i => tissueOf(i) === 'bust').length / node.members.length);
   spread(sagShare, 1, 12);

@@ -70,23 +70,22 @@
         <button type="button" id="volumeAll" class="wide-button toggle" aria-pressed="false">All volume: off</button>
         <div class="button-row volume-parts">
           <button type="button" id="tetAbdomen" class="toggle" data-volume="abdomen" data-label="Belly" aria-pressed="false">Belly: off</button>
-          <button type="button" id="tetBust" class="toggle" data-volume="bust" data-label="Bust" aria-pressed="false">Bust: off</button>
+          <button type="button" id="tetBreast" class="toggle" data-volume="breast" data-label="Bust" aria-pressed="false">Bust: off</button>
           <button type="button" id="tetButtocks" class="toggle" data-volume="buttocks" data-label="Buttocks" aria-pressed="false">Buttocks: off</button>
           <button type="button" id="tetThighs" class="toggle" data-volume="thighs" data-label="Thighs" aria-pressed="false">Thighs: off</button>
           <button type="button" id="tetCalves" class="toggle" data-volume="calves" data-label="Calves" aria-pressed="false">Calves: off</button>
           <button type="button" id="tetArms" class="toggle" data-volume="arms" data-label="Upper arms" aria-pressed="false">Upper arms: off</button>
         </div>
-        <button type="button" id="tetBreast" class="wide-button toggle" aria-pressed="false">Breast volume (test): off</button>
         <label for="breastStiffness" class="range-field">
-          <span>Breast stiffness <output id="breastStiffnessValue">1500</output></span>
+          <span>Bust stiffness <output id="breastStiffnessValue">1500</output></span>
           <input id="breastStiffness" type="range" min="200" max="10000" step="100" value="1500" data-breast="mu">
         </label>
         <label for="breastSkin" class="range-field">
-          <span>Breast skin firmness <output id="breastSkinValue">8</output></span>
+          <span>Bust skin firmness <output id="breastSkinValue">8</output></span>
           <input id="breastSkin" type="range" min="1" max="30" step="1" value="8" data-breast="shell">
         </label>
         <label for="breastDamping" class="range-field">
-          <span>Breast damping <output id="breastDampingValue">5</output></span>
+          <span>Bust damping <output id="breastDampingValue">5</output></span>
           <input id="breastDamping" type="range" min="1" max="12" step="0.5" value="5" data-breast="drag">
         </label>
         <label for="breastSlide" class="range-field">
