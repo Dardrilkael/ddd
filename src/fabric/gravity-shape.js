@@ -69,7 +69,8 @@ export function createGravityShape({rest, restNormal, slots, excluded, edges}) {
       point.hang = depth * (move(t) - keep * draw(t));
     }
   }
-  const points = []; // {index, weight, side, apex, out, hang}
+  const points = [];
+  const breasts = []; // {side, apex, radius, wall, indices} // {index, weight, side, apex, out, hang}
   if (info) {
     const H = info.stature, radius = 0.072 * H;
     for (const side of [-1, 1]) {
@@ -90,6 +91,7 @@ export function createGravityShape({rest, restNormal, slots, excluded, edges}) {
         else if (d < 1.25) rim.push(i);
       }
       const wall = fitPlane(rim);
+      breasts.push({side, apex, radius, wall, indices: near.map(([index]) => index)});
       const added = near.map(([index, d]) => ({index, weight: (1 - d ** 3) ** 2, side, apex,
         out: Math.max(0, rest[index * 3 + 1] - wall(rest[index * 3], rest[index * 3 + 2])), hang: 0}));
       points.push(...added);
@@ -149,6 +151,7 @@ export function createGravityShape({rest, restNormal, slots, excluded, edges}) {
   }
 
   return {
+    breasts,
     vertices: points.map(point => point.index),
     offsets,
     /** True after a step that altered the shape; the caller redraws. */

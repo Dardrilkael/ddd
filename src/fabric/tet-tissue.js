@@ -70,8 +70,10 @@ function sleeveShape(rest, indices, {from, to, nu, nv, nw, depth}) {
  * (cells), depth, mu (shear stiffness) and drag.
  */
 export function createTetTissue(rest, indices, options) {
-  const {nu, nv, nw, mu, drag} = options, lambda = 20 * mu;
-  const shape = options.from ? sleeveShape(rest, indices, options) : slabShape(rest, indices, options);
+  const {mu, drag, stiffVolume = 20} = options, lambda = stiffVolume * mu;
+  // A ready-made shape brings its own grid size.
+  const shape = options.shape ?? (options.from ? sleeveShape(rest, indices, options) : slabShape(rest, indices, options));
+  const {nu, nv, nw} = options.shape ?? options;
   const columns = shape.wraps ? nu : nu + 1;
   const id = (i, j, k) => (k * (nv + 1) + j) * columns + (shape.wraps ? i % nu : i);
   const count = columns * (nv + 1) * (nw + 1);
@@ -80,7 +82,7 @@ export function createTetTissue(rest, indices, options) {
     const at = shape.column(i, j);
     for (let k = 0; k <= nw; k++) {
       home.set(at(k), id(i, j, k) * 3);
-      free[id(i, j, k)] = k > 0 && j > 0 && j < nv && (shape.wraps || (i > 0 && i < nu)) ? 1 : 0;
+      free[id(i, j, k)] = k > 0 && j > 0 && j < nv && (shape.wraps || (i > 0 && i < nu)) && !shape.held?.(i, j) ? 1 : 0;
     }
   }
 

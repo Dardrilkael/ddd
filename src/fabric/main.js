@@ -447,6 +447,17 @@ function setVolumePart(button, wanted) {
 }
 for (const button of volumeButtons) button.addEventListener('click', () => setVolumePart(button, !isOn(button)));
 // Turn every part on unless they are all already on; then turn every part off.
+// The test breast volume replaces the Bust one, so only one of them is on.
+const breastButton = document.getElementById('tetBreast');
+breastButton.addEventListener('click', () => {
+  const bust = volumeButtons.find(button => button.dataset.volume === 'bust');
+  const wanted = !isOn(breastButton);
+  if (wanted && bust) setVolumePart(bust, false);
+  const on = fabric.softSkin?.setVolumetric(wanted, 'breast') ?? false;
+  breastButton.setAttribute('aria-pressed', String(on));
+  breastButton.textContent = `Breast volume (test): ${on ? 'on' : 'off'}`;
+});
+
 volumeAllButton.addEventListener('click', () => {
   const wanted = !volumeButtons.every(isOn);
   for (const button of volumeButtons) setVolumePart(button, wanted);

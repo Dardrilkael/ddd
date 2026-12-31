@@ -4,6 +4,7 @@ import {createBodyDynamics} from './body-dynamics.js';
 import {createBodyStructures} from './body-structures.js';
 import {createBodyZones} from './body-zones.js';
 import {createGravityShape} from './gravity-shape.js';
+import {breastVolume} from './breast-volume.js';
 import {createSurfaceSettler} from './settle-surface.js';
 import {UNITS_PER_METRE} from './body-dynamics.js';
 
@@ -616,7 +617,10 @@ export function createSoftSkin({
   function stepGravity(dt) {
     if (!gravity.vertices.length) return;
     dynamics.motionAt(gravity.vertices, gravityKick, gravityPull);
-    gravity.step(gravityPull.map(v => v / (9.81 * UNITS_PER_METRE)), dt);
+    // A volume that owns the breasts gives them their weight, so the shape
+    // eases away instead of adding to it.
+    const owned = volumeOn.has('breast') ? 0 : 1;
+    gravity.step(gravityPull.map(v => owned * v / (9.81 * UNITS_PER_METRE)), dt);
   }
 
   /** Visit vertices by distance walked along the surface from the seed vertices. */
@@ -1052,6 +1056,7 @@ export function createSoftSkin({
   // Volume parts: tetrahedral layers that override the vertices they cover, each
   // switched on its own. mu is shear stiffness; depth and fade are scene units.
   const VOLUME_PARTS = {
+    breast: {breasts: true, mu: 600, stiffVolume: 6, drag: 5, fade: 0.25},
     abdomen: {regions: ['abdomen', 'waist'], forward: 1, nu: 8, nv: 7, nw: 2, depth: 0.18, mu: 2200, drag: 7, fade: 0.12},
     bust: {regions: ['bust'], sides: true, forward: 1, nu: 4, nv: 4, nw: 2, depth: 0.25, mu: 500, drag: 5, fade: 0.18},
     buttocks: {regions: ['hips', 'back'], sides: true, forward: -1, above: 0.46, below: 0.575, nu: 5, nv: 5, nw: 2, depth: 0.2, mu: 1500, drag: 7, fade: 0.14},
@@ -1132,18 +1137,32 @@ export function createSoftSkin({
         options = {...spec, front: spec.forward ?? (facing < 0 ? -1 : 1)};
       }
       return [{
-        tet: createTetTissue(rest, indices, options), indices, blend: fadeFromEdge(indices, spec.fade)
+        tet: createTetTissue(rest, indices, options), indices, blend: fadeFromEdge(indices, spec.fade), owns: Boolean(spec.owns)
       }];
     });
   }
 
-  const activePatches = () => [...volumeOn].flatMap(name => volumeBuilt.get(name));
+  // The breast-shaped volume takes the place of the flat bust slab.
+  const activePatches = () => [...volumeOn]
+    .filter(name => name !== 'bust' || !volumeOn.has('breast'))
+    .flatMap(name => volumeBuilt.get(name));
+
+  function breastPatches(spec) {
+    return gravity.breasts.map(breast => {
+      const {indices} = breast;
+      const options = {...spec, shape: breastVolume(rest, breast)};
+      return {
+        tet: createTetTissue(rest, indices, options), indices,
+        blend: fadeFromEdge(indices, spec.fade), owns: true
+      };
+    });
+  }
 
   /** Switch one volume part; returns whether it is on. */
   function setVolumetric(on, part = 'abdomen') {
     const spec = VOLUME_PARTS[part];
     if (!spec) return false;
-    if (on && !volumeBuilt.has(part)) volumeBuilt.set(part, volumePatches(spec));
+    if (on && !volumeBuilt.has(part)) volumeBuilt.set(part, spec.breasts ? breastPatches(spec) : volumePatches(spec));
     const patches = volumeBuilt.get(part) ?? [];
     if (on && patches.length) volumeOn.add(part);
     else volumeOn.delete(part);
@@ -1157,12 +1176,26 @@ export function createSoftSkin({
   function stepVolumetric(dt) {
     const pressing = presses.map(p =>
       ({center: p.center, direction: p.direction, radius: p.radius, depth: maxDepth * p.strength * 0.6}));
-    // Inertia and gravity belong to the momentum layer, which moves the whole
-    // surface; the volume only answers contact, relative to that motion.
-    for (const {tet} of activePatches()) {
-      if (pressing.length || !tet.quiet) tet.step(dt, [0, 0, 0], pressing);
+    // The breast volume carries its own weight and momentum. For the other parts
+    // those belong to the momentum layer, and the volume only answers contact.
+    for (const {tet, indices, owns} of activePatches()) {
+      if (!owns) {
+        if (pressing.length || !tet.quiet) tet.step(dt, [0, 0, 0], pressing);
+        continue;
+      }
+      // motionAt adds into the kick, already with the sign the tissue feels.
+      volumeKick.fill(0);
+      dynamics.motionAt(indices, volumeKick, volumePull);
+      // A change of the skeleton's velocity arrives once per drive().
+      if (kickPending) tet.kick(volumeKick);
+      // The fitted shape already stands under gravity, so only the change pulls.
+      const loaded = Math.hypot(...volumePull) > 0.05;
+      if (loaded || kickPending || pressing.length || !tet.quiet) tet.step(dt, volumePull, pressing);
     }
+    kickPending = false;
   }
+  const volumeKick = [0, 0, 0], volumePull = [0, 0, 0], carriedOut = [0, 0, 0];
+  let kickPending = false;
 
   // What the connective tissue sees: the per-vertex layer, replaced inside a
   // volume patch by the volume's own.
@@ -1220,7 +1253,7 @@ export function createSoftSkin({
 
   /** The one place where a volume patch and the other layers become a surface. */
   function composeVolumes() {
-    for (const {tet, indices, blend} of activePatches()) {
+    for (const {tet, indices, blend, owns} of activePatches()) {
       for (let s = 0; s < indices.length; s++) {
         const index = indices[s], o = index * 3, slot = slots[slotIndex[index]];
         const w = (index - slot.base) * 3, out = slot.position.array, share = blend[s];
@@ -1233,12 +1266,16 @@ export function createSoftSkin({
           volume += offsetOut[k] * restNormal[o + k];
         }
         const extra = dent < 0 ? Math.min(0, dent - volume) : 0;
-        // The volume replaces only the per-vertex layer. Momentum, pose sag,
-        // gravity shape and zone swelling (bulk) carry on across the patch edge.
+        // The volume replaces the per-vertex layer. Zone swelling carries on
+        // across the patch edge, and so do momentum and pose sag
+        // unless this volume does that work itself.
+        if (owns) {
+          dynamics.offset(index, carriedOut);
+        } else carriedOut.fill(0);
         for (let k = 0; k < 3; k++) {
           const local = displacement[o + k];
           const volumed = offsetOut[k] + extra * restNormal[o + k];
-          out[w + k] = rest[o + k] + bulk[o + k] + local + (volumed - local) * share;
+          out[w + k] = rest[o + k] + bulk[o + k] + local + (volumed - local - carriedOut[k]) * share;
         }
         slot.position.needsUpdate = true;
         slotPositionDirty[slotIndex[index]] = true;
@@ -1439,6 +1476,7 @@ export function createSoftSkin({
    * fitting pose) into the momentum layer.
    */
   function drive(motion, dt) {
+    kickPending = true;
     if (disposed) return;
     if (!motion) {
       dynamics.drive(null, dt);
