@@ -81,7 +81,7 @@ function makeParametricPelvisSampler(Three, body) {
       ? magnitude / 0.32 * 0.26
       : 0.26 + (magnitude - 0.32) / 0.68 * (Math.PI - 0.26));
   };
-  const angleAt = (u, v) => THREE.MathUtils.lerp((u - 0.5) * Math.PI * 2, remappedAngle(u), v);
+  const angleAt = (u, v) => Three.MathUtils.lerp((u - 0.5) * Math.PI * 2, remappedAngle(u), v);
 
   function sourcePointAtU(height, v, dimensions, u) {
     const angle = angleAt(u, v);
@@ -112,7 +112,7 @@ function makeParametricPelvisSampler(Three, body) {
       pointCache.set(key, null);
       return null;
     }
-    const clampedV = THREE.MathUtils.clamp(v, 0, 1);
+    const clampedV = Three.MathUtils.clamp(v, 0, 1);
     const dimensions = evaluator.sampleTorso(height);
     if (!dimensions || !(dimensions.width > 1e-5)) {
       pointCache.set(key, null);
