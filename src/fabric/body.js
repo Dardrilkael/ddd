@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {createParametricBody} from './parametric-body.js';
 import {DEFAULT_BODY_PARAMETERS} from './body-parameters.js';
+import {createVulvarAnatomy} from './vulvar-anatomy.js';
 
 export async function loadBodySurfaceData(url, fetchImpl = fetch) {
   const response = await fetchImpl(url);
@@ -63,5 +64,12 @@ export function createBody({
   if (!bodyGroup) throw new Error('createBody requires a body group.');
   if (!material) throw new Error('createBody requires a skin material.');
   if (!bodyData) throw new Error('createBody requires body surface data.');
-  return createParametricBody({THREE: Three, bodyGroup, material, bodyData, bodyParameters});
+  const body = createParametricBody({THREE: Three, bodyGroup, material, bodyData, bodyParameters});
+  body.vulvarAnatomy = createVulvarAnatomy({THREE: Three, bodyGroup, body, material});
+  const disposeBody = body.dispose.bind(body);
+  body.dispose = () => {
+    body.vulvarAnatomy?.dispose();
+    disposeBody();
+  };
+  return body;
 }
