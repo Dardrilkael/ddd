@@ -453,6 +453,9 @@ volumeAllButton.addEventListener('click', () => {
   syncVolumeAll();
 });
 document.getElementById('bounceBody').addEventListener('click', () => startMotion('hop'));
+for (const button of document.querySelectorAll('[data-motion]')) {
+  button.addEventListener('click', () => startMotion(button.dataset.motion));
+}
 for (const leg of fabric.hosiery.legs) leg.skin.visible = false;
 
 function frameFabric(view = 'front') {

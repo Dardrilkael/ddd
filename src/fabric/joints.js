@@ -27,7 +27,11 @@ export const JOINTS = ['left', 'right'].flatMap(side => PARTS.map(([Part, label,
     .map(([name, label, min, max]) => ({name, label, min, max})))
   .concat([{name: 'headPitch', label: 'Head pitch', min: -15, max: 15},
     // Height of the soles above the floor, in hundredths of a scene unit.
-    {name: 'lift', label: 'Jump height', min: 0, max: 60}]);
+    {name: 'lift', label: 'Jump height', min: 0, max: 60},
+    // Forward bend of the whole upper body at the hips; the legs stay upright.
+    {name: 'lean', label: 'Bend forward', min: -20, max: 90},
+    // Tips the whole body about the hips: positive on its back, negative face down.
+    {name: 'recline', label: 'Lie back / face down', min: -90, max: 90}]);
 const wave01 = t => 0.5 - 0.5 * Math.cos(t);
 const sampleGaitCycle = (curve, phase) => {
   const x = phase * (curve.length - 1), i = Math.floor(x), f = x - i;
@@ -76,8 +80,31 @@ function hop(t) {
 }
 hop.duration = DIP + PUSH + AIR + LAND + RISE;
 
+/** Go into a pose, hold it, and come back. Times in seconds. */
+function held(down, hold, up, target) {
+  const motion = t => {
+    const share = t < down ? ease(t / down)
+      : t < down + hold ? 1 : 1 - ease(Math.min(1, (t - down - hold) / up));
+    const pose = {};
+    for (const [name, value] of Object.entries(target)) {
+      for (const key of name[0] === '*' ? ['left' + name.slice(1), 'right' + name.slice(1)] : [name]) {
+        pose[key] = value * share;
+      }
+    }
+    return pose;
+  };
+  motion.duration = down + hold + up;
+  return motion;
+}
+
 export const MOTIONS = {
   hop,
+  // Japanese thank-you bow: straight back, bent at the hips.
+  bow: held(0.8, 1.2, 0.9, {lean: 45, headPitch: 5, '*ShoulderSwing': 6}),
+  bendOver: held(1.2, 2, 1.2, {lean: 85, '*ShoulderSwing': 75, '*Knee': 8, '*Ankle': 8}),
+  squat: held(1, 1.5, 0.9, {lean: 15, '*Hip': 70, '*Knee': 100, '*Ankle': 30, '*ShoulderSwing': 70}),
+  lieBack: held(1.8, 3, 1.8, {recline: 90, '*Shoulder': 8}),
+  lieFront: held(1.8, 3, 1.8, {recline: -90, '*Shoulder': 8}),
   walk(t) {
     if (!GAIT_REFERENCE.available) {
       // Temporary preview fallback until the published curves have been generated.
@@ -719,9 +746,14 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     bone.q.copy(parent.q).multiply(local);
   };
   const floor = info?.floorZ ?? -4.54, sole = V();
+  const still0 = {q: new THREE.Quaternion(), t: V()};
+  const trunkFloor = [...rest.keys()].filter(i => !arm[i] && i % 7 === 0);
   const updateBones = () => {
     const r = Math.PI / 180;
-    bones[0].t.set(0, 0, pose.bob / 100);
+    // The root carries everything: it bends at the hips, or tips the whole body.
+    const hips = limbs[1].hip;
+    setBone(bones[0], still0, V(0, hips.y, hips.z), about(X, (pose.recline - pose.lean) * r));
+    bones[0].t.z += pose.bob / 100;
     const pelvis = bones[11];
     setBone(pelvis, bones[0], skeleton.pelvis.position, about(Y, pose.tilt * r).multiply(about(V(0, 0, 1), pose.turn * r)));
     for (const l of limbs) {
@@ -765,7 +797,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
         const hinge = useShapes ? X.clone().applyQuaternion(liftRotation) : X;
         setBone(fore, upper, elbowCentre, about(hinge, bend));
       }
-      setBone(thigh, pelvis, l.hip, about(X, a('Hip')));
+      setBone(thigh, pelvis, l.hip, about(X, a('Hip') + pose.lean * r));
       setBone(shin, thigh, l.knee, about(X, -a('Knee')));
       setBone(foot, shin, l.ankle, about(X, a('Ankle')));
     }
@@ -775,6 +807,14 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       const foot = bones[(l.side < 0 ? 1 : 6) + 4];
       for (const y of [l.ankle.y - 0.035 * l.H, l.ankle.y + 0.1 * l.H]) {
         sole.set(l.ankle.x, y, floor).applyQuaternion(foot.q).add(foot.t);
+        lowest = Math.min(lowest, sole.z - pose.bob / 100);
+      }
+    }
+    // Lying down, the back or front reaches the floor before the soles do.
+    if (pose.recline) {
+      for (const i of trunkFloor) {
+        const bone = bones[boneIds[i * 4]];
+        sole.copy(rest[i]).applyQuaternion(bone.q).add(bone.t);
         lowest = Math.min(lowest, sole.z - pose.bob / 100);
       }
     }
