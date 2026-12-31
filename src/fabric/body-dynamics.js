@@ -9,7 +9,10 @@
 const CELL = 0.11, SUBSTEPS = 4, INFLUENCES = 4;
 export const UNITS_PER_METRE = 4.5;
 const GRAVITY = 9.81 * UNITS_PER_METRE;
-const MAX_KICK = 5;      // velocity change per frame, units/s
+const MAX_KICK = 5;
+// Flesh moves as a mass. The offsets that are drawn are averaged over
+// neighbouring particles this many times, so they do not crease the skin.
+const SPREAD = 8;
 // Heel pad and joints soften footfalls before they reach the tissue. Without
 // this the walk cycle's change of standing foot arrives as a 5 g blow.
 const CUSHION_HZ = 4;
@@ -19,17 +22,17 @@ const TELEPORT = 0.5;    // a jump this far is a reset, not a motion
  * hz: natural frequency, damping: ratio, limit: largest swing in scene units.
  * Bust follows published free-vibration figures (about 4 Hz, 0.22); leg values
  * are estimates below those measured on runners' tensed muscles (15-23 Hz).
- * The others are estimates.
+ * The soft parts are then set lower than life so that their swing can be seen.
  */
 export const TISSUE_DYNAMICS = {
-  bust: {hz: 4, damping: 0.22, limit: 0.18},
-  abdomen: {hz: 6.5, damping: 0.3, limit: 0.1},
-  hips: {hz: 7, damping: 0.3, limit: 0.1},
-  waist: {hz: 9, damping: 0.35, limit: 0.06},
-  thigh: {hz: 10, damping: 0.3, limit: 0.06},
+  bust: {hz: 3.5, damping: 0.2, limit: 0.22},
+  abdomen: {hz: 4.5, damping: 0.25, limit: 0.15},
+  hips: {hz: 4, damping: 0.22, limit: 0.16},
+  waist: {hz: 6, damping: 0.3, limit: 0.09},
+  thigh: {hz: 5.5, damping: 0.25, limit: 0.11},
   arm: {hz: 10, damping: 0.35, limit: 0.04},
   shoulder: {hz: 12, damping: 0.45, limit: 0.025},
-  upperArm: {hz: 10, damping: 0.38, limit: 0.04},
+  upperArm: {hz: 7, damping: 0.32, limit: 0.06},
   elbow: {hz: 18, damping: 0.68, limit: 0.008},
   forearm: {hz: 14, damping: 0.48, limit: 0.018},
   wrist: {hz: 20, damping: 0.7, limit: 0.005},
@@ -94,6 +97,22 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
     }
   }
   /** Re-read the tissue of every particle; firmness scales the stiffness. */
+  const near = nodes.map(node => [...node.near]);
+  const spare = new Float64Array(size * 3);
+  /** Average each particle's values with its neighbours, several times. */
+  function spread(field, stride, passes) {
+    for (let pass = 0; pass < passes; pass++) {
+      for (let n = 0; n < size; n++) {
+        for (let k = 0; k < stride; k++) {
+          let sum = field[n * stride + k];
+          for (const id of near[n]) sum += field[id * stride + k];
+          spare[n * stride + k] = sum / (near[n].length + 1);
+        }
+      }
+      for (let i = 0; i < size * stride; i++) field[i] = spare[i];
+    }
+    return field;
+  }
   function tune(stiffnessScale = 1, elasticityScale = 1) {
     const elasticity = Math.max(0.25, Math.min(2, Number(elasticityScale) || 1));
     const frequencyScale = Math.sqrt(stiffnessScale / elasticity);
@@ -167,6 +186,8 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
     return out;
   }
 
+  const shown = new Float64Array(size * 3);
+  const show = () => { shown.set(u); spread(shown, 3, SPREAD); };
   let active = false, hop = 0, clock = 0;
   // A small hop on the spot: 2.5 Hz, about 0.27 g of body acceleration.
   const hopAt = () => hop > 0 ? 12 * Math.sin(clock * 2 * Math.PI * 2.5) : 0;
@@ -201,11 +222,11 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
         const g = unturn(pose.rotation, q, 0, 0, -GRAVITY);
         sag[o] = g[0]; sag[o + 1] = g[1]; sag[o + 2] = g[2] + GRAVITY;
       } else sag.fill(0, o, o + 3);
-      // The tissue lags: it receives the opposite of the skeleton's velocity change.
-      v[o] -= kx; v[o + 1] -= ky; v[o + 2] -= kz;
       kicked[o] = kx; kicked[o + 1] = ky; kicked[o + 2] = kz;
       if (kick > 1e-3 || Math.hypot(sag[o], sag[o + 1], sag[o + 2]) > 0.05) any = true;
     }
+    // The tissue lags: it receives the opposite of the skeleton's velocity change.
+    for (let i = 0; i < size * 3; i++) v[i] -= kicked[i];
     driven = any;
     if (any) active = true;
   }
@@ -253,7 +274,7 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
   }
 
   function reset() {
-    u.fill(0); v.fill(0); sag.fill(0); moving.fill(0); at.set(home0);
+    u.fill(0); v.fill(0); shown.fill(0); sag.fill(0); moving.fill(0); at.set(home0);
     hop = 0; active = false; driven = false;
   }
 
@@ -284,13 +305,14 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
       let energy = 0;
       for (let s = 0; s < SUBSTEPS; s++) energy = substep(dt / SUBSTEPS);
       if (hop <= 0 && !driven && energy < 2e-4) { u.fill(0); v.fill(0); active = false; }
+      show();
       return true;
     },
     offset(i, out) {
       let x = 0, y = 0, z = 0;
       for (let k = i * INFLUENCES, end = k + INFLUENCES; k < end; k++) {
         const o = ids[k] * 3, w = weights[k];
-        x += u[o] * w; y += u[o + 1] * w; z += u[o + 2] * w;
+        x += shown[o] * w; y += shown[o + 1] * w; z += shown[o + 2] * w;
       }
       out[0] = x; out[1] = y; out[2] = z;
       return out;
