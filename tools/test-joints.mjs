@@ -235,6 +235,19 @@ joints.update(time += 1 / 60);
 assert.ok(Math.abs(head.matrix.elements[14] - headRestMatrix.elements[14]) < 1e-6,
   'the head mesh returns to its rest transform');
 
+// Curving the spine bends the back in two steps: the head travels furthest, the
+// pelvis stays put, and the shoulders travel with the chest.
+joints.setPose({bob: 0.001});
+const straight = joints.posedSkeleton();
+joints.setPose({spine: 40});
+const curved = joints.posedSkeleton();
+const spineShift = name => curved[name].y - straight[name].y - (curved.pelvis.y - straight.pelvis.y);
+assert.ok(Math.abs(spineShift('spine')) < 1e-6, 'the base of the back moved: ' + spineShift('spine'));
+assert.ok(spineShift('chest') > 0.05 && spineShift('neck') > spineShift('chest') * 2, 'the back does not curve forward');
+assert.ok(spineShift('rightShoulder') > spineShift('chest'), 'the shoulders do not follow the chest');
+joints.setPose({});
+for (let i = 0; i < 4; i++) joints.update(time += 1 / 60);
+
 // GPU mode keeps a current CPU picking mirror and falls back while tools read all vertices.
 joints.gpu = true;
 joints.setPose({rightShoulder: 42});

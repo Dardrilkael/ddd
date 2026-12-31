@@ -30,6 +30,8 @@ export const JOINTS = ['left', 'right'].flatMap(side => PARTS.map(([Part, label,
     {name: 'lift', label: 'Jump height', min: 0, max: 60},
     // Forward bend of the whole upper body at the hips; the legs stay upright.
     {name: 'lean', label: 'Bend forward', min: -20, max: 90},
+    // Curves the back on top of the hip bend: half at the waist, half at the chest.
+    {name: 'spine', label: 'Curve spine', min: -20, max: 60},
     // Tips the whole body about the hips: positive on its back, negative face down.
     {name: 'recline', label: 'Lie back / face down', min: -90, max: 90}]);
 const wave01 = t => 0.5 - 0.5 * Math.cos(t);
@@ -99,9 +101,9 @@ function held(down, hold, up, target) {
 
 export const MOTIONS = {
   hop,
-  // Japanese thank-you bow: straight back, bent at the hips.
-  bow: held(0.8, 1.2, 0.9, {lean: 45, headPitch: 5, '*ShoulderSwing': 6}),
-  bendOver: held(1.2, 2, 1.2, {lean: 85, '*ShoulderSwing': 75, '*Knee': 8, '*Ankle': 8}),
+  // A relaxed bow: mostly from the hips, with a soft curve in the back.
+  bow: held(0.8, 1.2, 0.9, {lean: 28, spine: 30, headPitch: -6, '*ShoulderSwing': 38}),
+  bendOver: held(1.2, 2, 1.2, {lean: 52, spine: 52, headPitch: -8, '*ShoulderSwing': 90, '*Knee': 8, '*Ankle': 8}),
   squat: held(1, 1.5, 0.9, {lean: 15, '*Hip': 70, '*Knee': 100, '*Ankle': 30, '*ShoulderSwing': 70}),
   lieBack: held(1.8, 3, 1.8, {recline: 90, '*Shoulder': 8}),
   lieFront: held(1.8, 3, 1.8, {recline: -90, '*Shoulder': 8}),
@@ -312,7 +314,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     return smooth(-0.02 * l.H, 0.1 * l.H, p.clone().sub(l.shoulder).dot(l.axis));
   }), 12);
 
-  // Bones: 0 is the fixed trunk, then upper, fore, thigh, shin, foot per side.
+  // Bones: 0 is the base of the trunk, then upper, fore, thigh, shin, foot per
+  // side, the pelvis, and the lumbar and chest parts of the back.
   const skin = rest.map((p, i) => {
     const w = new Map();
     const add = (bone, v) => v > 1e-4 && w.set(bone, (w.get(bone) ?? 0) + v);
@@ -338,8 +341,13 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     // What is left is trunk: the lower part follows the pelvis, the upper part only its bob.
     const trunk = 1 - [...w.values()].reduce((s, v) => s + v, 0);
     const low = smooth(hip.z + 1.5, hip.z + 0.2, p.z);
-    add(11, trunk * low);
-    add(0, trunk * (1 - low));
+    // The back curves gradually, over broad bands around its two pivots.
+    const height = info ? (p.z - info.floorZ) / info.stature : 0;
+    const lumbar = smooth(0.56, 0.68, height), thorax = smooth(0.66, 0.8, height);
+    add(11, trunk * low * (1 - lumbar));
+    add(0, trunk * (1 - low) * (1 - lumbar));
+    add(12, trunk * (lumbar - thorax));
+    add(13, trunk * thorax);
     return [...w];
   });
   markProfilePhase('per-vertex skin weights');
@@ -352,8 +360,9 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
 
   // Relax only around blended joints; elsewhere the surface stays rigid.
   const mixed = skin.map(w => {
-    const trunk = w.reduce((s, [bone, v]) => bone === 0 || bone === 11 ? s + v : s, 0);
-    const largest = Math.max(trunk, ...w.map(([bone, v]) => bone === 0 || bone === 11 ? 0 : v));
+    const isTrunk = bone => bone === 0 || bone >= 11;
+    const trunk = w.reduce((s, [bone, v]) => isTrunk(bone) ? s + v : s, 0);
+    const largest = Math.max(trunk, ...w.map(([bone, v]) => isTrunk(bone) ? 0 : v));
     return Math.min(1, (1 - largest) * 4);
   });
   const mask = diffuse(mixed, 8).map(v => Math.min(1, v * 2));
@@ -713,7 +722,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     if (useGpu === 'fast') fastRig().show(visible);
     else bendRig?.show(null);
   };
-  const bones = Array.from({length: 12}, () => ({q: new THREE.Quaternion(), t: V()}));
+  const bones = Array.from({length: 14}, () => ({q: new THREE.Quaternion(), t: V()}));
   const headPivot = skeleton.neck?.position.clone() ?? skeleton.head?.position.clone() ?? V();
   let headRestMatrix = null;
   if (head) {
@@ -728,7 +737,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   const headUnitScale = V(1, 1, 1);
   const updateHeadPose = () => {
     if (!head || !headRestMatrix) return;
-    headRootMatrix.compose(bones[0].t, bones[0].q, headUnitScale);
+    headRootMatrix.compose(bones[13].t, bones[13].q, headUnitScale);
     headPivotMatrix.makeTranslation(headPivot.x, headPivot.y, headPivot.z);
     headTurnMatrix.makeRotationX(pose.headPitch * Math.PI / 180);
     headUnpivotMatrix.makeTranslation(-headPivot.x, -headPivot.y, -headPivot.z);
@@ -754,6 +763,9 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     const hips = limbs[1].hip;
     setBone(bones[0], still0, V(0, hips.y, hips.z), about(X, (pose.recline - pose.lean) * r));
     bones[0].t.z += pose.bob / 100;
+    const lumbar = bones[12], chestBone = bones[13], curve = about(X, -pose.spine / 2 * r);
+    setBone(lumbar, bones[0], skeleton.spine.position, curve);
+    setBone(chestBone, lumbar, skeleton.chest.position, curve);
     const pelvis = bones[11];
     setBone(pelvis, bones[0], skeleton.pelvis.position, about(Y, pose.tilt * r).multiply(about(V(0, 0, 1), pose.turn * r)));
     for (const l of limbs) {
@@ -788,7 +800,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
         } else {
           upperRotation.multiply(liftRotation).multiply(axialRotation);
         }
-        setBone(upper, bones[0], l.shoulder, upperRotation);
+        setBone(upper, chestBone, l.shoulder, upperRotation);
         const elbowCentre = useShapes
           ? l.elbow.clone().sub(l.shoulder).applyQuaternion(liftRotation).add(l.shoulder)
           : l.elbow;
@@ -1092,7 +1104,9 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     const out = Object.fromEntries(Object.entries(skeleton).map(([name, j]) => [name, j.position.clone()]));
     const carry = (name, bone) => out[name]?.applyQuaternion(bone.q).add(bone.t);
     for (const name of ['pelvis', 'leftHip', 'rightHip']) carry(name, bones[11]);
-    for (const name of ['spine', 'chest', 'neck', 'head', 'leftShoulder', 'rightShoulder']) carry(name, bones[0]);
+    carry('spine', bones[0]);
+    carry('chest', bones[12]);
+    for (const name of ['neck', 'head', 'leftShoulder', 'rightShoulder']) carry(name, bones[13]);
     if (out.head && out.neck) out.head.sub(out.neck)
       .applyAxisAngle(X, pose.headPitch * Math.PI / 180).add(out.neck);
     updateHeadPose();
@@ -1101,7 +1115,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
         const markers = shoulderGirdle.pose(side, pose[side + 'Shoulder'],
           pose[side + 'ShoulderRotation']);
         for (const [part, position] of Object.entries(markers)) {
-          out[side + part]?.copy(position).applyQuaternion(bones[0].q).add(bones[0].t);
+          out[side + part]?.copy(position).applyQuaternion(bones[13].q).add(bones[13].t);
         }
       }
     }
