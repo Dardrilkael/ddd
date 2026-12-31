@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -24,7 +24,7 @@
         </div>
         <output id="startupPercent" class="startup-percent">4%</output>
       </div>
-      <p id="startupDetail" class="startup-detail">Starting the 3D renderer…</p>
+      <p id="startupDetail" class="startup-detail">Starting the 3D rendererâ€¦</p>
       <div id="startupTrack" class="startup-track" role="progressbar" aria-label="Studio initialization"
         aria-valuemin="0" aria-valuemax="100" aria-valuenow="4">
         <span id="startupProgress"></span>
@@ -39,7 +39,7 @@
         <path d="M16 3.5 27.5 10v12L16 28.5 4.5 22V10L16 3.5Z"/>
         <path d="M11 11.5h10M11 16h10M11 20.5h10"/>
       </svg>
-      <span class="brand-copy"><strong>Cloth &amp; Form</strong><small>APPAREL · FABRIC SIMULATION</small></span>
+      <span class="brand-copy"><strong>Cloth &amp; Form</strong><small>APPAREL Â· FABRIC SIMULATION</small></span>
     </a>
     <button type="button" id="gpuPose" class="fps gpu-switch" title="Posing on the graphics card: off, fast or smooth. Click to change." aria-pressed="false">GPU pose: off</button>
     <output id="fps" class="fps" aria-label="Frames per second" aria-live="off">-- FPS</output>
@@ -52,7 +52,7 @@
           <p class="eyebrow">WORKSPACE / EDITOR</p>
           <h1 id="panelTitle">Scene controls</h1>
         </div>
-        <button id="panelClose" class="x" type="button" aria-label="Close material settings">×</button>
+        <button id="panelClose" class="x" type="button" aria-label="Close material settings">Ã—</button>
       </div>
       <p class="subtitle">Shape the look, feel and response of the scene.</p>
       <div class="panel-note"><span class="status-dot"></span><span>Appearance updates live; body dimensions rebuild fitted systems</span></div>
@@ -62,7 +62,7 @@
       <summary>
         <span class="section-symbol">01</span>
         <span class="summary-copy">Body movement<small>Belly volume, bounce, walking and hand touch</small></span>
-        <span class="summary-chevron">⌄</span>
+        <span class="summary-chevron">âŒ„</span>
       </summary>
       <div class="accordion-body">
         <p class="section-description">To test the belly, switch the volume on, then walk or bounce. Switch it off to compare.</p>
@@ -116,7 +116,7 @@
       <summary>
         <span class="section-symbol">02</span>
         <span class="summary-copy">Body shape<small>Proportions and regional dimensions</small></span>
-        <span class="summary-chevron">⌄</span>
+        <span class="summary-chevron">âŒ„</span>
       </summary>
       <div class="accordion-body">
         <p class="section-description">Values are percentages of the current reference shape. Changes are applied by rebuilding the body and its fitted systems.</p>
@@ -138,7 +138,7 @@
       <summary>
         <span class="section-symbol">03</span>
         <span class="summary-copy">Fabric behavior<small>Wind, stretch and touch response</small></span>
-        <span class="summary-chevron">⌄</span>
+        <span class="summary-chevron">âŒ„</span>
       </summary>
       <div class="accordion-body">
         <label for="wind" class="range-field">
@@ -164,7 +164,7 @@
       <summary>
         <span class="section-symbol">04</span>
         <span class="summary-copy">Skin appearance<small>Texture source, tone and surface finish</small></span>
-        <span class="summary-chevron">⌄</span>
+        <span class="summary-chevron">âŒ„</span>
       </summary>
       <div class="accordion-body">
         <label class="field">
@@ -218,7 +218,7 @@
       <summary>
         <span class="section-symbol">05</span>
         <span class="summary-copy">Regional skin detail<small>Adjust local color and surface characteristics</small></span>
-        <span class="summary-chevron">⌄</span>
+        <span class="summary-chevron">âŒ„</span>
       </summary>
       <div class="accordion-body">
         <p class="section-description">Each region is tuned independently. Changes are procedural and follow the body when it moves.</p>
@@ -228,6 +228,7 @@
             <input id="skinJoints" type="range" min="0" max="2" step="0.05" value="0.5">
           </label>
           <label for="skinNipples" class="range-field region-control">
+
             <span>Areola &amp; nipple <output id="skinNipplesValue">1.00</output></span>
             <input id="skinNipples" type="range" min="0" max="2" step="0.05" value="1">
           </label>
@@ -255,7 +256,7 @@
       <summary>
         <span class="section-symbol">06</span>
         <span class="summary-copy">Paint &amp; markings<small>Hand-paint the UV skin or add test marks</small></span>
-        <span class="summary-chevron">⌄</span>
+        <span class="summary-chevron">âŒ„</span>
       </summary>
       <div class="accordion-body">
         <button type="button" id="skinTemplate" class="wide-button">Download UV template</button>
@@ -301,7 +302,7 @@
       <summary>
         <span class="section-symbol">07</span>
         <span class="summary-copy">View &amp; scene<small>Camera angles, diagnostics and export</small></span>
-        <span class="summary-chevron">⌄</span>
+        <span class="summary-chevron">âŒ„</span>
       </summary>
       <div class="accordion-body">
         <div class="button-row three view-buttons">
@@ -332,7 +333,7 @@
         <p class="eyebrow">BODY MECHANICS</p>
         <h2 id="tissueModalTitle">Tissue response</h2>
       </div>
-      <button class="x" type="button" data-dialog-close="tissueModal" aria-label="Close tissue settings">×</button>
+      <button class="x" type="button" data-dialog-close="tissueModal" aria-label="Close tissue settings">Ã—</button>
     </div>
     <p class="modal-help">Scale every tissue region together while keeping the anatomical differences between soft and firm areas.</p>
     <label for="globalElasticity" class="range-field">
@@ -354,15 +355,15 @@
         <p class="eyebrow">SPARSE FORCE NETWORK</p>
         <h2 id="structuresModalTitle">Connective &amp; internal structures</h2>
       </div>
-      <button class="x" type="button" data-dialog-close="structuresModal" aria-label="Close structure settings">×</button>
+      <button class="x" type="button" data-dialog-close="structuresModal" aria-label="Close structure settings">Ã—</button>
     </div>
     <p class="modal-help">These networks are generated once for the loaded body. Runtime activity is local and uses the fixed-step tissue solver.</p>
     <div class="structure-metrics">
-      <div><span>Fascia links</span><output id="fasciaLinksValue">—</output></div>
-      <div><span>Ligament links</span><output id="ligamentLinksValue">—</output></div>
-      <div><span>Internal masses</span><output id="internalNodesValue">—</output></div>
-      <div><span>Internal links</span><output id="internalLinksValue">—</output></div>
-      <div><span>Active internal masses</span><output id="activeInternalNodesValue">—</output></div>
+      <div><span>Fascia links</span><output id="fasciaLinksValue">â€”</output></div>
+      <div><span>Ligament links</span><output id="ligamentLinksValue">â€”</output></div>
+      <div><span>Internal masses</span><output id="internalNodesValue">â€”</output></div>
+      <div><span>Internal links</span><output id="internalLinksValue">â€”</output></div>
+      <div><span>Active internal masses</span><output id="activeInternalNodesValue">â€”</output></div>
     </div>
     <p class="modal-help">Fascia and ligaments resist directional stretching. Internal masses have independent damping and restoring forces, coupled bidirectionally to the skin.</p>
   </aside>
@@ -373,7 +374,7 @@
         <p class="eyebrow">ARTICULATION</p>
         <h2 id="poseModalTitle">Pose &amp; hands</h2>
       </div>
-      <button class="x" type="button" data-dialog-close="poseModal" aria-label="Close pose controls">×</button>
+      <button class="x" type="button" data-dialog-close="poseModal" aria-label="Close pose controls">Ã—</button>
     </div>
     <div class="pose-modal-content">
           <section class="group">
@@ -430,17 +431,17 @@
     <button id="materials" class="materials-button" type="button" aria-controls="materialPanel" aria-expanded="false">
       <span class="chip" aria-hidden="true"></span>
       <span class="materials-copy"><small>Body, fabric and skin</small><b>Scene controls</b></span>
-      <span class="chevron" aria-hidden="true">⌃</span>
+      <span class="chevron" aria-hidden="true">âŒƒ</span>
     </button>
     <div class="tools" aria-label="Fabric actions">
       <button id="undo" class="action" type="button">Undo tear</button>
       <button id="repair" class="action primary" type="button">Repair</button>
-      <button id="resetFabric" class="round" type="button" aria-label="Reset fabric simulation" title="Reset simulation">↺</button>
+      <button id="resetFabric" class="round" type="button" aria-label="Reset fabric simulation" title="Reset simulation">â†º</button>
     </div>
   </footer>
 
-  <div id="scene-hint"><span class="hint-key">DRAG</span> fabric or skin <span class="hint-separator">·</span> orbit background <span class="hint-separator">·</span> scroll to zoom</div>
-  <div id="fabricStatus" class="stage-toast" role="status" aria-live="polite">Scene ready · drag fabric or press the skin to interact.</div>
+  <div id="scene-hint"><span class="hint-key">DRAG</span> fabric or skin <span class="hint-separator">Â·</span> orbit background <span class="hint-separator">Â·</span> scroll to zoom</div>
+  <div id="fabricStatus" class="stage-toast" role="status" aria-live="polite">Scene ready Â· drag fabric or press the skin to interact.</div>
 
   <script type="module" src="./src/fabric/main.js"></script>
   <script>
