@@ -25,7 +25,9 @@ export const JOINTS = ['left', 'right'].flatMap(side => PARTS.map(([Part, label,
   ({name: side + Part, label: (side === 'left' ? 'Left ' : 'Right ') + label, min, max})))
   .concat([['bob', 'Pelvis bob', -12, 12], ['turn', 'Pelvis turn', -12, 12], ['tilt', 'Pelvis tilt', -10, 10]]
     .map(([name, label, min, max]) => ({name, label, min, max})))
-  .concat([{name: 'headPitch', label: 'Head pitch', min: -15, max: 15}]);
+  .concat([{name: 'headPitch', label: 'Head pitch', min: -15, max: 15},
+    // Height of the soles above the floor, in hundredths of a scene unit.
+    {name: 'lift', label: 'Jump height', min: 0, max: 60}]);
 const wave01 = t => 0.5 - 0.5 * Math.cos(t);
 const sampleGaitCycle = (curve, phase) => {
   const x = phase * (curve.length - 1), i = Math.floor(x), f = x - i;
@@ -35,7 +37,47 @@ const HAND_DIGITS = ['index', 'middle', 'ring', 'little', 'thumb'];
 const handChain = digit => digit === 'thumb'
   ? [['CMC', 'mcp'], ['MCP', 'pip'], ['IP', 'dip'], ['Tip', 'tip']]
   : [['MCP', 'mcp'], ['PIP', 'pip'], ['DIP', 'dip'], ['Tip', 'tip']];
+// A hop: dip, push off, fly, absorb the landing, stand. Times in seconds.
+const DIP = 0.34, PUSH = 0.16, AIR = 0.28, LAND = 0.16, RISE = 0.45;
+const AIR_HEIGHT = 9.81 * 4.5 * AIR * AIR / 8;   // free fall, 4.5 units per metre
+const CROUCH = 58;                               // knee angle at the deepest point
+const ease = t => t * t * (3 - 2 * t);
+
+function hop(t) {
+  let knee = 0, arms = 0, lift = 0, point = 0;
+  if (t < DIP) {
+    const u = ease(t / DIP);
+    knee = CROUCH * u; arms = -25 * u;
+  } else if ((t -= DIP) < PUSH) {
+    const u = t / PUSH;
+    // Height drops with the square of the knee angle: this pushes off at full speed.
+    knee = CROUCH * Math.sqrt(1 - u * u); arms = -25 + 55 * u * u;
+  } else if ((t -= PUSH) < AIR) {
+    const u = t / AIR;
+    lift = 4 * AIR_HEIGHT * u * (1 - u);
+    point = Math.sin(Math.PI * u);
+    arms = 30 - 12 * ease(u);
+  } else if ((t -= AIR) < LAND) {
+    const u = t / LAND;
+    knee = CROUCH * Math.sqrt(u * (2 - u)); arms = 18 - 18 * ease(u);
+  } else if ((t -= LAND) < RISE) {
+    knee = CROUCH * (1 - ease(t / RISE));
+  }
+  // Hip and ankle share the knee bend, which keeps the sole flat on the floor.
+  const pose = {lift: lift * 100};
+  for (const side of ['left', 'right']) {
+    pose[side + 'Knee'] = knee;
+    pose[side + 'Hip'] = knee / 2;
+    pose[side + 'Ankle'] = knee / 2 - 22 * point;
+    pose[side + 'ShoulderSwing'] = arms;
+    pose[side + 'Elbow'] = 12 * Math.min(1, knee / CROUCH + point);
+  }
+  return pose;
+}
+hop.duration = DIP + PUSH + AIR + LAND + RISE;
+
 export const MOTIONS = {
+  hop,
   walk(t) {
     if (!GAIT_REFERENCE.available) {
       // Temporary preview fallback until the published curves have been generated.
@@ -736,7 +778,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
         lowest = Math.min(lowest, sole.z - pose.bob / 100);
       }
     }
-    for (const bone of bones) bone.t.z += floor - lowest;
+    for (const bone of bones) bone.t.z += floor - lowest + pose.lift / 100;
   };
 
   const target = new Float32Array(n * 3), rotation = new Float32Array(n * 4);

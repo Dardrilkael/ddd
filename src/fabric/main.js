@@ -452,7 +452,7 @@ volumeAllButton.addEventListener('click', () => {
   for (const button of volumeButtons) setVolumePart(button, wanted);
   syncVolumeAll();
 });
-document.getElementById('bounceBody').addEventListener('click', () => fabric.softSkin?.bounce());
+document.getElementById('bounceBody').addEventListener('click', () => startMotion('hop'));
 for (const leg of fabric.hosiery.legs) leg.skin.visible = false;
 
 function frameFabric(view = 'front') {
@@ -938,8 +938,11 @@ renderer.setAnimationLoop(time => {
     if (hit) fabric.softSkin.movePress(activeDrag.press, bodyGroup.worldToLocal(hit.point.clone()), skinLocalNormal(hit));
   }
   if (motion) {
-    joints.setPose(motion((performance.now() - motionStart) / 1000));
+    const elapsed = (performance.now() - motionStart) / 1000;
+    joints.setPose(motion(elapsed));
     syncPoseInputs();
+    // A motion with a duration plays once; walk and wave loop.
+    if (elapsed > motion.duration) motion = null;
   }
   syncGarments();
   // Dragging on the skin and hand contact read every posed vertex.
