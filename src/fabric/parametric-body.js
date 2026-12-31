@@ -50,9 +50,9 @@ const FRONT_CENTER_CARRY_PROFILE_CM = Object.freeze([
 // reference profiles measure only the anterior surface, so unlike the
 // frontCenterTransition carry these carry no scan-derived residual: they encode the
 // bilateral-average perineum the plain chord strip was missing — the
-// rearPelvic body mound just behind the fork, its flanking rearPelvic
-// hollows, the ischioanal recesses around the posterior transition, and a
-// faint posterior centerlineSeam line. All positions are physical: `arc` is the
+// rear pelvic center mound just behind the fork, its flanking rearPelvic
+// hollows, the outer rear recesses around the posterior transition, and a
+// faint posterior centerline seam. All positions are physical: `arc` is the
 // distance (cm) behind the fork pole along the strip's section centres,
 // `lateral` the signed distance (cm) from the midline; amplitudes stay at
 // soft-tissue scale.
@@ -1861,8 +1861,8 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   let maximumLocalizedFeatureDisplacement = 0;
   let maximumCenterGrooveDisplacement = 0;
   let maximumVulvarFoldDisplacement = 0;
-  let maximumOuterLabiaDisplacement = 0;
-  let maximumInnerLabiaDisplacement = 0;
+  let maximumOuterMedialFoldDisplacement = 0;
+  let maximumInnerMedialFoldDisplacement = 0;
   let maximumInterlabialSulcusDepth = 0;
   let maximumFrontCenterTransitionCarryDisplacement = 0;
   let maximumRearPelvicReliefDisplacement = 0;
@@ -1977,10 +1977,10 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     medialGrooveOffsets[offsetIndex] = medialGrooveOffset * taper;
     maximumVulvarFoldDisplacement = Math.max(
       maximumVulvarFoldDisplacement, Math.abs(taperedVulvarFoldOffset));
-    maximumOuterLabiaDisplacement = Math.max(
-      maximumOuterLabiaDisplacement, outerMedialFoldOffset * taper);
-    maximumInnerLabiaDisplacement = Math.max(
-      maximumInnerLabiaDisplacement, innerMedialFoldOffset * taper);
+    maximumOuterMedialFoldDisplacement = Math.max(
+      maximumOuterMedialFoldDisplacement, outerMedialFoldOffset * taper);
+    maximumInnerMedialFoldDisplacement = Math.max(
+      maximumInnerMedialFoldDisplacement, innerMedialFoldOffset * taper);
     maximumInterlabialSulcusDepth = Math.max(
       maximumInterlabialSulcusDepth, Math.abs(medialGrooveOffset * taper));
 
@@ -2000,8 +2000,8 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     maximumFrontCenterTransitionCarryDisplacement = Math.max(
       maximumFrontCenterTransitionCarryDisplacement, Math.abs(frontCenterCarryOffset));
 
-    // Anatomical rearPelvic detail on the rear band: rearPelvic body mound,
-    // flanking rearPelvic hollows, ischioanal recesses and a faint posterior
+    // Anatomical rearPelvic detail on the rear band: rear pelvic center mound,
+    // flanking paired rear recesses, outer rear recesses and a faint posterior
     // centerlineSeam line over the posterior-transition dip, displacing along the
     // section's own outward direction (which matches the rendered mesh
     // normal) exactly like the bow so the strip stays smooth. Signed
@@ -2154,7 +2154,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     sectionHeightsMeters: sections.map(section => section.height),
     profile: 'anatomical-inner-thigh-bridge-v2',
     contour: 'paired adductor masses, gracilis ridges, midline separation groove, ischial landmarks',
-    centralRegion: 'rearPelvic pelvic-floor transition: rearPelvic body mound, flanking rearPelvic hollows, ischioanal recesses, posterior-transition dip and posterior centerlineSeam line',
+    centralRegion: 'rear pelvic surface transition: rear pelvic center mound, flanking paired rear recesses, outer rear recesses, posterior-transition dip and posterior centerline seam',
     vulvarContour: 'narrow medial inner-labial ridge blended into the bridge; outer ridge and recessed sulcus carried by paired front-medial leg surfaces',
     outerMedialFoldSurface: 'paired front-medial leg skins',
     medialGrooveSurface: 'paired front-medial leg skins',
@@ -2163,7 +2163,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     maximumFrontCenterTransitionCarryMeters: maximumFrontCenterTransitionCarryDisplacement / SCENE_UNITS_PER_METER,
     frontCenterCarryEdgeFadeSceneUnits: [0.0004, 0.008],
     sectionFrontArc,
-    rearPelvicDetail: 'rearPelvic body mound with flanking rearPelvic hollows, ischioanal recesses, an posterior-transition dip and a faint posterior centerlineSeam line, arc-anchored to the fork pole (anatomy-derived: the reference per-part profiles measure the anterior surface only)',
+    rearPelvicDetail: 'rear pelvic center mound with flanking paired rear recesses, outer rear recesses, a posterior transition dip and a faint posterior centerline seam, arc-anchored to the fork pole (reference-derived: the reference per-part profiles measure the anterior surface only)',
     rearPelvicDetailProfileCm: REAR_PELVIC_DETAIL_CM,
     maximumRearPelvicReliefMeters: maximumRearPelvicReliefDisplacement / SCENE_UNITS_PER_METER,
     sectionRearArcCm,
@@ -2173,8 +2173,8 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     outerMedialFoldAmplitudeMeters: 0.0028,
     innerMedialFoldAmplitudeMeters: 0,
     medialGrooveDepthMeters: 0.00085,
-    maximumOuterLabiaDisplacementMeters: maximumOuterLabiaDisplacement / SCENE_UNITS_PER_METER,
-    maximumInnerLabiaDisplacementMeters: maximumInnerLabiaDisplacement / SCENE_UNITS_PER_METER,
+    maximumOuterMedialFoldDisplacementMeters: maximumOuterMedialFoldDisplacement / SCENE_UNITS_PER_METER,
+    maximumInnerMedialFoldDisplacementMeters: maximumInnerMedialFoldDisplacement / SCENE_UNITS_PER_METER,
     maximumInterlabialSulcusDepthMeters: maximumInterlabialSulcusDepth / SCENE_UNITS_PER_METER,
     maximumVulvarFoldDisplacementMeters: maximumVulvarFoldDisplacement / SCENE_UNITS_PER_METER,
     maximumDisplacementMeters: maximumAddedContourDisplacement / SCENE_UNITS_PER_METER,
