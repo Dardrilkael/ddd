@@ -105,6 +105,12 @@
         <button type="button" id="handContact" class="wide-button toggle" aria-pressed="false">Hand contact: off</button>
         <p class="section-description">With hand contact on, the 3D fingertips press the skin when a pose brings them against it.</p>
         <button type="button" id="meshLines" class="wide-button toggle" aria-pressed="false">Mesh lines: off</button>
+        <label for="recordSeconds" class="range-field">
+          <span>Video length (seconds)</span>
+          <input id="recordSeconds" type="number" min="1" max="60" step="1" value="8">
+        </label>
+        <button type="button" id="recordVideo" class="wide-button toggle" aria-pressed="false">Record video</button>
+        <p class="section-description">Pick a motion, then record. The video plays at normal speed even when the screen is slow. Keep this tab visible until it saves.</p>
       </div>
     </details>
 

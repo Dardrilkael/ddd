@@ -9,6 +9,7 @@ import {createJoints, JOINTS, MOTIONS} from './joints.js';
 import {createHandContact} from './hand-contact.js';
 import {createHandRig} from './hand-rig.js';
 import {createHandMotionController} from './hand-motion.js';
+import {createVideoRecorder} from './video-recorder.js';
 import {
   BODY_PARAMETER_FIELDS, readBodyParameters, writeBodyParameters, resetBodyParameters,
   normalizeBodyParameters, bodyParameterSnapshot
@@ -965,10 +966,8 @@ function countFrame(time) {
 }
 
 let previousTime = 0, structureUiFrames = 0;
-renderer.setAnimationLoop(time => {
-  countFrame(time);
-  const dt = previousTime ? Math.min((time - previousTime) / 1000, 0.055) : 1 / 60;
-  previousTime = time;
+/** Simulate dt seconds and draw. motionSeconds is how far into the current motion we are. */
+function advance(dt, motionSeconds, clock) {
   controls.update();
   bodyGroup.updateMatrixWorld(true);
   if (activeDrag?.kind === 'skin' && skinPointer) {
@@ -981,17 +980,16 @@ renderer.setAnimationLoop(time => {
     if (hit) fabric.softSkin.movePress(activeDrag.press, bodyGroup.worldToLocal(hit.point.clone()), skinLocalNormal(hit));
   }
   if (motion) {
-    const elapsed = (performance.now() - motionStart) / 1000;
-    joints.setPose(motion(elapsed));
+    joints.setPose(motion(motionSeconds));
     syncPoseInputs();
     // A motion with a duration plays once; walk and wave loop.
-    if (elapsed > motion.duration) motion = null;
+    if (motionSeconds > motion.duration) motion = null;
   }
   syncGarments();
   // Dragging on the skin and hand contact read every posed vertex.
   joints.needsVertices = activeDrag?.kind === 'skin' || handContactOn;
   handMotion.step(dt);
-  joints.update();
+  joints.update(clock);
   syncGpuPoseButton();
   if (handContactOn) handContact.update();
   fabric.softSkin.drive(joints.motion, dt);
@@ -999,6 +997,82 @@ renderer.setAnimationLoop(time => {
   fabric.step(dt);
   if (!structuresDialog.hidden && ++structureUiFrames % 30 === 0) syncStructureMetrics();
   renderer.render(scene, camera);
+}
+
+// Recording steps the simulation by exactly one video frame each time, so a
+// slow computer makes the recording take longer but not the video play slower.
+const VIDEO_FPS = 30;
+const recordButton = $('recordVideo');
+let recording = null, recordStarting = false;
+
+async function startRecording() {
+  if (recordStarting) return;
+  recordStarting = true;
+  try {
+    const seconds = Math.min(60, Math.max(1, Number($('recordSeconds').value) || 8));
+    const recorder = await createVideoRecorder({canvas: renderer.domElement, fps: VIDEO_FPS, background: '#d9d6d2'});
+    recording = {recorder, total: Math.round(seconds * VIDEO_FPS)};
+    // A motion already running is filmed from its start.
+    motionStart = performance.now();
+    recordButton.setAttribute('aria-pressed', 'true');
+    recordButton.textContent = 'Stop and save video';
+  } catch (error) {
+    setStatus('Cannot record: ' + error.message);
+  } finally {
+    recordStarting = false;
+  }
+}
+
+async function stopRecording() {
+  const {recorder} = recording;
+  recording = null;
+  recordButton.disabled = true;
+  recordButton.textContent = 'Saving video…';
+  try {
+    const video = await recorder.finish();
+    if (video) {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(video);
+      link.download = 'studio-recording.webm';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      setStatus('Video saved');
+    }
+  } catch (error) {
+    setStatus('Recording failed: ' + error.message);
+  }
+  recordButton.disabled = false;
+  recordButton.setAttribute('aria-pressed', 'false');
+  recordButton.textContent = 'Record video';
+}
+recordButton.addEventListener('click', () => recording ? stopRecording() : startRecording());
+
+function recordFrame() {
+  const {recorder, total} = recording;
+  if (recorder.busy) return;
+  const seconds = recorder.count / VIDEO_FPS;
+  advance(1 / VIDEO_FPS, seconds, previousTime / 1000 + seconds);
+  try {
+    recorder.add();
+  } catch (error) {
+    setStatus('Recording failed: ' + error.message);
+    stopRecording();
+    return;
+  }
+  recordButton.textContent = `Stop and save · frame ${recorder.count}/${total}`;
+  if (recorder.count >= total) {
+    // Live playback carries the motion on from where the video ended.
+    motionStart = performance.now() - recorder.count / VIDEO_FPS * 1000;
+    stopRecording();
+  }
+}
+
+renderer.setAnimationLoop(time => {
+  countFrame(time);
+  const dt = previousTime ? Math.min((time - previousTime) / 1000, 0.055) : 1 / 60;
+  previousTime = time;
+  if (recording) recordFrame();
+  else advance(dt, (performance.now() - motionStart) / 1000, time / 1000);
 });
 setStartupStage('Studio ready', 100, 'The model, garment tools and simulation are ready.');
 startupMetrics.readyAt = Number((performance.now() - startupMetrics.startedAt).toFixed(1));
