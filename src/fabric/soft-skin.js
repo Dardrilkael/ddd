@@ -1193,49 +1193,6 @@ export function createSoftSkin({
     return detailed;
   }
 
-  // Surface height along the rest normal, for lighting the volume's shape.
-  const relief = new Float32Array(vertexCount);
-
-  /** Tilt the normals of the patch vertices to match the composed surface. */
-  function shadeVolumes(patches) {
-    for (let i = 0; i < vertexCount; i++) {
-      relief[i] = 0;
-      for (let k = i * 3; k < i * 3 + 3; k++) relief[i] += (displacement[k] + bulk[k]) * restNormal[k];
-    }
-    for (const {indices} of patches) {
-      for (const index of indices) {
-        const slot = slots[slotIndex[index]], w = (index - slot.base) * 3, out = slot.position.array, o = index * 3;
-        relief[index] = 0;
-        for (let k = 0; k < 3; k++) relief[index] += (out[w + k] - rest[o + k]) * restNormal[o + k];
-      }
-    }
-    for (const {indices} of patches) {
-      for (const index of indices) {
-        const o = index * 3, nx = restNormal[o], ny = restNormal[o + 1], nz = restNormal[o + 2];
-        // Least-squares gradient of the height over the neighbours' tangent offsets.
-        let ux = 0, uy = 0, uz = 0, vx, vy, vz;
-        if (Math.abs(nz) < 0.9) { const s = 1 / Math.hypot(nx, ny); ux = -ny * s; uy = nx * s; }
-        else { const s = 1 / Math.hypot(ny, nz); uy = -nz * s; uz = ny * s; }
-        vx = ny * uz - nz * uy; vy = nz * ux - nx * uz; vz = nx * uy - ny * ux;
-        let s11 = 0, s12 = 0, s22 = 0, b1 = 0, b2 = 0;
-        for (let p = neighbourStart[index]; p < neighbourStart[index + 1]; p++) {
-          const j = neighbour[p], q = j * 3;
-          const dx = rest[q] - rest[o], dy = rest[q + 1] - rest[o + 1], dz = rest[q + 2] - rest[o + 2];
-          const a = dx * ux + dy * uy + dz * uz, b = dx * vx + dy * vy + dz * vz, h = relief[j] - relief[index];
-          s11 += a * a; s12 += a * b; s22 += b * b; b1 += a * h; b2 += b * h;
-        }
-        const det = s11 * s22 - s12 * s12;
-        const g1 = det > 1e-14 ? (b1 * s22 - b2 * s12) / det : 0;
-        const g2 = det > 1e-14 ? (b2 * s11 - b1 * s12) / det : 0;
-        const x = nx - g1 * ux - g2 * vx, y = ny - g1 * uy - g2 * vy, z = nz - g1 * uz - g2 * vz;
-        const length = Math.hypot(x, y, z) || 1;
-        const slot = slots[slotIndex[index]], w = (index - slot.base) * 3, normals = slot.normal.array;
-        normals[w] = x / length; normals[w + 1] = y / length; normals[w + 2] = z / length;
-        slot.normal.needsUpdate = true;
-      }
-    }
-  }
-
   function stepVolumetric(dt) {
     const pressing = presses.map(p =>
       ({center: p.center, direction: p.direction, radius: p.radius, depth: maxDepth * p.strength * 0.6}));
@@ -1347,7 +1304,6 @@ export function createSoftSkin({
         slotPositionDirty[slotIndex[index]] = true;
       }
     }
-    shadeVolumes(activePatches());
   }
 
   function step(deltaSeconds) {
