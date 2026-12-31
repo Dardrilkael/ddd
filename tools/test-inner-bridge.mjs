@@ -52,16 +52,16 @@ console.log('worst-creases', JSON.stringify(worstCreases));
 const refinement = bridge.geometry.userData.surfaceRefinement ?? {};
 const centerGrooveOffset = bridge.geometry.getAttribute('centerGrooveOffset');
 assert.ok(centerGrooveOffset && centerGrooveOffset.count === position.count,
-  'missing centerGroove displacement diagnostic attribute');
-let minimumCenter grooveOffset = 0;
-for (const value of centerGrooveOffset.array) minimumCenter grooveOffset = Math.min(minimumCenter grooveOffset, value);
+  'missing center groove displacement diagnostic attribute');
+let minimumCleftOffset = 0;
+for (const value of centerGrooveOffset.array) minimumCleftOffset = Math.min(minimumCleftOffset, value);
 const referenceCm = 0.04824121; // project scene units per STL centimetre
 const sceneUnitsPerMeter = referenceCm * 100;
-const minimumCenter grooveOffsetMeters = minimumCenter grooveOffset / sceneUnitsPerMeter;
+const minimumCleftOffsetMeters = minimumCleftOffset / sceneUnitsPerMeter;
 // A groove or ridges down the midline read as a raised cord, so they stay off.
-assert.ok(minimumCenter grooveOffset === 0, 'midline groove is back: ' + minimumCenter grooveOffsetMeters);
+assert.ok(minimumCleftOffset === 0, 'midline groove is back: ' + minimumCleftOffsetMeters);
 assert.ok(centerGrooveOffset.array.every(value => value <= 1e-8),
-  'centerGroove displacement must be recessed, never raised');
+  'center groove displacement must be recessed, never raised');
 
 const foldAttributes = {
   inner: bridge.geometry.getAttribute('innerMedialFoldOffset')
@@ -142,7 +142,7 @@ for (let row = 0; row < position.count / columns; row++) {
     const last = first + columns - 1;
     assert.ok(Math.abs(attribute.getX(first)) < 1e-8
       && Math.abs(attribute.getX(last)) < 1e-8,
-    'anteriorSurface fold must fade to zero at bridge attachment edges');
+    'medial fold must fade to zero at bridge attachment edges');
     for (let column = 0; column <= 128; column++) {
       maximumFoldAsymmetry = Math.max(maximumFoldAsymmetry,
         Math.abs(attribute.getX(first + column)
@@ -151,8 +151,8 @@ for (let row = 0; row < position.count / columns; row++) {
   }
 }
 assert.ok(maximumFoldAsymmetry < 1e-6,
-  'anteriorSurface folds must remain bilaterally symmetric: ' + maximumFoldAsymmetry);
-console.log('anteriorSurface-fold-profile', JSON.stringify({
+  'medial folds must remain bilaterally symmetric: ' + maximumFoldAsymmetry);
+console.log('medial-fold-profile', JSON.stringify({
   innerMaximumMeters,
   legFoldProfiles,
   outerAmplitudeDifferenceMeters,
@@ -164,21 +164,21 @@ console.log('anteriorSurface-fold-profile', JSON.stringify({
 // surface nearly flush across the fork, while the uncarried bridge hangs well
 // behind its own attachment edges there. The carry attribute must exist, stay
 // symmetric, vanish at the seams and peak in the measured physical band.
-const frontCenterTransitionCarry = bridge.geometry.getAttribute('frontCenterCarryOffset');
-assert.ok(frontCenterTransitionCarry && frontCenterTransitionCarry.count === position.count,
+const front-center transitionCarry = bridge.geometry.getAttribute('frontCenterCarryOffset');
+assert.ok(front-center transitionCarry && front-center transitionCarry.count === position.count,
   'missing front-center carry diagnostic attribute');
 let maximumCarryMeters = 0;
 let maximumCarryAsymmetry = 0;
 for (let row = 0; row < position.count / columns; row++) {
   const first = row * columns;
-  assert.ok(Math.abs(frontCenterTransitionCarry.getX(first)) < 1e-8
-    && Math.abs(frontCenterTransitionCarry.getX(first + columns - 1)) < 1e-8,
+  assert.ok(Math.abs(front-center transitionCarry.getX(first)) < 1e-8
+    && Math.abs(front-center transitionCarry.getX(first + columns - 1)) < 1e-8,
   'front-center carry moved a bridge/leg attachment edge at row ' + row);
   for (let column = 0; column <= 128; column++) {
-    maximumCarryMeters = Math.max(maximumCarryMeters, frontCenterTransitionCarry.getX(first + column));
+    maximumCarryMeters = Math.max(maximumCarryMeters, front-center transitionCarry.getX(first + column));
     maximumCarryAsymmetry = Math.max(maximumCarryAsymmetry,
-      Math.abs(frontCenterTransitionCarry.getX(first + column)
-        - frontCenterTransitionCarry.getX(first + columns - 1 - column)));
+      Math.abs(front-center transitionCarry.getX(first + column)
+        - front-center transitionCarry.getX(first + columns - 1 - column)));
   }
 }
 maximumCarryMeters /= sceneUnitsPerMeter;
@@ -200,7 +200,7 @@ for (const height of sectionHeights) forkHeight = Math.min(forkHeight, height);
 for (let row = 0; row < sectionHeights.length; row++) {
   if (sectionHeights[row] > forkHeight + 0.155) {
     for (let column = 0; column < columns; column++) {
-      assert.ok(Math.abs(frontCenterTransitionCarry.getX(row * columns + column)) < 1e-8,
+      assert.ok(Math.abs(front-center transitionCarry.getX(row * columns + column)) < 1e-8,
         'front-center carry leaked above the fork band at row ' + row);
     }
   }
@@ -223,7 +223,7 @@ for (let row = 0; row < sectionHeights.length; row++) {
 assert.ok(worstSagCm < 0.5,
   'bridge fork rows sag behind their attachment edges by ' + worstSagCm.toFixed(2)
     + ' cm (row ' + worstSagRow + ')');
-console.log('frontCenterTransition-carry', JSON.stringify({
+console.log('front-center transition-carry', JSON.stringify({
   maximumCarryMeters,
   worstSagCm: Number(worstSagCm.toFixed(3)),
   worstSagRow,
@@ -231,8 +231,8 @@ console.log('frontCenterTransition-carry', JSON.stringify({
 }));
 
 // Anatomical rear pelvic detail on the rear band: rear pelvic center mound,
-// flanking paired rear recesses and ischioposterior recesses, posterior-transition dip
-// and a posterior centerlineSeam line. The per-part reference profiles measure the
+// flanking paired rear recesses and outer rear recesses, posterior-transition dip
+// and a posterior centerline seam line. The per-part reference profiles measure the
 // anterior surface only, so the placement is anatomical (rearward arc
 // distance from the fork pole, exposed per section) and the amplitudes are
 // asserted against their soft-tissue design band. The relief must stay
@@ -246,7 +246,7 @@ const sectionRearArc = refinement.sectionRearArcCm ?? [];
 assert.equal(sectionRearArc.length, position.count / columns,
   'bridge refinement is missing its per-section rear arc chain');
 let maximumRearPelvicMeters = 0;
-let minimumRearPelvicCm = 0;
+let minimumPerinealCm = 0;
 let maximumRearPelvicAsymmetry = 0;
 for (let row = 0; row < position.count / columns; row++) {
   const first = row * columns;
@@ -256,7 +256,7 @@ for (let row = 0; row < position.count / columns; row++) {
   for (let column = 0; column <= 128; column++) {
     const value = rearPelvicOffset.getX(first + column);
     maximumRearPelvicMeters = Math.max(maximumRearPelvicMeters, value);
-    minimumRearPelvicCm = Math.min(minimumRearPelvicCm, value / referenceCm);
+    minimumPerinealCm = Math.min(minimumPerinealCm, value / referenceCm);
     maximumRearPelvicAsymmetry = Math.max(maximumRearPelvicAsymmetry,
       Math.abs(value - rearPelvicOffset.getX(first + columns - 1 - column)));
   }
@@ -264,8 +264,8 @@ for (let row = 0; row < position.count / columns; row++) {
 maximumRearPelvicMeters /= sceneUnitsPerMeter;
 assert.ok(maximumRearPelvicMeters > 0.002 && maximumRearPelvicMeters <= 0.006,
   'rear pelvic center mound peak is outside the 2-6 mm band: ' + maximumRearPelvicMeters);
-assert.ok(minimumRearPelvicCm < -0.08,
-  'paired rear recesses are missing: ' + minimumRearPelvicCm);
+assert.ok(minimumPerinealCm < -0.08,
+  'paired rear recesses are missing: ' + minimumPerinealCm);
 assert.ok(maximumRearPelvicAsymmetry < 1e-6,
   'rear pelvic detail must remain bilaterally symmetric: ' + maximumRearPelvicAsymmetry);
 
@@ -281,9 +281,9 @@ for (let row = 0; row < sectionFrontArc.length; row++) {
 
 // Placement and shape: the mound peaks on the rear pelvic transition behind the pole and
 // well ahead of the posterior-transition dip, stands clear of its flanking
-// hollows, and a narrow centerlineSeam line reads between mound and dip.
-const rearPelvicMidlineCm = row => rearPelvicOffset.getX(row * columns + 128) / referenceCm;
-const rearPelvicAtLateralCm = (row, lateralCm) => {
+// hollows, and a narrow centerline seam line reads between mound and dip.
+const rear pelvicMidlineCm = row => rearPelvicOffset.getX(row * columns + 128) / referenceCm;
+const rear pelvicAtLateralCm = (row, lateralCm) => {
   const first = row * columns;
   const a = at(position, first), b = at(position, first + columns - 1);
   const column = Math.round(128 + lateralCm / (a.distanceTo(b) / referenceCm) * 256);
@@ -292,20 +292,20 @@ const rearPelvicAtLateralCm = (row, lateralCm) => {
 let domeRow = -1;
 let dipRow = -1;
 for (let row = 0; row < sectionRearArc.length; row++) {
-  if (domeRow < 0 || rearPelvicMidlineCm(row) > rearPelvicMidlineCm(domeRow)) domeRow = row;
-  if (dipRow < 0 || rearPelvicMidlineCm(row) < rearPelvicMidlineCm(dipRow)) dipRow = row;
+  if (domeRow < 0 || rear pelvicMidlineCm(row) > rear pelvicMidlineCm(domeRow)) domeRow = row;
+  if (dipRow < 0 || rear pelvicMidlineCm(row) < rear pelvicMidlineCm(dipRow)) dipRow = row;
 }
 assert.ok(sectionRearArc[domeRow] > 0.3 && sectionRearArc[domeRow] < 3.0,
-  'rear pelvic center mound peaked outside the rearPelvic band at arc '
+  'rear pelvic center mound peaked outside the rear pelvic band at arc '
     + sectionRearArc[domeRow]);
 assert.ok(sectionRearArc[dipRow] > sectionRearArc[domeRow] + 0.6,
-  'posterior-transition dip is not behind the rearPelvic body');
-assert.ok(rearPelvicMidlineCm(domeRow)
-    - Math.max(rearPelvicAtLateralCm(domeRow, 1.5), rearPelvicAtLateralCm(domeRow, -1.5)) > 0.15,
+  'posterior-transition dip is not behind the rear pelvic body');
+assert.ok(rear pelvicMidlineCm(domeRow)
+    - Math.max(rear pelvicAtLateralCm(domeRow, 1.5), rear pelvicAtLateralCm(domeRow, -1.5)) > 0.15,
   'rear pelvic center mound does not stand above its flanks');
-console.log('rearPelvic-detail', JSON.stringify({
+console.log('rear pelvic-detail', JSON.stringify({
   maximumRearPelvicMeters,
-  minimumRearPelvicCm: Number(minimumRearPelvicCm.toFixed(3)),
+  minimumPerinealCm: Number(minimumPerinealCm.toFixed(3)),
   domeRow,
   domeRearArcCm: Number(sectionRearArc[domeRow].toFixed(2)),
   dipRow,
@@ -315,7 +315,7 @@ console.log('rearPelvic-detail', JSON.stringify({
 for (let row = 0; row < position.count / columns; row++) {
   assert.ok(Math.abs(centerGrooveOffset.getX(row * columns)) < 1e-8
     && Math.abs(centerGrooveOffset.getX(row * columns + columns - 1)) < 1e-8,
-  'centerGroove must fade to zero at bridge attachment edges, row ' + row);
+  'center groove must fade to zero at bridge attachment edges, row ' + row);
 }
 
 const sampleColumns = [
@@ -329,7 +329,7 @@ const offsetAttributes = [
   'centralBlendOffset',
   'localizedFeatureOffset',
   'centerGrooveOffset',
-  'anteriorSurfaceFoldOffset',
+  'anteriorFoldOffset',
   'outerMedialFoldOffset',
   'innerMedialFoldOffset',
   'medialGrooveOffset',
@@ -372,9 +372,9 @@ console.log('crease-row-details', JSON.stringify({
   profile: refinement.profile,
   centralBlendAmplitudeMeters: refinement.centralBlendAmplitudeMeters,
   localizedFeatureAmplitudeMeters: refinement.localizedFeatureAmplitudeMeters,
-  centerGrooveAmplitudeMeters: refinement.centerGrooveAmplitudeMeters,
-  maximumCenter grooveDisplacementMeters: refinement.maximumCenter grooveDisplacementMeters,
-  minimumCenter grooveOffsetMeters,
+  center grooveAmplitudeMeters: refinement.center grooveAmplitudeMeters,
+  maximumCleftDisplacementMeters: refinement.maximumCleftDisplacementMeters,
+  minimumCleftOffsetMeters,
   maximumDisplacementMeters: refinement.maximumDisplacementMeters,
   rows: diagnosticRows
 }));

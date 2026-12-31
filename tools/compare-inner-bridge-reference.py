@@ -321,8 +321,8 @@ def main() -> None:
         "inner_medial_fold": ("innerMedialFoldOffset", "positive", ("inner-bridge",)),
         "medial_groove": ("medialGrooveOffset", "negative",
                                ("left-pelvic-leg", "right-pelvic-leg")),
-        "frontCenterTransition_carry": ("frontCenterCarryOffset", "positive", ("inner-bridge",)),
-        "rearPelvic_body": ("rearPelvicOffset", "positive", ("inner-bridge",)),
+        "front_center_carry": ("frontCenterCarryOffset", "positive", ("inner-bridge",)),
+        "rear_pelvic_center": ("rearPelvicOffset", "positive", ("inner-bridge",)),
     }
     scene_units_per_meter = REFERENCE_CM_SCENE * 100.0
     for name, (attr_name, polarity, parts) in feature_specs.items():
