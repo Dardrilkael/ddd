@@ -46,7 +46,7 @@ const FRONT_CENTER_CARRY_PROFILE_CM = Object.freeze([
   [1.60, 0.49], [2.10, 0.20], [2.60, 0.02], [3.10, 0]
 ]);
 
-// Anatomical rearPelvic detail for the bridge's rear band. The per-part
+// Lower-body rear-surface detail for the bridge's rear band. The per-part
 // reference profiles measure only the anterior surface, so unlike the
 // frontCenterTransition carry these carry no scan-derived residual: they encode the
 // bilateral-average rear pelvic transition the plain chord strip was missing — the
@@ -611,16 +611,16 @@ function createEvaluator(config) {
       * gaussian(sourceHeight, 3.30, 0.15);
     const lateralDistance = Math.abs(point.x);
     const outerCenter = lerp(0.082, 0.086, smooth(3.20, 3.40, sourceHeight));
-    const medial recessCenter = lerp(0.042, 0.046, smooth(3.20, 3.40, sourceHeight));
+    const medialGrooveCenter = lerp(0.042, 0.046, smooth(3.20, 3.40, sourceHeight));
     const outerMedialShoulder = smooth(0.052, 0.072, lateralDistance);
-    const medial recessSupport = smooth(0.018, 0.035, lateralDistance);
+    const medialGrooveSupport = smooth(0.018, 0.035, lateralDistance);
     return {
       outerMedialFoldOffset: (0.0028 * SCENE_UNITS_PER_METER)
         * heightMask * frontMedialMask * outerMedialShoulder
         * gaussian(lateralDistance, outerCenter, 0.0492),
       medialGrooveOffset: -(0.00085 * SCENE_UNITS_PER_METER)
-        * heightMask * frontMedialMask * medial recessSupport
-        * gaussian(lateralDistance, medial recessCenter, 0.014)
+        * heightMask * frontMedialMask * medialGrooveSupport
+        * gaussian(lateralDistance, medialGrooveCenter, 0.014)
     };
   }
 
@@ -1765,7 +1765,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     (minimum, section) => Math.min(minimum, section.height), Infinity);
   // Signed arc position around the fork pole for every section: negative along
   // the anterior strip (front wedge rows and front under-arc), zero at the
-  // pole, positive through the rearPelvic rear.
+  // pole, positive through the posterior section.
   const sectionFrontArc = sections.map(section =>
     Math.atan2(Math.sin(section.angle - Math.PI), Math.cos(section.angle - Math.PI)));
   // Per-section carry magnitude: the measured height profile gated to the
@@ -1786,7 +1786,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
 
   // RearPelvic detail anchor: physical rearward arc distance from the fork
   // pole along the strip's section centres (negative on the anterior
-  // side). Like the carry's height table this keeps the rearPelvic windows
+  // side). Like the carry's height table this keeps the rear section windows
   // in centimetres from the anatomical fork even if the leg-opening tables
   // are later refitted.
   const forkRow = sections.reduce(
@@ -1803,7 +1803,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
       - sectionCentre(row).distanceTo(sectionCentre(row + 1)) / REFERENCE_CM;
   }
 
-  // Per-section rearPelvic relief windows. Each window is [1 4 6 4 1]/16
+  // Per-section rear surface relief windows. Each window is [1 4 6 4 1]/16
   // blurred across sections (the chain is row-quantised, same treatment as
   // the carry), then masked rear-only — exactly zero through the pole and
   // the whole anterior strip — and trimmed past the posterior transition so the
@@ -1833,14 +1833,14 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   const sectionDomeCm = blurRearPelvicWindow('dome');
   const sectionRearPelvicHollowCm = blurRearPelvicWindow('hollows');
   const sectionOuterRearRecessCm = blurRearPelvicWindow('fossae');
-  const sectionAnalDipCm = blurRearPelvicWindow('posteriorDip');
+  const sectionPosteriorDipCm = blurRearPelvicWindow('posteriorDip');
   const sectionCenterlineSeamCm = blurRearPelvicWindow('centerlineSeam');
 
   // The raw bulge direction flips hard where the strip turns from the
   // under-arc onto the rear wall: the boundary-tangent perpendicular
   // rotates through the tangent degeneracy at that corner, so relief
   // riding it would kink the surface across two sections. Displace the
-  // rearPelvic relief along the five-section average of the bulge
+  // rear surface relief along the five-section average of the bulge
   // directions instead — it equals the raw direction along the slow arcs
   // and rotates smoothly through the turn, pointing along the corner's
   // outer bisector, which is the anatomically outward direction there.
@@ -1990,7 +1990,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     // edges. Carry the anterior rows forward by the measured profile instead
     // of scaling the bulge: the offset vanishes at both attachment edges (the
     // seam vertices must stay on the legs) and fades through the fork pole
-    // into the rearPelvic rear, so the frontCenterTransition folds instead of spiking.
+    // into the posterior section, so the front-center surface response instead of spiking.
     // The wide arc*arc fade and the width limit matter: a short fade next to
     // the seam built a wall that showed as a jagged flap while walking. The
     // carry therefore reaches only about half of the profile value.
@@ -2000,9 +2000,9 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     maximumFrontCenterTransitionCarryDisplacement = Math.max(
       maximumFrontCenterTransitionCarryDisplacement, Math.abs(frontCenterCarryOffset));
 
-    // Anatomical rearPelvic detail on the rear band: rear pelvic center mound,
+    // Lower-body rear-surface detail on the rear band: rear pelvic center mound,
     // flanking paired rear recesses, outer rear recesses and a faint posterior
-    // centerlineSeam line over the posterior-transition dip, displacing along the
+    // centerline seam over the posterior-transition dip, displacing along the
     // section's own outward direction (which matches the rendered mesh
     // normal) exactly like the bow so the strip stays smooth. Signed
     // lateral keeps every term bilaterally symmetric, and the edge
@@ -2017,7 +2017,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
         * pairedLateral(REAR_PELVIC_DETAIL_CM.pairedRearRecesses.lateral, REAR_PELVIC_DETAIL_CM.pairedRearRecesses.lateralWidth)
       + sectionOuterRearRecessCm[row]
         * pairedLateral(REAR_PELVIC_DETAIL_CM.outerRearRecesses.lateral, REAR_PELVIC_DETAIL_CM.outerRearRecesses.lateralWidth)
-      + sectionAnalDipCm[row] * gaussian(signedLateralCm, 0, REAR_PELVIC_DETAIL_CM.posteriorDip.lateralWidth)
+      + sectionPosteriorDipCm[row] * gaussian(signedLateralCm, 0, REAR_PELVIC_DETAIL_CM.posteriorDip.lateralWidth)
       + sectionCenterlineSeamCm[row] * gaussian(signedLateralCm, 0, REAR_PELVIC_DETAIL_CM.centerlineSeam.lateralWidth)
     );
     rearPelvicOffsets[offsetIndex] = rearPelvicRelief;
@@ -2155,7 +2155,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     profile: 'anatomical-inner-thigh-bridge-v2',
     contour: 'paired adductor masses, gracilis ridges, midline separation groove, ischial landmarks',
     centralRegion: 'rear pelvic surface transition: rear pelvic center mound, flanking paired rear recesses, outer rear recesses, posterior-transition dip and posterior centerline seam',
-    anteriorFoldContour: 'narrow medial inner medial ridge blended into the bridge; outer ridge and recessed medial recess carried by paired front-medial leg surfaces',
+    anteriorFoldContour: 'narrow medial inner fold ridge blended into the bridge; outer ridge and adjacent recess carried by paired front-medial leg surfaces',
     outerMedialFoldSurface: 'paired front-medial leg skins',
     medialGrooveSurface: 'paired front-medial leg skins',
     frontCenterCarry: 'scan-derived anterior carry of the front wedge rows and front under-arc toward the reference plateau',
