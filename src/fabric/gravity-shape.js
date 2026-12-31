@@ -1,13 +1,14 @@
 /**
  * How the breasts change shape with the direction of gravity. The fitting shape
  * is the standing one, so only the change from standing is applied: lying on
- * the back flattens and spreads them, bending or lying face down lengthens and
- * narrows them. Tuned by eye, not simulated. Offsets are in the
- * fitting frame (Z up, +Y front).
+ * the back flattens and spreads them. Bending or lying face down carries the
+ * outer mass away from the wall as one rounded body and draws in the tissue
+ * near the base, keeping the volume. Tuned by eye, not simulated. Offsets are
+ * in the fitting frame (Z up, +Y front).
  */
 const FLATTEN = 0.35;  // share of the depth lost on the back
-const HANG = 0.25;     // share of the depth gained face down
-const SPREAD = 0.15;   // widening on the back, narrowing face down
+const HANG = 0.12;     // share of the depth gained face down
+const SPREAD = 0.15;   // widening on the back
 const OUTWARD = 0.09;  // drift to the sides on the back, scene units
 const SLIDE = 0.12;    // movement along the chest wall per g
 const HZ = 3, DAMPING = 0.4;
@@ -35,7 +36,37 @@ export function createGravityShape({rest, restNormal, slots, excluded}) {
     const [a, b, c] = m.map((row, k) => row[k] ? row[3] / row[k] : 0);
     return (x, z) => a + b * x + c * z;
   }
-  const points = []; // {index, weight, side, apex, out}
+  /**
+   * Depth change of each point when the chest faces down. The tip moves as a
+   * whole (flat profile there, so it cannot sharpen) and the same volume is
+   * taken from nearer the base.
+   */
+  function hanging(breast) {
+    const area = new Map(breast.map(point => [point.index, 0]));
+    for (const slot of slots) {
+      const index = slot.geometry.index.array;
+      for (let t = 0; t < index.length; t += 3) {
+        const [a, b, c] = [0, 1, 2].map(k => slot.base + index[t + k]);
+        const share = Math.abs((rest[b * 3] - rest[a * 3]) * (rest[c * 3 + 2] - rest[a * 3 + 2])
+          - (rest[c * 3] - rest[a * 3]) * (rest[b * 3 + 2] - rest[a * 3 + 2])) / 6;
+        for (const i of [a, b, c]) if (area.has(i)) area.set(i, area.get(i) + share);
+      }
+    }
+    const depth = breast.reduce((most, point) => Math.max(most, point.out), 0);
+    if (!depth) return;
+    const move = t => t * t * (3 - 2 * t), draw = t => t * (1 - t) ** 2;
+    let moved = 0, drawn = 0;
+    for (const {index, out} of breast) {
+      moved += move(out / depth) * area.get(index);
+      drawn += draw(out / depth) * area.get(index);
+    }
+    const keep = drawn ? moved / drawn : 0;
+    for (const point of breast) {
+      const t = point.out / depth;
+      point.hang = depth * (move(t) - keep * draw(t));
+    }
+  }
+  const points = []; // {index, weight, side, apex, out, hang}
   if (info) {
     const H = info.stature, radius = 0.072 * H;
     for (const side of [-1, 1]) {
@@ -56,10 +87,10 @@ export function createGravityShape({rest, restNormal, slots, excluded}) {
         else if (d < 1.25) rim.push(i);
       }
       const wall = fitPlane(rim);
-      for (const [index, d] of near) {
-        const out = Math.max(0, rest[index * 3 + 1] - wall(rest[index * 3], rest[index * 3 + 2]));
-        points.push({index, weight: (1 - d ** 3) ** 2, side, apex, out});
-      }
+      const added = near.map(([index, d]) => ({index, weight: (1 - d ** 3) ** 2, side, apex,
+        out: Math.max(0, rest[index * 3 + 1] - wall(rest[index * 3], rest[index * 3 + 2])), hang: 0}));
+      hanging(added);
+      points.push(...added);
     }
   }
   const count = excluded.length;
@@ -72,13 +103,13 @@ export function createGravityShape({rest, restNormal, slots, excluded}) {
   function shape() {
     const [gx, gy, gz] = value;
     const back = Math.max(0, -gy), front = Math.max(0, gy);
-    for (const {index, weight, side, apex, out} of points) {
+    for (const {index, weight, side, apex, out, hang} of points) {
       const o = index * 3;
       offsets[o] = weight * (SLIDE * gx + side * OUTWARD * back)
-        + weight * (-SPREAD * gy) * (rest[o] - apex[0]);
+        + weight * SPREAD * back * (rest[o] - apex[0]);
       // Depth changes with how far the surface stands off the wall, so it cannot cave in.
-      offsets[o + 1] = Math.sqrt(weight) * out * (HANG * front - FLATTEN * back);
-      offsets[o + 2] = weight * SLIDE * gz + weight * (-SPREAD * gy) * (rest[o + 2] - apex[2]);
+      offsets[o + 1] = HANG * front * hang - Math.sqrt(weight) * out * FLATTEN * back;
+      offsets[o + 2] = weight * SLIDE * gz + weight * SPREAD * back * (rest[o + 2] - apex[2]);
     }
   }
 
