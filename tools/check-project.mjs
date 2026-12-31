@@ -15,7 +15,7 @@ const required = [
   'src/fabric/upper-body/sdf-hand-rig.js', 'src/fabric/joints.js',
   'src/fabric/skeleton.js', 'src/fabric/muscles.js', 'src/fabric/follow.js',
   'tools/test-hand-rig.mjs', 'tools/test-hand-motion.mjs', 'tools/test-sdf-hand.mjs', 'tools/test-joints.mjs',
-  'tools/test-hand-reach.mjs', 'tools/test-anterior-surface-details.mjs', 'docs/anterior-surface-details-generator.md',
+  'tools/test-hand-reach.mjs', 'tools/test-anterior-surface-details.mjs', 'docs/anterior-surface-details.md',
   'tools/test-upper-body.mjs',
   'tools/test-inner-bridge.mjs', 'tools/export-inner-bridge-reference.mjs',
   'tools/compare-inner-bridge-reference.py', 'tools/requirements-inner-bridge-reference.txt',
