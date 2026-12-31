@@ -43,6 +43,18 @@ for (const name of ['generateMonsPubis', 'generateLabiaMajora', 'generateLabiaMi
   'generateClitoralHood', 'generateClitoris', 'generateUrethralMeatus', 'generateVaginalOpening']) {
   assert.match(vulvar, new RegExp('export function ' + name));
 }
+assert.match(vulvar, /reference-calibrated-radial-surface-v2/);
+const vulvarTest = fs.readFileSync(path.join(root, 'tools/test-vulvar-anatomy.mjs'), 'utf8');
+assert.match(vulvarTest, /degenerate triangle/);
+const vulvarDoc = fs.readFileSync(path.join(root, 'docs/vulvar-anatomy-generator.md'), 'utf8');
+assert.match(vulvarDoc, /sparse blend-shape deltas/);
+assert.match(body, /createVulvarAnatomy/);
+assert.match(body, /vulvarAnatomy/);
+const vulvar = fs.readFileSync(path.join(root, 'src/fabric/vulvar-anatomy.js'), 'utf8');
+for (const name of ['generateMonsPubis', 'generateLabiaMajora', 'generateLabiaMinora',
+  'generateClitoralHood', 'generateClitoris', 'generateUrethralMeatus', 'generateVaginalOpening']) {
+  assert.match(vulvar, new RegExp('export function ' + name));
+}
 assert.match(vulvar, /reference-calibrated-anatomical-patch-v1/);
 assert.match(vulvar, /no source mesh vertices imported/);
 const vulvarTest = fs.readFileSync(path.join(root, 'tools/test-vulvar-anatomy.mjs'), 'utf8');

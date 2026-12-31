@@ -1,26 +1,48 @@
 import {BODY_REFERENCE_FRAME} from './body-parameters.js';
 
 /**
- * Reference-calibrated procedural external anatomy.
- * The FBX is used only for offline measurements; no source vertices, faces,
- * UVs, or morph arrays are loaded or copied into this generator.
- * DDD coordinates: +X right, +Y anterior, +Z up.
+ * Independent parametric surface generators calibrated from Genesis 3 Female
+ * sparse FBX blend-shape targets. No FBX vertices, faces, UVs or morph buffers
+ * are imported at runtime. Generated surfaces conform to DDD's own skin.
+ *
+ * Studio frame: +X right, +Y anterior, +Z up.
  */
 export const VULVAR_REFERENCE = Object.freeze({
   statureCm: 180,
   forkHeightCm: 86.6,
   regions: Object.freeze({
-    monsPubis: {x: [-1.88, 1.88], height: [88.86, 93.45], depth: [4.69, 8.19], deltaCm: 0.266},
-    labiaMajora: {x: [-1.68, 1.68], height: [88.57, 89.49], depth: [-0.15, 5.14], deltaCm: 0.197},
-    labiaMinora: {x: [-0.60, 0.65], height: [88.46, 89.09], depth: [-0.20, 4.20], deltaCm: 0.692},
-    clitoralHood: {x: [-0.58, 0.58], height: [88.63, 90.28], depth: [3.65, 7.06], deltaCm: 0.703},
-    clitoris: {x: [-0.11, 0.11], height: [88.91, 89.04], depth: [4.97, 5.11], deltaCm: 0.079},
-    urethralMeatus: {x: [-0.09, 0.12], height: [89.08, 89.45], depth: [2.89, 3.09], deltaCm: 0.149},
-    vaginalOpening: {x: [-0.32, 0.31], height: [88.85, 89.47], depth: [0.23, 3.03], deltaCm: 0.442}
+    monsPubis: {
+      x: [-3.478, 3.478], height: [88.764, 93.634], depth: [3.926, 8.594],
+      morphPeakCm: 0.266, targets: ['PBMGensMonsPubisAdjustment']
+    },
+    labiaMajora: {
+      x: [-1.919, 1.919], height: [88.464, 89.879], depth: [-0.908, 6.203],
+      morphPeakCm: 0.197, targets: ['PBMGensLabiaMajoraSize', 'PBMGensLabiaMajoraShape1/2/3']
+    },
+    labiaMinora: {
+      x: [-0.661, 0.730], height: [88.420, 89.287], depth: [-0.394, 4.925],
+      morphPeakCm: 0.692, targets: ['PBMGensLabiaMinoraSize', 'PBMGensLabiaMinoraShape1/2/3', 'PBMGensLabiaMinoraThickness']
+    },
+    clitoralHood: {
+      x: [-0.924, 0.884], height: [88.420, 90.343], depth: [-0.531, 7.143],
+      morphPeakCm: 0.717, targets: ['PBMGensClitoralHoodDepth', 'PBMGensClitoralHoodLength', 'PBMGensClitoralHoodSize']
+    },
+    clitoris: {
+      x: [-0.151, 0.151], height: [88.849, 89.069], depth: [4.906, 5.153],
+      morphPeakCm: 0.079, targets: ['PBMGensGlansClitorisSize', 'PBMGensGlansClitorisExpose']
+    },
+    urethralMeatus: {
+      x: [-0.655, 0.273], height: [88.971, 89.452], depth: [2.747, 3.258],
+      morphPeakCm: 0.149, targets: ['PBMGensUrethraOpen', 'PBMGensUrethraDepth']
+    },
+    vaginalOpening: {
+      x: [-0.924, 1.403], height: [88.786, 89.748], depth: [-0.179, 4.138],
+      morphPeakCm: 0.442, targets: ['PBMGensVaginaOpeningPosition', 'PBMGensOpen', 'PBMGensOpen1', 'PBMGensClosure']
+    }
   })
 });
 
-function makeDoubleSidedQueryMeshes(Three, meshes) {
+function makeQueryMeshes(Three, meshes) {
   const material = new Three.MeshBasicMaterial({side: Three.DoubleSide});
   const proxies = [];
   for (const mesh of meshes ?? []) {
@@ -34,19 +56,21 @@ function makeDoubleSidedQueryMeshes(Three, meshes) {
   return {proxies, dispose: () => material.dispose()};
 }
 
+/** Ray-projects a local (X,Z) sample onto the front-most DDD skin surface. */
 function makeSurfaceProjector(Three, bodyGroup, body) {
-  const query = makeDoubleSidedQueryMeshes(Three, body.meshes);
+  const query = makeQueryMeshes(Three, body.meshes);
   const raycaster = new Three.Raycaster();
   raycaster.near = 0;
   raycaster.far = 32;
   const originY = 3;
-  const worldOrigin = bodyGroup.localToWorld(new Three.Vector3(0, originY, 0));
+  const originWorld = bodyGroup.localToWorld(new Three.Vector3(0, originY, 0));
   const direction = bodyGroup.localToWorld(new Three.Vector3(0, originY - 1, 0))
-    .sub(worldOrigin).normalize();
+    .sub(originWorld).normalize();
+  const normalMatrix = new Three.Matrix3();
   const cache = new Map();
 
   function project(x, z) {
-    const key = String(Math.round(x * 10000)) + ':' + String(Math.round(z * 10000));
+    const key = String(Math.round(x * 100000)) + ':' + String(Math.round(z * 100000));
     if (cache.has(key)) return cache.get(key);
     const origin = bodyGroup.localToWorld(new Three.Vector3(x, originY, z));
     raycaster.set(origin, direction);
@@ -55,13 +79,13 @@ function makeSurfaceProjector(Three, bodyGroup, body) {
     for (const hit of hits) {
       if (!hit.face) continue;
       const worldNormal = hit.face.normal.clone()
-        .applyMatrix3(new Three.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
-      const localPoint = bodyGroup.worldToLocal(hit.point.clone());
-      const localNormal = bodyGroup.worldToLocal(hit.point.clone().add(worldNormal))
-        .sub(localPoint).normalize();
-      if (Math.abs(localNormal.y) < 0.12) continue;
-      if (localNormal.y < 0) localNormal.negate();
-      result = {point: localPoint, normal: localNormal};
+        .applyMatrix3(normalMatrix.getNormalMatrix(hit.object.matrixWorld)).normalize();
+      const point = bodyGroup.worldToLocal(hit.point.clone());
+      const normal = bodyGroup.worldToLocal(hit.point.clone().add(worldNormal))
+        .sub(point).normalize();
+      if (Math.abs(normal.y) < 0.12) continue;
+      if (normal.y < 0) normal.negate();
+      result = {point, normal};
       break;
     }
     cache.set(key, result);
@@ -71,84 +95,123 @@ function makeSurfaceProjector(Three, bodyGroup, body) {
   return project;
 }
 
-function makePatchGeometry(Three, project, scale, spec) {
-  const rows = spec.rows ?? 18;
-  const columns = spec.columns ?? 16;
-  const stride = columns + 1;
-  const layerSize = (rows + 1) * stride;
+function buildRadialPatch(Three, project, scale, spec) {
+  const radialSegments = spec.radialSegments ?? 12;
+  const angularSegments = spec.angularSegments ?? 40;
+  const ringSize = angularSegments;
+  const layerSize = 1 + radialSegments * ringSize;
   const positions = new Float32Array(layerSize * 2 * 3);
   const indices = [];
-  let hits = 0;
-  const side = spec.side ?? 1;
-  const baseX = (spec.centerXCm ?? 0) * side;
   const samples = new Array(layerSize);
+  const side = spec.side ?? 1;
+  const centerX = (spec.centerXCm ?? 0) * side * scale;
   const centerZ = spec.forkZ + (spec.centerHeightCm - VULVAR_REFERENCE.forkHeightCm) * scale;
-  const anchor = project(baseX * scale, centerZ);
+  let projectedSamples = 0;
 
-  for (let row = 0; row <= rows; row++) {
-    const t = row / rows * 2 - 1;
-    for (let column = 0; column <= columns; column++) {
-      const q = column / columns * 2 - 1;
-      const widthTaper = Math.sqrt(Math.max(0, 1 - t * t));
-      const x = (baseX + side * q * spec.halfWidthCm * widthTaper) * scale;
-      const heightCm = spec.centerHeightCm + t * spec.halfHeightCm
-        + (spec.heightCurveCm ?? 0) * q * q;
-      const z = spec.forkZ + (heightCm - VULVAR_REFERENCE.forkHeightCm) * scale;
-      const hit = project(x, z);
-      if (hit) hits++;
-      samples[row * stride + column] = {x, z, hit};
+  samples[0] = project(centerX, centerZ);
+  if (samples[0]) projectedSamples++;
+  for (let ring = 1; ring <= radialSegments; ring++) {
+    const radius = ring / radialSegments;
+    for (let segment = 0; segment < angularSegments; segment++) {
+      const angle = segment / angularSegments * Math.PI * 2;
+      const x = centerX + side * Math.cos(angle) * spec.halfWidthCm * scale * radius;
+      const height = spec.centerHeightCm
+        + Math.sin(angle) * spec.halfHeightCm * radius
+        + (spec.heightCurveCm ?? 0) * Math.cos(angle) * Math.cos(angle) * radius;
+      const z = spec.forkZ + (height - VULVAR_REFERENCE.forkHeightCm) * scale;
+      const sample = project(x, z);
+      samples[1 + (ring - 1) * ringSize + segment] = sample;
+      if (sample) projectedSamples++;
     }
   }
 
-  const validSamples = samples.filter(sample => sample.hit);
-  for (const sample of samples) {
-    if (sample.hit) continue;
-    let nearest = null, nearestDistance = Infinity;
-    for (const candidate of validSamples) {
-      const dx = candidate.x - sample.x, dz = candidate.z - sample.z;
-      const distance = dx * dx + dz * dz;
-      if (distance < nearestDistance) { nearestDistance = distance; nearest = candidate; }
-    }
-    sample.hit = nearest && nearestDistance < 0.04 * 0.04 ? nearest.hit : anchor;
-  }
-  if (!anchor || hits < layerSize * 0.45) {
-    throw new Error('Could not project the ' + spec.name + ' generator onto DDD anterior skin surface.');
+  const valid = samples.filter(Boolean);
+  if (valid.length < layerSize * 0.92) {
+    throw new Error(spec.name + ' projection coverage too low: '
+      + valid.length + '/' + layerSize + ' samples hit DDD skin.');
   }
 
-  const backInset = (spec.backInsetCm ?? 0.025) * scale;
-  const baseLift = (spec.baseLiftCm ?? 0.008) * scale;
+  // Fill only isolated ray misses from a nearby valid sample. Never collapse an
+  // entire row to one anchor; the old fallback was the source of long sliver faces.
+  const maximumFallbackDistance = 0.12 * scale;
+  let fallbackSamples = 0;
+  for (let i = 0; i < samples.length; i++) {
+    if (samples[i]) continue;
+    const ring = i === 0 ? 0 : Math.floor((i - 1) / ringSize) + 1;
+    const segment = i === 0 ? 0 : (i - 1) % ringSize;
+    const angle = segment / angularSegments * Math.PI * 2;
+    const radius = ring / radialSegments;
+    const x = centerX + side * Math.cos(angle) * spec.halfWidthCm * scale * radius;
+    const z = spec.forkZ + (spec.centerHeightCm - VULVAR_REFERENCE.forkHeightCm
+      + Math.sin(angle) * spec.halfHeightCm * radius) * scale;
+    let nearest = null, distance = Infinity;
+    for (const candidate of valid) {
+      const d = candidate.point.distanceToSquared(new Three.Vector3(x, candidate.point.y, z));
+      if (d < distance) { distance = d; nearest = candidate; }
+    }
+    if (!nearest || Math.sqrt(distance) > maximumFallbackDistance) {
+      throw new Error(spec.name + ' has a raycast hole too large to interpolate safely.');
+    }
+    samples[i] = nearest;
+    fallbackSamples++;
+  }
+
   const bulge = (spec.bulgeCm ?? 0) * scale;
-  const depression = (spec.depressionCm ?? 0) * scale;
-  for (let row = 0; row <= rows; row++) {
-    const t = row / rows * 2 - 1;
-    for (let column = 0; column <= columns; column++) {
-      const q = column / columns * 2 - 1;
-      const index = row * stride + column;
-      const hit = samples[index].hit;
-      const radial = Math.max(0, (1 - t * t) * (1 - q * q));
-      const envelope = Math.pow(radial, spec.profilePower ?? 0.72);
-      const offset = baseLift + (bulge - depression) * envelope;
-      hit.point.clone().addScaledVector(hit.normal, offset).toArray(positions, index * 3);
-      hit.point.clone().addScaledVector(hit.normal, -backInset)
-        .toArray(positions, (layerSize + index) * 3);
+  const baseLift = (spec.baseLiftCm ?? 0.012) * scale;
+  const backInset = (spec.backInsetCm ?? 0.035) * scale;
+  const profilePower = spec.profilePower ?? 1.35;
+
+  for (let i = 0; i < layerSize; i++) {
+    const ring = i === 0 ? 0 : Math.floor((i - 1) / ringSize) + 1;
+    const radius = ring / radialSegments;
+    const sample = samples[i];
+    const envelope = Math.pow(Math.max(0, 1 - radius * radius), profilePower);
+    let outwardOffset;
+    if (spec.recess) {
+      const centerLift = (spec.centerLiftCm ?? 0.018) * scale;
+      const rimLift = (spec.rimLiftCm ?? 0.045) * scale;
+      outwardOffset = centerLift * envelope + rimLift * (1 - envelope);
+    } else {
+      outwardOffset = baseLift + bulge * envelope;
     }
+    sample.point.clone().addScaledVector(sample.normal, outwardOffset)
+      .toArray(positions, i * 3);
+    sample.point.clone().addScaledVector(sample.normal, outwardOffset - backInset)
+      .toArray(positions, (layerSize + i) * 3);
   }
 
-  for (let row = 0; row < rows; row++) {
-    for (let column = 0; column < columns; column++) {
-      const a = row * stride + column, b = a + stride, c = b + 1, d = a + 1;
-      indices.push(a, b, c, a, c, d);
-      indices.push(layerSize + a, layerSize + c, layerSize + b,
-        layerSize + a, layerSize + d, layerSize + c);
+  const orient = side < 0 ? -1 : 1;
+  const pushFront = (a, b, c) => {
+    if (orient > 0) indices.push(a, b, c);
+    else indices.push(a, c, b);
+  };
+  const pushBack = (a, b, c) => {
+    if (orient > 0) indices.push(layerSize + a, layerSize + c, layerSize + b);
+    else indices.push(layerSize + a, layerSize + b, layerSize + c);
+  };
+  const ringIndex = (ring, segment) => 1 + (ring - 1) * ringSize + segment % ringSize;
+
+  for (let segment = 0; segment < angularSegments; segment++) {
+    const current = ringIndex(1, segment);
+    const next = ringIndex(1, segment + 1);
+    pushFront(0, next, current);
+    pushBack(0, next, current);
+  }
+  for (let ring = 2; ring <= radialSegments; ring++) {
+    for (let segment = 0; segment < angularSegments; segment++) {
+      const inner = ringIndex(ring - 1, segment);
+      const innerNext = ringIndex(ring - 1, segment + 1);
+      const outer = ringIndex(ring, segment);
+      const outerNext = ringIndex(ring, segment + 1);
+      pushFront(inner, outerNext, outer);
+      pushFront(inner, innerNext, outerNext);
+      pushBack(inner, outerNext, outer);
+      pushBack(inner, innerNext, outerNext);
     }
   }
-  const boundary = [];
-  for (let c = 0; c <= columns; c++) boundary.push(c);
-  for (let r = 1; r <= rows; r++) boundary.push(r * stride + columns);
-  for (let c = columns - 1; c >= 0; c--) boundary.push(rows * stride + c);
-  for (let r = rows - 1; r > 0; r--) boundary.push(r * stride);
-  for (let i = 0; i < boundary.length; i++) {
-    const a = boundary[i], b = boundary[(i + 1) % boundary.length];
+  for (let segment = 0; segment < angularSegments; segment++) {
+    const a = ringIndex(radialSegments, segment);
+    const b = ringIndex(radialSegments, segment + 1);
     indices.push(a, layerSize + a, layerSize + b, a, layerSize + b, b);
   }
 
@@ -160,24 +223,25 @@ function makePatchGeometry(Three, project, scale, spec) {
   geometry.computeBoundingSphere();
   geometry.name = 'Procedural ' + spec.name;
   geometry.userData.procedural = {
-    generator: 'reference-calibrated-anatomical-patch-v1',
-    source: 'sparse FBX morph-target measurements; no source mesh vertices imported',
+    generator: 'reference-calibrated-radial-surface-v2',
+    source: 'sparse FBX morph-target point bounds and displacement magnitudes',
     referenceHeightCm: VULVAR_REFERENCE.statureCm,
     measuredRegion: spec.referenceRegion,
-    projectedSamples: hits,
-    fallbackSamples: layerSize - hits,
-    rows,
-    columns
+    projectedSamples,
+    fallbackSamples,
+    radialSegments,
+    angularSegments,
+    independentSurface: true
   };
   return geometry;
 }
 
 function createPart(Three, group, project, scale, spec) {
-  const geometry = makePatchGeometry(Three, project, scale, spec);
+  const geometry = buildRadialPatch(Three, project, scale, spec);
   const mesh = new Three.Mesh(geometry, spec.material);
   mesh.name = spec.name;
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
+  mesh.castShadow = !spec.recess;
+  mesh.receiveShadow = !spec.recess;
   mesh.frustumCulled = false;
   mesh.renderOrder = spec.renderOrder ?? 2;
   mesh.userData.procedural = geometry.userData.procedural;
@@ -185,89 +249,91 @@ function createPart(Three, group, project, scale, spec) {
   return mesh;
 }
 
-/** Generate the mons pubis from its measured bilateral envelope. */
+/** Broad, softly rounded mons pubis, using the measured bilateral target envelope. */
 export function generateMonsPubis(context, overrides = {}) {
   const {THREE, group, project, scale, forkZ, outerSkin} = context;
   return createPart(THREE, group, project, scale, {
     forkZ, name: 'Mons pubis', referenceRegion: 'monsPubis', material: outerSkin,
-    centerHeightCm: 91.16, halfWidthCm: 1.88, halfHeightCm: 2.29,
-    bulgeCm: 0.20, rows: 24, columns: 22, profilePower: 0.82, ...overrides
+    centerHeightCm: 91.20, halfWidthCm: 3.48, halfHeightCm: 2.43,
+    bulgeCm: 0.266, baseLiftCm: 0.008, profilePower: 1.85,
+    radialSegments: 16, angularSegments: 48, ...overrides
   });
 }
 
-/** Generate one outer labial fold. */
+/** One independently generated, tapered outer labial fold. */
 export function generateLabiaMajora(context, side, overrides = {}) {
   if (side !== -1 && side !== 1) throw new RangeError('Labia majora side must be -1 or +1.');
   const {THREE, group, project, scale, forkZ, outerSkin} = context;
   return createPart(THREE, group, project, scale, {
     forkZ, name: side < 0 ? 'Labia majora left' : 'Labia majora right',
     referenceRegion: 'labiaMajora', material: outerSkin, side,
-    centerXCm: 0.84, centerHeightCm: 89.03, halfWidthCm: 0.84, halfHeightCm: 0.46,
-    bulgeCm: 0.16, rows: 16, columns: 12, profilePower: 0.66, ...overrides
+    centerXCm: 0.86, centerHeightCm: 89.17, halfWidthCm: 0.86, halfHeightCm: 0.71,
+    bulgeCm: 0.197, baseLiftCm: 0.010, profilePower: 1.18,
+    radialSegments: 18, angularSegments: 40, ...overrides
   });
 }
 
-/** Generate one inner labial fold. */
+/** One independently generated, narrow inner labial fold. */
 export function generateLabiaMinora(context, side, overrides = {}) {
   if (side !== -1 && side !== 1) throw new RangeError('Labia minora side must be -1 or +1.');
   const {THREE, group, project, scale, forkZ, innerSkin} = context;
   return createPart(THREE, group, project, scale, {
     forkZ, name: side < 0 ? 'Labia minora left' : 'Labia minora right',
     referenceRegion: 'labiaMinora', material: innerSkin, side,
-    centerXCm: 0.30, centerHeightCm: 88.78, halfWidthCm: 0.30, halfHeightCm: 0.31,
-    bulgeCm: 0.24, rows: 18, columns: 10, profilePower: 0.62, baseLiftCm: 0.012,
-    ...overrides
+    centerXCm: 0.33, centerHeightCm: 88.83, halfWidthCm: 0.34, halfHeightCm: 0.40,
+    bulgeCm: 0.56, baseLiftCm: 0.012, profilePower: 1.25,
+    radialSegments: 16, angularSegments: 36, ...overrides
   });
 }
 
-/** Generate the clitoral hood as an independent tapered cap. */
+/** Tapered clitoral hood surface, shaped by the reference depth and length targets. */
 export function generateClitoralHood(context, overrides = {}) {
   const {THREE, group, project, scale, forkZ, outerSkin} = context;
   return createPart(THREE, group, project, scale, {
     forkZ, name: 'Clitoral hood', referenceRegion: 'clitoralHood', material: outerSkin,
-    centerHeightCm: 89.45, halfWidthCm: 0.58, halfHeightCm: 0.82,
-    bulgeCm: 0.29, rows: 20, columns: 14, profilePower: 0.82, baseLiftCm: 0.01,
-    ...overrides
+    centerHeightCm: 89.38, halfWidthCm: 0.90, halfHeightCm: 0.82,
+    bulgeCm: 0.56, baseLiftCm: 0.009, profilePower: 1.55,
+    radialSegments: 18, angularSegments: 40, ...overrides
   });
 }
 
-/** Generate the glans as a distinct shallow surface detail. */
+/** Distinct shallow glans form. */
 export function generateClitoris(context, overrides = {}) {
   const {THREE, group, project, scale, forkZ, innerSkin} = context;
   return createPart(THREE, group, project, scale, {
     forkZ, name: 'Clitoris', referenceRegion: 'clitoris', material: innerSkin,
-    centerHeightCm: 88.98, halfWidthCm: 0.11, halfHeightCm: 0.07,
-    bulgeCm: 0.079, rows: 10, columns: 8, profilePower: 0.5, baseLiftCm: 0.01,
-    ...overrides
+    centerHeightCm: 88.96, halfWidthCm: 0.15, halfHeightCm: 0.11,
+    bulgeCm: 0.079, baseLiftCm: 0.014, profilePower: 1.1,
+    radialSegments: 10, angularSegments: 28, ...overrides
   });
 }
 
-/** Generate the urethral meatus as a subtle inset marker. */
+/** Small meatal feature, kept separate from the surrounding vestibular surface. */
 export function generateUrethralMeatus(context, overrides = {}) {
   const {THREE, group, project, scale, forkZ, insetMaterial} = context;
   return createPart(THREE, group, project, scale, {
     forkZ, name: 'Urethral meatus', referenceRegion: 'urethralMeatus', material: insetMaterial,
-    centerHeightCm: 89.25, halfWidthCm: 0.09, halfHeightCm: 0.085,
-    depressionCm: 0.025, rows: 10, columns: 8, profilePower: 0.48, renderOrder: 3,
-    ...overrides
+    centerHeightCm: 89.30, halfWidthCm: 0.11, halfHeightCm: 0.12,
+    recess: true, centerLiftCm: 0.016, rimLiftCm: 0.046,
+    radialSegments: 10, angularSegments: 28, renderOrder: 3, ...overrides
   });
 }
 
-/** Generate the vestibular opening as a recessed surface, not a tunnel. */
+/** Small recessed vestibular opening, not a broad rectangular dark overlay. */
 export function generateVaginalOpening(context, overrides = {}) {
   const {THREE, group, project, scale, forkZ, openingMaterial} = context;
   return createPart(THREE, group, project, scale, {
     forkZ, name: 'Vaginal opening', referenceRegion: 'vaginalOpening', material: openingMaterial,
-    centerHeightCm: 89.16, halfWidthCm: 0.32, halfHeightCm: 0.31,
-    depressionCm: 0.045, rows: 18, columns: 10, profilePower: 0.54, renderOrder: 3,
-    ...overrides
+    centerHeightCm: 89.24, halfWidthCm: 0.27, halfHeightCm: 0.37,
+    recess: true, centerLiftCm: 0.012, rimLiftCm: 0.038,
+    radialSegments: 12, angularSegments: 32, renderOrder: 3, ...overrides
   });
 }
 
 /**
- * Attach nine independently generated surface parts. The returned group is not
- * inserted into body.meshes, so rest-skin, garment fitting, and XPBD inputs stay
- * unchanged. All parts are projected onto the body instance provided by DDD.
+ * Attach seven generator families (nine meshes) without changing the base
+ * geometry arrays. The generated group is deliberately not inserted into
+ * body.meshes, preserving garment and XPBD rest-surface selection.
  */
 export function createVulvarAnatomy({THREE: Three, bodyGroup, body, material}) {
   if (!Three || !bodyGroup || !body?.bridgeMesh?.geometry || !Array.isArray(body.meshes) || !material) {
@@ -286,15 +352,22 @@ export function createVulvarAnatomy({THREE: Three, bodyGroup, body, material}) {
 
   const outerSkin = material;
   const innerSkin = material.clone();
-  if (innerSkin.color) innerSkin.color.multiplyScalar(0.94);
+  if (innerSkin.color) innerSkin.color.multiplyScalar(0.965);
   innerSkin.side = Three.DoubleSide;
   const insetMaterial = new Three.MeshPhysicalMaterial({
-    color: new Three.Color(0x76575b), roughness: 0.9, metalness: 0, clearcoat: 0, side: Three.DoubleSide
+    color: new Three.Color(0x946f76), roughness: 0.94, metalness: 0,
+    transparent: true, opacity: 0.58, depthWrite: false, side: Three.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: -1
   });
   const openingMaterial = new Three.MeshPhysicalMaterial({
-    color: new Three.Color(0x4f393d), roughness: 0.96, metalness: 0, clearcoat: 0, side: Three.DoubleSide
+    color: new Three.Color(0x805b63), roughness: 0.96, metalness: 0,
+    transparent: true, opacity: 0.46, depthWrite: false, side: Three.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: -1
   });
-  const context = {THREE: Three, group, project, scale, forkZ, outerSkin, innerSkin, insetMaterial, openingMaterial};
+  const context = {
+    THREE: Three, group, project, scale, forkZ,
+    outerSkin, innerSkin, insetMaterial, openingMaterial
+  };
   const parts = [];
   try {
     parts.push(generateMonsPubis(context));
@@ -303,7 +376,10 @@ export function createVulvarAnatomy({THREE: Three, bodyGroup, body, material}) {
     parts.push(generateClitoralHood(context), generateClitoris(context));
     parts.push(generateUrethralMeatus(context), generateVaginalOpening(context));
   } catch (error) {
-    for (const part of parts) { part.removeFromParent(); part.geometry.dispose(); }
+    for (const part of parts) {
+      part.removeFromParent();
+      part.geometry.dispose();
+    }
     group.removeFromParent();
     project.dispose();
     innerSkin.dispose();
@@ -314,7 +390,17 @@ export function createVulvarAnatomy({THREE: Three, bodyGroup, body, material}) {
   project.dispose();
   let disposed = false;
   return {
-    group, parts, partNames: parts.map(part => part.name), reference: VULVAR_REFERENCE, forkZ, scale,
+    group,
+    parts,
+    partNames: parts.map(part => part.name),
+    reference: VULVAR_REFERENCE,
+    forkZ,
+    scale,
+    projection: parts.map(part => ({
+      name: part.name,
+      projected: part.userData.procedural.projectedSamples,
+      fallback: part.userData.procedural.fallbackSamples
+    })),
     setVisible(visible) { group.visible = Boolean(visible); },
     dispose() {
       if (disposed) return;

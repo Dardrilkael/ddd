@@ -1,37 +1,39 @@
 # Reference-calibrated procedural external anatomy
 
-## Integration approach
+## Construction
 
-This is an add-on to DDD's table-driven fitting surface. It does not replace or edit the body mesh. It creates nine separate meshes: mons pubis, left and right labia majora, left and right labia minora, clitoral hood, clitoris, urethral meatus, and vaginal opening.
+The reference FBX is not loaded by the application. Its sparse shape Geometry nodes are used as a measurement source. DDD creates nine new meshes procedurally: mons pubis, paired labia majora, paired labia minora, clitoral hood, clitoris, urethral meatus, and vaginal opening.
 
-Each component has its own exported generator and parametric envelope. Samples are ray-projected onto the current DDD anterior skin and the resulting raised or recessed shape is built in DDD coordinates. The FBX control points, faces, UVs, normals, and blend-shape arrays are not loaded by the application. The original FBX is not committed.
+Each mesh is generated as a closed radial surface patch, not a collapsed rectangular grid. It is projected onto the DDD skin along the anterior direction, with a curved radial profile and a closed back/rim. The two sides use mirrored winding. Failed ray samples are interpolated only locally; an entire failed row is never collapsed to one anchor point.
+
+The generated parts are not added to body.meshes and do not alter body.geometry, legMeshes or bridgeMesh. The XPBD and garment systems therefore continue to use DDD's original body surfaces.
 
 ## FBX analysis
 
-The source is a binary FBX 7400 file exported by Blender's FBX IO 2.79. Its G3F body contains 22,008 control points and 86,224 polygon-vertex indices. The body transform is -90 degrees about X with a 100x object scale; measurements were evaluated in centimetres at a 180 cm reference stature.
+The source is a binary FBX 7400 file exported by Blender's FBX IO 2.79. The base Genesis 3 Female mesh contains 22,008 control points and 86,224 polygon-vertex indices. Its model transform is a -90 degree X rotation and 100x uniform scale. Measurements below use the model-space result in centimetres: X is lateral, Y is height, and Z is front/back depth.
 
-The genital Geometry nodes are sparse shape targets, not standalone submeshes. Their Indexes reference control points on the base body and Vertices carry the associated shape displacement. The analysis follows the BlendShapeChannel connections and measures the associated base points. For the reported region bounds, unrelated points are filtered with a central pelvic window (|X| < 8 cm, height 83–98 cm, anterior depth -2–13 cm) and displacements below 0.01 cm are excluded.
+The shape Geometry nodes are sparse blend-shape deltas. Their Indexes select points on the G3F base mesh; their Vertices arrays are displacement vectors, not a replacement mesh. The measurements below report the base-point envelopes selected by each target and the largest displacement-vector magnitude after the FBX transform. Bounds are filtered to the pelvic window (|X| < 15 cm, height 75–104 cm, |depth| < 18 cm).
 
-| Generated part | FBX active-point envelope (X / height, cm) | Shape targets |
-|---|---:|---|
-| Mons pubis | X -1.88…1.88; height 88.86…93.45 | PBMGensMonsPubisAdjustment |
-| Labia majora (pair) | X -1.68…1.68; height 88.57…89.49 | PBMGensLabiaMajoraSize, Shape1, pull targets |
-| Labia minora (pair) | X -0.60…0.65; height 88.46…89.09 | PBMGensLabiaMinoraSize, Shape1/2/3, thickness and pull targets |
-| Clitoral hood | X -0.58…0.58; height 88.63…90.28 | PBMGensClitoralHoodSize, depth and length |
-| Clitoris | X -0.11…0.11; height 88.91…89.04 | PBMGensGlansClitorisSize, expose target |
-| Urethral meatus | X -0.09…0.12; height 89.08…89.45 | PBMGensUrethraOpen, PBMGensUrethraDepth |
-| Vaginal opening | X -0.32…0.31; height 88.85…89.47 | PBMGensVaginaOpeningPosition, PBMGensOpen, PBMGensClosure |
+| Generator | Active base-point envelope (cm) | Relevant target(s) and peak displacement |
+|---|---|---|
+| Mons pubis | X -3.48…3.48; height 88.76…93.63 | PBMGensMonsPubisAdjustment: 0.266 cm |
+| Labia majora, pair | X -1.92…1.92; height 88.46…89.88 | PBMGensLabiaMajoraSize: 0.145 cm; Shape1/2: 0.197 cm |
+| Labia minora, pair | X -0.66…0.73; height 88.42…89.29 | Size: 0.378 cm; Shape1: 0.651 cm; Shape2: 0.692 cm; Shape3: 0.571 cm |
+| Clitoral hood | X -0.92…0.88; height 88.42…90.34 | HoodDepth: 0.703 cm; HoodLength: 0.717 cm |
+| Clitoris | X -0.15…0.15; height 88.85…89.07 | GlansClitorisSize: 0.079 cm; GlansClitorisExpose: 0.145 cm |
+| Urethral meatus | X -0.66…0.27; height 88.97…89.45 | UrethraOpen: 0.149 cm; UrethraDepth: 1.190 cm |
+| Vaginal opening | X -0.92…1.40; height 88.79…89.75 | VaginaOpeningPosition: 0.442 cm; Closure: 0.572 cm |
 
-These are active target-region bounds, not a claim that every point in a bound is a separate surface. Morph displacement amplitudes also inform each generated profile's depth scale. Measured target maxima include about 0.266 cm for mons adjustment, 0.197 cm for a major-labia shape, 0.692 cm for a minora shape, 0.703 cm for hood depth, and 0.079 cm for glans size.
+Several targets such as PBMGensOpen/Open1 and the labia pull controls affect a wider surrounding region. They inform the envelope and placement; they are not treated as separate surface objects. The peak values are maximum control-point displacements, not all-purpose thickness values.
 
-## Alignment and runtime fitting
+## DDD alignment
 
-The 180 cm source stature is normalized to BODY_REFERENCE_FRAME.stature (7.68 DDD units). The lower Z bound of DDD's existing bridge geometry supplies the local fork anchor. The 86.6 cm source fork height is an alignment estimate, not a copied FBX coordinate. Each sample is projected against the DDD body surface, so the generated part follows DDD's actual front/back depth and surface normal instead of reusing the reference model's coordinates.
+The FBX's 180 cm reference stature is normalized to BODY_REFERENCE_FRAME.stature (7.68 DDD units). The local crotch fork is anchored to the existing DDD bridge geometry's lower height bound. Each sample is projected onto the actual DDD anterior surface, so depth and curvature follow the current body rather than the FBX's absolute coordinates.
 
-The body factory exposes the result as body.vulvarAnatomy. From the browser console, use window.__FABRIC_APP__.body.vulvarAnatomy.setVisible(false) to hide it, or pass true to show it. The parts are not added to body.meshes, preserving the existing garment and soft-skin rest-mesh selection.
+The runtime API is body.vulvarAnatomy. Its nine generated meshes can be hidden with window.__FABRIC_APP__.body.vulvarAnatomy.setVisible(false). The original FBX is not committed.
 
-## Validation and limitation
+## Validation
 
-npm run test:vulvar-anatomy checks that nine parts are separate, indexed, finite, surface-projected, left/right placed, and support visibility/disposal. npm run check:syntax includes the new module and test. npm test includes the regression.
+npm run test:vulvar-anatomy checks independent closed radial meshes, finite positions, non-degenerate triangles, bilateral placement, projection coverage, visibility, and disposal. npm run check:syntax includes the generator and test. The repository CI runs the anatomy regression before the existing geometry and simulation tests.
 
-This is a measurement-driven procedural reconstruction, not a vertex-identical clone. DDD's body differs from the FBX source; a final visual comparison in the running studio remains necessary to fine-tune profile strengths and offsets. Each generator accepts overrides so this calibration can be performed per part without altering the base body.
+This is a procedural reconstruction from measured point envelopes and morph magnitudes, not a vertex-identical clone. Fine shape matching still requires the generated body to be rendered side by side with the source reference at the same camera and pose.
