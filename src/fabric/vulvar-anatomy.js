@@ -89,7 +89,8 @@ function makePatchGeometry(Three, project, scale, spec) {
     const t = row / rows * 2 - 1;
     for (let column = 0; column <= columns; column++) {
       const q = column / columns * 2 - 1;
-      const x = (baseX + side * q * spec.halfWidthCm) * scale;
+      const widthTaper = Math.sqrt(Math.max(0, 1 - t * t));
+      const x = (baseX + side * q * spec.halfWidthCm * widthTaper) * scale;
       const heightCm = spec.centerHeightCm + t * spec.halfHeightCm
         + (spec.heightCurveCm ?? 0) * q * q;
       const z = spec.forkZ + (heightCm - VULVAR_REFERENCE.forkHeightCm) * scale;
@@ -171,7 +172,7 @@ function makePatchGeometry(Three, project, scale, spec) {
   return geometry;
 }
 
-function createPart(Three, group, project, scale, spec) {
+function createPart(THREE, group, project, scale, spec) {
   const geometry = makePatchGeometry(Three, project, scale, spec);
   const mesh = new Three.Mesh(geometry, spec.material);
   mesh.name = spec.name;
@@ -222,7 +223,7 @@ export function generateLabiaMinora(context, side, overrides = {}) {
 /** Generate the clitoral hood as an independent tapered cap. */
 export function generateClitoralHood(context, overrides = {}) {
   const {THREE, group, project, scale, forkZ, outerSkin} = context;
-  return createPart(Three, group, project, scale, {
+  return createPart(THREE, group, project, scale, {
     forkZ, name: 'Clitoral hood', referenceRegion: 'clitoralHood', material: outerSkin,
     centerHeightCm: 89.45, halfWidthCm: 0.58, halfHeightCm: 0.82,
     bulgeCm: 0.29, rows: 20, columns: 14, profilePower: 0.82, baseLiftCm: 0.01,
@@ -233,7 +234,7 @@ export function generateClitoralHood(context, overrides = {}) {
 /** Generate the glans as a distinct shallow surface detail. */
 export function generateClitoris(context, overrides = {}) {
   const {THREE, group, project, scale, forkZ, innerSkin} = context;
-  return createPart(Three, group, project, scale, {
+  return createPart(THREE, group, project, scale, {
     forkZ, name: 'Clitoris', referenceRegion: 'clitoris', material: innerSkin,
     centerHeightCm: 88.98, halfWidthCm: 0.11, halfHeightCm: 0.07,
     bulgeCm: 0.079, rows: 10, columns: 8, profilePower: 0.5, baseLiftCm: 0.01,
@@ -244,7 +245,7 @@ export function generateClitoris(context, overrides = {}) {
 /** Generate the urethral meatus as a subtle inset marker. */
 export function generateUrethralMeatus(context, overrides = {}) {
   const {THREE, group, project, scale, forkZ, insetMaterial} = context;
-  return createPart(Three, group, project, scale, {
+  return createPart(THREE, group, project, scale, {
     forkZ, name: 'Urethral meatus', referenceRegion: 'urethralMeatus', material: insetMaterial,
     centerHeightCm: 89.25, halfWidthCm: 0.09, halfHeightCm: 0.085,
     depressionCm: 0.025, rows: 10, columns: 8, profilePower: 0.48, renderOrder: 3,
@@ -255,7 +256,7 @@ export function generateUrethralMeatus(context, overrides = {}) {
 /** Generate the vestibular opening as a recessed surface, not a tunnel. */
 export function generateVaginalOpening(context, overrides = {}) {
   const {THREE, group, project, scale, forkZ, openingMaterial} = context;
-  return createPart(Three, group, project, scale, {
+  return createPart(THREE, group, project, scale, {
     forkZ, name: 'Vaginal opening', referenceRegion: 'vaginalOpening', material: openingMaterial,
     centerHeightCm: 89.16, halfWidthCm: 0.32, halfHeightCm: 0.31,
     depressionCm: 0.045, rows: 18, columns: 10, profilePower: 0.54, renderOrder: 3,
