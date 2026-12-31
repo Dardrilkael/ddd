@@ -100,7 +100,7 @@ const gapBody = {
   evaluator: {
     surface(u, v, side) {
       const medialU = 0.5 - side / 8;
-      const lateral = 0.08 + Math.abs(u - medialU) * 2.56;
+      const lateral = 0.08 + side * (u - medialU) * 2.56;
       const height = v * 3.92;
       const depth = 0.12 + 0.025 * Math.cos((u - 0.5) * Math.PI * 2);
       return new THREE.Vector3(side * lateral, height, depth);
