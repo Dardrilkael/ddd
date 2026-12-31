@@ -1056,7 +1056,7 @@ export function createSoftSkin({
   // Volume parts: tetrahedral layers that override the vertices they cover, each
   // switched on its own. mu is shear stiffness; depth and fade are scene units.
   const VOLUME_PARTS = {
-    breast: {breasts: true, mu: 600, shell: 8, lift: 0.4, stiffVolume: 6, drag: 5, fade: 0.25},
+    breast: {breasts: true, mu: 1500, shell: 8, lift: 0.4, stiffVolume: 6, drag: 5, fade: 0.25},
     abdomen: {regions: ['abdomen', 'waist'], forward: 1, nu: 8, nv: 7, nw: 2, depth: 0.18, mu: 330, drag: 7, fade: 0.12},
     bust: {regions: ['bust'], sides: true, forward: 1, nu: 4, nv: 4, nw: 2, depth: 0.25, mu: 100, drag: 5, fade: 0.18},
     buttocks: {regions: ['hips', 'back'], sides: true, forward: -1, above: 0.46, below: 0.575, nu: 5, nv: 5, nw: 2, depth: 0.2, mu: 400, drag: 7, fade: 0.14},
