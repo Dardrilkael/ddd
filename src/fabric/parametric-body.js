@@ -33,8 +33,8 @@ const MEDIAL_GAP_PROFILE_CM = Object.freeze([
   [8, 4.47], [8.5, 5.3]
 ]);
 
-// Scan-derived anterior front-center carry for the inner-thigh bridge.
-// Columns: height above the model's lower-center junction (cm), anterior carry (cm).
+// Scan-derived anterior frontCenterTransition carry for the inner-thigh bridge.
+// Columns: height above the model's lowerCenter fork (cm), anterior carry (cm).
 // Digitized from the per-part profile residuals against the bilateral-average
 // reference scan: the inner-bridge cells at 0.125-1.125 cm lateral, heights
 // -21.25 to -18.75 cm, sit 2.7 to 0.6 cm behind the reference while the leg
@@ -46,12 +46,12 @@ const FRONT_CENTER_CARRY_PROFILE_CM = Object.freeze([
   [1.60, 0.49], [2.10, 0.20], [2.60, 0.02], [3.10, 0]
 ]);
 
-// Anatomical rear pelvic detail for the bridge's rear band. The per-part
+// Anatomical rearPelvic detail for the bridge's rear band. The per-part
 // reference profiles measure only the anterior surface, so unlike the
-// front-center carry these carry no scan-derived residual: they encode the
-// bilateral-average rear pelvic transition the plain chord strip was missing — the
-// rear pelvic center mound just behind the fork, its flanking rearPelvic
-// hollows, the ischioposterior recesses around the posterior transition, and a
+// frontCenterTransition carry these carry no scan-derived residual: they encode the
+// bilateral-average perineum the plain chord strip was missing — the
+// rearPelvic body mound just behind the fork, its flanking rearPelvic
+// hollows, the ischioanal recesses around the posterior transition, and a
 // faint posterior centerlineSeam line. All positions are physical: `arc` is the
 // distance (cm) behind the fork pole along the strip's section centres,
 // `lateral` the signed distance (cm) from the midline; amplitudes stay at
@@ -700,7 +700,7 @@ function createEvaluator(config) {
       }
     }
 
-    // Match the measured opening below the lower-center junction. Compute the existing
+    // Match the measured opening below the lowerCenter fork. Compute the existing
     // medial-front boundary once per height, then move the paired leg surfaces
     // symmetrically so the bridge receives the same evaluator positions.
     if (!skipGapCorrection && sourceHeight <= lowerFoldHeight) {
@@ -839,8 +839,8 @@ function createLegGeometry(Three, evaluator, side) {
     outerMedialFoldAmplitudeMeters: 0.0028,
     outerMedialFoldCenterMetersFromMidline: [0.017, 0.0178],
     outerMedialFoldSigmaMeters: 0.0102,
-    intermedialSulcusDepthMeters: 0.00085,
-    intermedialSulcusCenterMetersFromMidline: [0.0087, 0.0095]
+    medialGrooveDepthMeters: 0.00085,
+    medialGrooveCenterMetersFromMidline: [0.0087, 0.0095]
   };
   return geometry;
 }
@@ -1758,14 +1758,14 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   }
   for (let row = startRow + 1; row <= mirrorRow; row++) sections.push(edge(-ANGULAR_LIMIT, row));
 
-  // The lower-center junction is the lowest bridge section. The front-center carry profile
+  // The lowerCenter fork is the lowest bridge section. The frontCenterTransition carry profile
   // is anchored to it, so the table stays in physical centimetres above the
   // fork even if the leg-opening tables are later refitted.
   const forkHeight = sections.reduce(
     (minimum, section) => Math.min(minimum, section.height), Infinity);
   // Signed arc position around the fork pole for every section: negative along
   // the anterior strip (front wedge rows and front under-arc), zero at the
-  // pole, positive through the rear pelvic band.
+  // pole, positive through the rearPelvic rear.
   const sectionFrontArc = sections.map(section =>
     Math.atan2(Math.sin(section.angle - Math.PI), Math.cos(section.angle - Math.PI)));
   // Per-section carry magnitude: the measured height profile gated to the
@@ -1807,7 +1807,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   // blurred across sections (the chain is row-quantised, same treatment as
   // the carry), then masked rear-only — exactly zero through the pole and
   // the whole anterior strip — and trimmed past the posterior transition so the
-  // detail is confined to the rear pelvic transition, not merely asymptotic there.
+  // detail is confined to the perineum, not merely asymptotic there.
   const rearPelvicWindows = sections.map((section, row) => {
     const arc = sectionRearArcCm[row];
     return {
@@ -1832,9 +1832,9 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   });
   const sectionDomeCm = blurRearPelvicWindow('dome');
   const sectionRearPelvicHollowCm = blurRearPelvicWindow('hollows');
-  const sectionIschioposteriorFossaCm = blurRearPelvicWindow('fossae');
-  const sectionPosteriorDipCm = blurRearPelvicWindow('posteriorDip');
-  const sectionCenterline seamCm = blurRearPelvicWindow('centerlineSeam');
+  const sectionIschioanalFossaCm = blurRearPelvicWindow('fossae');
+  const sectionAnalDipCm = blurRearPelvicWindow('posteriorDip');
+  const sectionCenterlineSeamCm = blurRearPelvicWindow('centerlineSeam');
 
   // The raw bulge direction flips hard where the strip turns from the
   // under-arc onto the rear wall: the boundary-tangent perpendicular
@@ -1859,19 +1859,19 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   let maximumAddedContourDisplacement = 0;
   let maximumCentralBlendDisplacement = 0;
   let maximumLocalizedFeatureDisplacement = 0;
-  let maximumCenter grooveDisplacement = 0;
-  let maximumAnterior surfaceFoldDisplacement = 0;
-  let maximumOuterMedialFoldDisplacement = 0;
-  let maximumInnerMedialFoldDisplacement = 0;
-  let maximumIntermedialSulcusDepth = 0;
-  let maximumFront-center transitionCarryDisplacement = 0;
+  let maximumCenterGrooveDisplacement = 0;
+  let maximumVulvarFoldDisplacement = 0;
+  let maximumOuterLabiaDisplacement = 0;
+  let maximumInnerLabiaDisplacement = 0;
+  let maximumInterlabialSulcusDepth = 0;
+  let maximumFrontCenterTransitionCarryDisplacement = 0;
   let maximumRearPelvicReliefDisplacement = 0;
   const bridgeColumns = BRIDGE_TRANSVERSE_SEGMENTS + 1;
   const contourOffsets = new Float32Array(bridgeColumns * sections.length);
   const centralBlendOffsets = new Float32Array(bridgeColumns * sections.length);
   const localizedFeatureOffsets = new Float32Array(bridgeColumns * sections.length);
   const centerGrooveOffsets = new Float32Array(bridgeColumns * sections.length);
-  const anteriorSurfaceFoldOffsets = new Float32Array(bridgeColumns * sections.length);
+  const anteriorFoldOffsets = new Float32Array(bridgeColumns * sections.length);
   const outerMedialFoldOffsets = new Float32Array(bridgeColumns * sections.length);
   const innerMedialFoldOffsets = new Float32Array(bridgeColumns * sections.length);
   const medialGrooveOffsets = new Float32Array(bridgeColumns * sections.length);
@@ -1944,7 +1944,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     // non-zero values are now recorded on the paired leg geometries.
     const outerMedialFoldOffset = 0;
     const medialGrooveOffset = 0;
-    const anteriorSurfaceFoldOffset = innerMedialFoldOffset;
+    const anteriorFoldOffset = innerMedialFoldOffset;
     const ischialWindow = gaussian(s.height, 3.62, 0.13);
     const ischialBumps = gaussian(u, 0.14, 0.09) + gaussian(u, 0.86, 0.09);
     const ischialFeature = edgeEnvelope * (0.003 * SCENE_UNITS_PER_METER) * ischialWindow * ischialBumps;
@@ -1953,55 +1953,55 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     // full-height offsets on a near-zero width fold the end rows over.
     const taper = smooth(0, 0.14, s.width);
     const localizedFeatureOffset = taper * ischialFeature;
-    const taperedCenter grooveOffset = taper * centerGrooveOffset;
-    const taperedAnterior surfaceFoldOffset = taper * anteriorSurfaceFoldOffset;
+    const taperedCenterGrooveOffset = taper * centerGrooveOffset;
+    const taperedVulvarFoldOffset = taper * anteriorFoldOffset;
     const addedContourDisplacement = taper * (edgeEnvelope * surfaceContour
-      + centralBlendOffset + centerGrooveOffset + anteriorSurfaceFoldOffset) + localizedFeatureOffset;
+      + centralBlendOffset + centerGrooveOffset + anteriorFoldOffset) + localizedFeatureOffset;
     const column = Math.round(u * BRIDGE_TRANSVERSE_SEGMENTS);
     const offsetIndex = row * bridgeColumns + column;
     contourOffsets[offsetIndex] = addedContourDisplacement;
     centralBlendOffsets[offsetIndex] = taper * centralBlendOffset;
     localizedFeatureOffsets[offsetIndex] = localizedFeatureOffset;
-    centerGrooveOffsets[offsetIndex] = taperedCenter grooveOffset;
+    centerGrooveOffsets[offsetIndex] = taperedCenterGrooveOffset;
     maximumAddedContourDisplacement = Math.max(
       maximumAddedContourDisplacement, Math.abs(addedContourDisplacement));
     maximumCentralBlendDisplacement = Math.max(
       maximumCentralBlendDisplacement, Math.abs(taper * centralBlendOffset));
     maximumLocalizedFeatureDisplacement = Math.max(
       maximumLocalizedFeatureDisplacement, Math.abs(localizedFeatureOffset));
-    maximumCenter grooveDisplacement = Math.max(
-      maximumCenter grooveDisplacement, Math.abs(taperedCenter grooveOffset));
-    anteriorSurfaceFoldOffsets[offsetIndex] = taperedAnterior surfaceFoldOffset;
+    maximumCenterGrooveDisplacement = Math.max(
+      maximumCenterGrooveDisplacement, Math.abs(taperedCenterGrooveOffset));
+    anteriorFoldOffsets[offsetIndex] = taperedVulvarFoldOffset;
     outerMedialFoldOffsets[offsetIndex] = outerMedialFoldOffset * taper;
     innerMedialFoldOffsets[offsetIndex] = innerMedialFoldOffset * taper;
     medialGrooveOffsets[offsetIndex] = medialGrooveOffset * taper;
-    maximumAnterior surfaceFoldDisplacement = Math.max(
-      maximumAnterior surfaceFoldDisplacement, Math.abs(taperedAnterior surfaceFoldOffset));
-    maximumOuterMedialFoldDisplacement = Math.max(
-      maximumOuterMedialFoldDisplacement, outerMedialFoldOffset * taper);
-    maximumInnerMedialFoldDisplacement = Math.max(
-      maximumInnerMedialFoldDisplacement, innerMedialFoldOffset * taper);
-    maximumIntermedialSulcusDepth = Math.max(
-      maximumIntermedialSulcusDepth, Math.abs(medialGrooveOffset * taper));
+    maximumVulvarFoldDisplacement = Math.max(
+      maximumVulvarFoldDisplacement, Math.abs(taperedVulvarFoldOffset));
+    maximumOuterLabiaDisplacement = Math.max(
+      maximumOuterLabiaDisplacement, outerMedialFoldOffset * taper);
+    maximumInnerLabiaDisplacement = Math.max(
+      maximumInnerLabiaDisplacement, innerMedialFoldOffset * taper);
+    maximumInterlabialSulcusDepth = Math.max(
+      maximumInterlabialSulcusDepth, Math.abs(medialGrooveOffset * taper));
 
-    // Scan-derived anterior front-center carry. The averaged reference keeps a
+    // Scan-derived anterior frontCenterTransition carry. The averaged reference keeps a
     // nearly flat anterior surface across the fork, while the plain
     // chord-plus-bulge strip hangs 1-2.8 cm behind it between the attachment
     // edges. Carry the anterior rows forward by the measured profile instead
     // of scaling the bulge: the offset vanishes at both attachment edges (the
     // seam vertices must stay on the legs) and fades through the fork pole
-    // into the rear pelvic band, so the frontCenterTransition folds instead of spiking.
+    // into the rearPelvic rear, so the frontCenterTransition folds instead of spiking.
     // The wide arc*arc fade and the width limit matter: a short fade next to
     // the seam built a wall that showed as a jagged flap while walking. The
     // carry therefore reaches only about half of the profile value.
     const frontCenterCarryOffset = smoothedSectionCarryCm[row] * REFERENCE_CM
       * arc * arc * clamp(s.width / 0.20, 0, 1);
     frontCenterCarryOffsets[offsetIndex] = frontCenterCarryOffset;
-    maximumFront-center transitionCarryDisplacement = Math.max(
-      maximumFront-center transitionCarryDisplacement, Math.abs(frontCenterCarryOffset));
+    maximumFrontCenterTransitionCarryDisplacement = Math.max(
+      maximumFrontCenterTransitionCarryDisplacement, Math.abs(frontCenterCarryOffset));
 
-    // Anatomical rear pelvic detail on the rear band: rear pelvic center mound,
-    // flanking paired rear recesses, ischioposterior recesses and a faint posterior
+    // Anatomical rearPelvic detail on the rear band: rearPelvic body mound,
+    // flanking rearPelvic hollows, ischioanal recesses and a faint posterior
     // centerlineSeam line over the posterior-transition dip, displacing along the
     // section's own outward direction (which matches the rendered mesh
     // normal) exactly like the bow so the strip stays smooth. Signed
@@ -2015,10 +2015,10 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
       sectionDomeCm[row] * gaussian(signedLateralCm, 0, REAR_PELVIC_DETAIL_CM.dome.lateralWidth)
       + sectionRearPelvicHollowCm[row]
         * pairedLateral(REAR_PELVIC_DETAIL_CM.pairedRearRecesses.lateral, REAR_PELVIC_DETAIL_CM.pairedRearRecesses.lateralWidth)
-      + sectionIschioposteriorFossaCm[row]
+      + sectionIschioanalFossaCm[row]
         * pairedLateral(REAR_PELVIC_DETAIL_CM.outerRearRecesses.lateral, REAR_PELVIC_DETAIL_CM.outerRearRecesses.lateralWidth)
-      + sectionPosteriorDipCm[row] * gaussian(signedLateralCm, 0, REAR_PELVIC_DETAIL_CM.posteriorDip.lateralWidth)
-      + sectionCenterline seamCm[row] * gaussian(signedLateralCm, 0, REAR_PELVIC_DETAIL_CM.centerlineSeam.lateralWidth)
+      + sectionAnalDipCm[row] * gaussian(signedLateralCm, 0, REAR_PELVIC_DETAIL_CM.posteriorDip.lateralWidth)
+      + sectionCenterlineSeamCm[row] * gaussian(signedLateralCm, 0, REAR_PELVIC_DETAIL_CM.centerlineSeam.lateralWidth)
     );
     rearPelvicOffsets[offsetIndex] = rearPelvicRelief;
     maximumRearPelvicReliefDisplacement = Math.max(
@@ -2037,7 +2037,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   geometry.setAttribute('centralBlendOffset', new Three.BufferAttribute(centralBlendOffsets, 1));
   geometry.setAttribute('localizedFeatureOffset', new Three.BufferAttribute(localizedFeatureOffsets, 1));
   geometry.setAttribute('centerGrooveOffset', new Three.BufferAttribute(centerGrooveOffsets, 1));
-  geometry.setAttribute('anteriorSurfaceFoldOffset', new Three.BufferAttribute(anteriorSurfaceFoldOffsets, 1));
+  geometry.setAttribute('anteriorFoldOffset', new Three.BufferAttribute(anteriorFoldOffsets, 1));
   geometry.setAttribute('outerMedialFoldOffset', new Three.BufferAttribute(outerMedialFoldOffsets, 1));
   geometry.setAttribute('innerMedialFoldOffset', new Three.BufferAttribute(innerMedialFoldOffsets, 1));
   geometry.setAttribute('medialGrooveOffset',
@@ -2154,16 +2154,16 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     sectionHeightsMeters: sections.map(section => section.height),
     profile: 'anatomical-inner-thigh-bridge-v2',
     contour: 'paired adductor masses, gracilis ridges, midline separation groove, ischial landmarks',
-    centralRegion: 'rearPelvic pelvic-floor transition: rear pelvic center mound, flanking paired rear recesses, ischioposterior recesses, posterior-transition dip and posterior centerlineSeam line',
-    anteriorSurfaceContour: 'narrow medial inner-medial ridge blended into the bridge; outer ridge and recessed sulcus carried by paired front-medial leg surfaces',
+    centralRegion: 'rearPelvic pelvic-floor transition: rearPelvic body mound, flanking rearPelvic hollows, ischioanal recesses, posterior-transition dip and posterior centerlineSeam line',
+    vulvarContour: 'narrow medial inner-labial ridge blended into the bridge; outer ridge and recessed sulcus carried by paired front-medial leg surfaces',
     outerMedialFoldSurface: 'paired front-medial leg skins',
-    intermedialSulcusSurface: 'paired front-medial leg skins',
-    frontCenterTransitionCarry: 'scan-derived anterior carry of the front wedge rows and front under-arc toward the reference plateau',
-    frontCenterTransitionCarryProfileCm: FRONT_CENTER_CARRY_PROFILE_CM,
-    maximumFront-center transitionCarryMeters: maximumFront-center transitionCarryDisplacement / SCENE_UNITS_PER_METER,
-    frontCenterTransitionCarryEdgeFadeSceneUnits: [0.0004, 0.008],
+    medialGrooveSurface: 'paired front-medial leg skins',
+    frontCenterCarry: 'scan-derived anterior carry of the front wedge rows and front under-arc toward the reference plateau',
+    frontCenterCarryProfileCm: FRONT_CENTER_CARRY_PROFILE_CM,
+    maximumFrontCenterTransitionCarryMeters: maximumFrontCenterTransitionCarryDisplacement / SCENE_UNITS_PER_METER,
+    frontCenterCarryEdgeFadeSceneUnits: [0.0004, 0.008],
     sectionFrontArc,
-    rearPelvicDetail: 'rear pelvic center mound with flanking paired rear recesses, ischioposterior recesses, an posterior-transition dip and a faint posterior centerlineSeam line, arc-anchored to the fork pole (anatomy-derived: the reference per-part profiles measure the anterior surface only)',
+    rearPelvicDetail: 'rearPelvic body mound with flanking rearPelvic hollows, ischioanal recesses, an posterior-transition dip and a faint posterior centerlineSeam line, arc-anchored to the fork pole (anatomy-derived: the reference per-part profiles measure the anterior surface only)',
     rearPelvicDetailProfileCm: REAR_PELVIC_DETAIL_CM,
     maximumRearPelvicReliefMeters: maximumRearPelvicReliefDisplacement / SCENE_UNITS_PER_METER,
     sectionRearArcCm,
@@ -2172,15 +2172,15 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     centerGrooveAmplitudeMeters: 0,
     outerMedialFoldAmplitudeMeters: 0.0028,
     innerMedialFoldAmplitudeMeters: 0,
-    intermedialSulcusDepthMeters: 0.00085,
-    maximumOuterMedialFoldDisplacementMeters: maximumOuterMedialFoldDisplacement / SCENE_UNITS_PER_METER,
-    maximumInnerMedialFoldDisplacementMeters: maximumInnerMedialFoldDisplacement / SCENE_UNITS_PER_METER,
-    maximumIntermedialSulcusDepthMeters: maximumIntermedialSulcusDepth / SCENE_UNITS_PER_METER,
-    maximumAnterior surfaceFoldDisplacementMeters: maximumAnterior surfaceFoldDisplacement / SCENE_UNITS_PER_METER,
+    medialGrooveDepthMeters: 0.00085,
+    maximumOuterLabiaDisplacementMeters: maximumOuterLabiaDisplacement / SCENE_UNITS_PER_METER,
+    maximumInnerLabiaDisplacementMeters: maximumInnerLabiaDisplacement / SCENE_UNITS_PER_METER,
+    maximumInterlabialSulcusDepthMeters: maximumInterlabialSulcusDepth / SCENE_UNITS_PER_METER,
+    maximumVulvarFoldDisplacementMeters: maximumVulvarFoldDisplacement / SCENE_UNITS_PER_METER,
     maximumDisplacementMeters: maximumAddedContourDisplacement / SCENE_UNITS_PER_METER,
     maximumCentralBlendDisplacementMeters: maximumCentralBlendDisplacement / SCENE_UNITS_PER_METER,
     maximumLocalizedFeatureDisplacementMeters: maximumLocalizedFeatureDisplacement / SCENE_UNITS_PER_METER,
-    maximumCenter grooveDisplacementMeters: maximumCenter grooveDisplacement / SCENE_UNITS_PER_METER,
+    maximumCenterGrooveDisplacementMeters: maximumCenterGrooveDisplacement / SCENE_UNITS_PER_METER,
     removedDegenerateTriangles:
       removedDegenerateTriangles + postCorrectionWeld.removedDegenerateTriangles,
     postCorrectionWeldedVertices: postCorrectionWeld.weldedVertices,
