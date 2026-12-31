@@ -27,6 +27,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run check:syntax
+      - run: npm run test:vulvar-anatomy
       - run: npm run test:geometry
       - run: npm run test:soft-skin
       - run: npm run test:body-structures
