@@ -448,7 +448,7 @@ function setVolumePart(button, wanted) {
 for (const button of volumeButtons) button.addEventListener('click', () => setVolumePart(button, !isOn(button)));
 // If any part is active, the master switch turns every part off; otherwise it turns them on.
 volumeAllButton.addEventListener('click', () => {
-  const wanted = !volumeButtons.some(isOn);
+  const wanted = !volumeButtons.every(isOn);
   for (const button of volumeButtons) setVolumePart(button, wanted);
   syncVolumeAll();
 });
