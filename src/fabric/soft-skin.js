@@ -1030,7 +1030,7 @@ export function createSoftSkin({
   const VOLUME_PARTS = {
     abdomen: {regions: ['abdomen', 'waist'], forward: 1, nu: 8, nv: 7, nw: 2, depth: 0.18, mu: 2200, drag: 7, fade: 0.12},
     bust: {regions: ['bust'], sides: true, forward: 1, nu: 4, nv: 4, nw: 2, depth: 0.25, mu: 500, drag: 5, fade: 0.18},
-    buttocks: {regions: ['hips', 'back', 'thigh', 'glute'], sides: true, forward: -1, above: 0.46, below: 0.575, nu: 5, nv: 5, nw: 2, depth: 0.2, mu: 1500, drag: 7, fade: 0.14},
+    buttocks: {regions: ['hips', 'back'], sides: true, forward: -1, above: 0.46, below: 0.575, nu: 5, nv: 5, nw: 2, depth: 0.2, mu: 1500, drag: 7, fade: 0.14},
     thighs: {regions: ['thigh'], sides: true, sleeve: true, nu: 10, nv: 6, nw: 1, depth: 0.11, mu: 4500, drag: 8, fade: 0.25},
     calves: {regions: ['calf'], sides: true, sleeve: true, nu: 8, nv: 5, nw: 1, depth: 0.08, mu: 2500, drag: 9, fade: 0.15},
     arms: {regions: ['upperArm'], sides: true, sleeve: true, upperArm: true, nu: 8, nv: 5, nw: 1, depth: 0.07, mu: 1500, drag: 8, fade: 0.15}
