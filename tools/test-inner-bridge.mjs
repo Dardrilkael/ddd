@@ -164,21 +164,21 @@ console.log('medial-fold-profile', JSON.stringify({
 // surface nearly flush across the fork, while the uncarried bridge hangs well
 // behind its own attachment edges there. The carry attribute must exist, stay
 // symmetric, vanish at the seams and peak in the measured physical band.
-const front-center transitionCarry = bridge.geometry.getAttribute('frontCenterCarryOffset');
-assert.ok(front-center transitionCarry && front-center transitionCarry.count === position.count,
+const frontCenterCarry = bridge.geometry.getAttribute('frontCenterCarryOffset');
+assert.ok(frontCenterCarry && frontCenterCarry.count === position.count,
   'missing front-center carry diagnostic attribute');
 let maximumCarryMeters = 0;
 let maximumCarryAsymmetry = 0;
 for (let row = 0; row < position.count / columns; row++) {
   const first = row * columns;
-  assert.ok(Math.abs(front-center transitionCarry.getX(first)) < 1e-8
-    && Math.abs(front-center transitionCarry.getX(first + columns - 1)) < 1e-8,
+  assert.ok(Math.abs(frontCenterCarry.getX(first)) < 1e-8
+    && Math.abs(frontCenterCarry.getX(first + columns - 1)) < 1e-8,
   'front-center carry moved a bridge/leg attachment edge at row ' + row);
   for (let column = 0; column <= 128; column++) {
-    maximumCarryMeters = Math.max(maximumCarryMeters, front-center transitionCarry.getX(first + column));
+    maximumCarryMeters = Math.max(maximumCarryMeters, frontCenterCarry.getX(first + column));
     maximumCarryAsymmetry = Math.max(maximumCarryAsymmetry,
-      Math.abs(front-center transitionCarry.getX(first + column)
-        - front-center transitionCarry.getX(first + columns - 1 - column)));
+      Math.abs(frontCenterCarry.getX(first + column)
+        - frontCenterCarry.getX(first + columns - 1 - column)));
   }
 }
 maximumCarryMeters /= sceneUnitsPerMeter;
@@ -200,7 +200,7 @@ for (const height of sectionHeights) forkHeight = Math.min(forkHeight, height);
 for (let row = 0; row < sectionHeights.length; row++) {
   if (sectionHeights[row] > forkHeight + 0.155) {
     for (let column = 0; column < columns; column++) {
-      assert.ok(Math.abs(front-center transitionCarry.getX(row * columns + column)) < 1e-8,
+      assert.ok(Math.abs(frontCenterCarry.getX(row * columns + column)) < 1e-8,
         'front-center carry leaked above the fork band at row ' + row);
     }
   }
@@ -282,8 +282,8 @@ for (let row = 0; row < sectionFrontArc.length; row++) {
 // Placement and shape: the mound peaks on the rear pelvic transition behind the pole and
 // well ahead of the posterior-transition dip, stands clear of its flanking
 // hollows, and a narrow centerline seam line reads between mound and dip.
-const rear pelvicMidlineCm = row => rearPelvicOffset.getX(row * columns + 128) / referenceCm;
-const rear pelvicAtLateralCm = (row, lateralCm) => {
+const rearPelvicMidlineCm = row => rearPelvicOffset.getX(row * columns + 128) / referenceCm;
+const rearPelvicAtLateralCm = (row, lateralCm) => {
   const first = row * columns;
   const a = at(position, first), b = at(position, first + columns - 1);
   const column = Math.round(128 + lateralCm / (a.distanceTo(b) / referenceCm) * 256);
@@ -292,16 +292,16 @@ const rear pelvicAtLateralCm = (row, lateralCm) => {
 let domeRow = -1;
 let dipRow = -1;
 for (let row = 0; row < sectionRearArc.length; row++) {
-  if (domeRow < 0 || rear pelvicMidlineCm(row) > rear pelvicMidlineCm(domeRow)) domeRow = row;
-  if (dipRow < 0 || rear pelvicMidlineCm(row) < rear pelvicMidlineCm(dipRow)) dipRow = row;
+  if (domeRow < 0 || rearPelvicMidlineCm(row) > rearPelvicMidlineCm(domeRow)) domeRow = row;
+  if (dipRow < 0 || rearPelvicMidlineCm(row) < rearPelvicMidlineCm(dipRow)) dipRow = row;
 }
 assert.ok(sectionRearArc[domeRow] > 0.3 && sectionRearArc[domeRow] < 3.0,
   'rear pelvic center mound peaked outside the rear pelvic band at arc '
     + sectionRearArc[domeRow]);
 assert.ok(sectionRearArc[dipRow] > sectionRearArc[domeRow] + 0.6,
   'posterior-transition dip is not behind the rear pelvic body');
-assert.ok(rear pelvicMidlineCm(domeRow)
-    - Math.max(rear pelvicAtLateralCm(domeRow, 1.5), rear pelvicAtLateralCm(domeRow, -1.5)) > 0.15,
+assert.ok(rearPelvicMidlineCm(domeRow)
+    - Math.max(rearPelvicAtLateralCm(domeRow, 1.5), rearPelvicAtLateralCm(domeRow, -1.5)) > 0.15,
   'rear pelvic center mound does not stand above its flanks');
 console.log('rear pelvic-detail', JSON.stringify({
   maximumRearPelvicMeters,
