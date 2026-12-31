@@ -148,7 +148,7 @@ export function createTetTissue(rest, indices, options) {
     }
   }
 
-  let speed = 0;
+  let speed = 0, strain = 0; // fastest node, and farthest from its place
   /** accel: standing acceleration; presses: {center, direction, radius, depth}. */
   function step(dt, accel = [0, 0, 0], presses = []) {
     const h = dt / SUBSTEPS, keep = Math.max(0, 1 - drag * h);
@@ -188,9 +188,10 @@ export function createTetTissue(rest, indices, options) {
         if (short <= 0) continue;
         position[o] += short * n.x * 0.5; position[o + 1] += short * n.y * 0.5; position[o + 2] += short * n.z * 0.5;
       }
-      speed = 0;
+      speed = strain = 0;
       for (let i = 0; i < count; i++) if (inv[i]) for (let o = i * 3; o < i * 3 + 3; o++) {
         velocity[o] = (position[o] - previous[o]) / h;
+        strain = Math.max(strain, Math.abs(position[o] - home[o]));
         speed = Math.max(speed, Math.abs(velocity[o]));
       }
     }
@@ -198,8 +199,8 @@ export function createTetTissue(rest, indices, options) {
 
   return {
     step, vertices, home, position,
-    /** True while nothing in the patch moves enough to redraw. */
-    get quiet() { return speed < 2e-3; },
+    /** True at rest: slow alone would also match the turning point of a swing. */
+    get quiet() { return speed < 2e-3 && strain < 5e-4; },
     /** Displacement of the s-th tied skin vertex, written to out. */
     offset(s, out) {
       out[0] = out[1] = out[2] = 0;
@@ -223,6 +224,6 @@ export function createTetTissue(rest, indices, options) {
     kick(change) {
       for (let i = 0; i < count; i++) if (inv[i]) for (let k = 0; k < 3; k++) velocity[i * 3 + k] += change[k];
     },
-    reset() { position.set(home); velocity.fill(0); speed = 0; }
+    reset() { position.set(home); velocity.fill(0); speed = strain = 0; }
   };
 }

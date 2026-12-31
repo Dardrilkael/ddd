@@ -1001,10 +1001,10 @@ export function createSoftSkin({
   }
 
   /** Let every layer write, then settle the surface they made together. */
-  function flush(volumeTime = 0) {
+  function flush() {
     surface.restore();
     writeLayers();
-    if (volumeOn.size && volumeTime) stepVolumetric(volumeTime);
+    composeVolumes();
     const dirty = slots.some(slot => slot.position.version !== slot.seen);
     if (dirty || surfaceMoved) surface.apply();
     surfaceMoved = dynamics.active || presses.length > 0 || awakeCount > 0 || volumeOn.size > 0;
@@ -1062,7 +1062,7 @@ export function createSoftSkin({
   };
   const volumeBuilt = new Map(), volumeOn = new Set();
   const bodyInfoOf = () => slots.map(slot => slot.geometry.userData?.bodySurface).find(info => info?.stature);
-  const offsetOut = [0, 0, 0];
+  const offsetOut = [0, 0, 0], swell = [0, 0, 0];
 
   /** 0 at the edge of the set, 1 at the fade distance or further in, measured over the skin. */
   function fadeFromEdge(indices, fade) {
@@ -1168,20 +1168,27 @@ export function createSoftSkin({
       ({center: p.center, direction: p.direction, radius: p.radius, depth: maxDepth * p.strength * 0.6}));
     const hop = dynamics.hop;
     for (const patch of activePatches()) {
-      const {tet, indices, blend, kick, pull} = patch;
-      const still = !dynamics.active && !pressing.length && tet.quiet && !kick.some(Boolean) && !pull.some(Boolean);
-      // A settled patch keeps what it last drew.
-      if (still && patch.drawn) continue;
-      patch.drawn = still;
+      const {tet, kick, pull} = patch;
+      // A settled patch is left alone until something moves it again.
+      if (!dynamics.active && !pressing.length && tet.quiet && !kick.some(Boolean) && !pull.some(Boolean)) continue;
       tet.kick(kick);
       kick.fill(0);
       // The gravity shape already holds the resting sag of the breasts.
       const sag = patch.shaped ? 0 : 1;
       tet.step(dt, [pull[0] * sag, pull[1] * sag, pull[2] * sag + hop], pressing);
+    }
+  }
+
+  /** The one place where a volume patch and the other layers become a surface. */
+  function composeVolumes() {
+    for (const {tet, indices, blend} of activePatches()) {
       for (let s = 0; s < indices.length; s++) {
         const index = indices[s], o = index * 3, slot = slots[slotIndex[index]];
         const w = (index - slot.base) * 3, out = slot.position.array, share = blend[s];
         tet.offset(s, offsetOut);
+        // Swelling of the surface zone belongs on top of either solution.
+        swell[0] = swell[1] = swell[2] = 0;
+        if (zones.active) zones.offset(index, swell);
         // A dent is never shallower than without the volume layer, which is
         // too coarse to take the shape of a fingertip.
         let dent = 0, volume = 0;
@@ -1192,7 +1199,7 @@ export function createSoftSkin({
         const extra = dent < 0 ? Math.min(0, dent - volume) : 0;
         for (let k = 0; k < 3; k++) {
           const old = displacement[o + k] + bulk[o + k];
-          const volumed = offsetOut[k] + gravity.offsets[o + k] + extra * restNormal[o + k];
+          const volumed = offsetOut[k] + gravity.offsets[o + k] + swell[k] + extra * restNormal[o + k];
           out[w + k] = rest[o + k] + old + (volumed - old) * share;
         }
         slot.position.needsUpdate = true;
@@ -1211,10 +1218,11 @@ export function createSoftSkin({
       integrate(FIXED_STEP);
       dynamics.step(FIXED_STEP);
       stepGravity(FIXED_STEP);
+      if (volumeOn.size) stepVolumetric(FIXED_STEP);
       accumulator -= FIXED_STEP;
       iterations++;
     }
-    if (iterations) flush(iterations * FIXED_STEP);
+    if (iterations) flush();
   }
 
   /** Start a fingertip-sized load. Returns a press id, or -1 when ignored. */
@@ -1354,7 +1362,7 @@ export function createSoftSkin({
     dynamicsShown = false;
     bulk.fill(0);
     written.fill(0);
-    for (const patch of activePatches()) { patch.tet.reset(); patch.kick.fill(0); patch.drawn = false; }
+    for (const patch of activePatches()) { patch.tet.reset(); patch.kick.fill(0); }
     displacement.fill(0);
     velocity.fill(0);
     pressWeight.fill(0);
