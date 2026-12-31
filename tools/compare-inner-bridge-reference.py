@@ -100,7 +100,7 @@ def load_model_csv(path: Path) -> tuple[dict[str, np.ndarray], np.ndarray]:
     required = {
         "mesh_part", "mesh_vertex", "row", "column",
         "stl_height_X_cm", "stl_lateral_Y_cm", "stl_depth_Z_local_cm",
-        "outerLabiaOffset", "innerLabiaOffset", "interlabialSulcusOffset",
+        "outerMedialFoldOffset", "innerMedialFoldOffset", "medialGrooveOffset",
     }
     with path.open("r", newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle)
@@ -316,13 +316,13 @@ def main() -> None:
     # region so Gaussian tails do not masquerade as active folds.
     feature_reports = {}
     feature_specs = {
-        "outer_labia": ("outerLabiaOffset", "positive",
+        "outer_medial_fold": ("outerMedialFoldOffset", "positive",
                         ("left-pelvic-leg", "right-pelvic-leg")),
-        "inner_labia": ("innerLabiaOffset", "positive", ("inner-bridge",)),
-        "interlabial_sulcus": ("interlabialSulcusOffset", "negative",
+        "inner_medial_fold": ("innerMedialFoldOffset", "positive", ("inner-bridge",)),
+        "medial_groove": ("medialGrooveOffset", "negative",
                                ("left-pelvic-leg", "right-pelvic-leg")),
-        "commissure_carry": ("commissureCarryOffset", "positive", ("inner-bridge",)),
-        "perineal_body": ("perinealOffset", "positive", ("inner-bridge",)),
+        "frontCenterTransition_carry": ("frontCenterCarryOffset", "positive", ("inner-bridge",)),
+        "rearPelvic_body": ("rearPelvicOffset", "positive", ("inner-bridge",)),
     }
     scene_units_per_meter = REFERENCE_CM_SCENE * 100.0
     for name, (attr_name, polarity, parts) in feature_specs.items():
@@ -387,17 +387,17 @@ def main() -> None:
     bridge_columns = int(np.nanmax(model["column"][bridge_rows])) + 1
     bridge_row_count = int(np.nanmax(model["row"][bridge_rows])) + 1
     symmetry = {}
-    for name in ("innerLabiaOffset",):
+    for name in ("innerMedialFoldOffset",):
         grid = np.full((bridge_row_count, bridge_columns), np.nan, dtype=np.float64)
         grid[model["row"][bridge_rows].astype(int), model["column"][bridge_rows].astype(int)] = model[name][bridge_rows]
         symmetry[name] = float(np.nanmax(np.abs(grid - grid[:, ::-1])))
 
     # The outer ridge and sulcus are evaluated on the paired leg grids rather
     # than the bridge grid. Compare their measured peak magnitudes per side.
-    for name in ("outerLabiaOffset", "interlabialSulcusOffset"):
+    for name in ("outerMedialFoldOffset", "medialGrooveOffset"):
         left = model[name][model_parts == "left-pelvic-leg"]
         right = model[name][model_parts == "right-pelvic-leg"]
-        if name == "outerLabiaOffset":
+        if name == "outerMedialFoldOffset":
             left_peak = float(np.nanmax(left)) if np.isfinite(left).any() else 0.0
             right_peak = float(np.nanmax(right)) if np.isfinite(right).any() else 0.0
         else:
@@ -535,7 +535,7 @@ def main() -> None:
         "caveats": [
             "The STL is bilateral-averaged and not semantically segmented.",
             "The lateral bands are geometric comparison regions, not verified anatomical labels.",
-            "Profile envelopes are estimated from barycentric samples inside STL facets, not exact analytic surface intersections.",
+            "Profile envelopes are estimated from barycentric samples inside STL facets, not exact posteriorytic surface intersections.",
             "Nearest-reference distances remain nearest-vertex approximations, not exact point-to-triangle distances.",
             "The fitted depth translation is a single robust offset; any remaining profile error reflects shape or registration differences.",
         ],

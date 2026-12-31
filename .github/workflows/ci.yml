@@ -5,12 +5,12 @@ on:
   pull_request:
   workflow_dispatch:
 jobs:
-  analyze-reference:
+  posterioryze-reference:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Analyze reference GLB shoulder
-        run: node tools/analyze-shoulder-reference.mjs reference-materials/female-base-mesh-base_female.glb
+      - name: Posterioryze reference GLB shoulder
+        run: node tools/posterioryze-shoulder-reference.mjs reference-materials/female-base-mesh-base_female.glb
       - name: Extract dense reference shoulder contours
         run: node tools/measure-reference.mjs reference-materials/female-base-mesh-base_female.glb /tmp/reference-profiles.mjs
       - name: Compare regenerated profiles to checked-in data
@@ -27,7 +27,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run check:syntax
-      - run: npm run test:vulvar-anatomy
+      - run: npm run test:anterior-surface-details
       - run: npm run test:geometry
       - run: npm run test:soft-skin
       - run: npm run test:body-structures

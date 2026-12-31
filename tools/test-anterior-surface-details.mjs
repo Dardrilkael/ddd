@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {createVulvarAnatomy, VULVAR_REFERENCE} from '../src/fabric/vulvar-anatomy.js';
+import {createAnteriorSurfaceDetails, ANTERIOR_SURFACE_REFERENCE} from '../src/fabric/anterior-surface-details.js';
 
 const bodyGroup = new THREE.Group();
 const geometry = new THREE.BufferGeometry();
@@ -15,17 +15,17 @@ const skin = new THREE.Mesh(geometry, skinMaterial);
 bodyGroup.add(skin);
 bodyGroup.updateMatrixWorld(true);
 const body = {meshes: [skin], bridgeMesh: skin};
-const anatomy = createVulvarAnatomy({THREE, bodyGroup, body, material: skinMaterial});
+const anatomy = createAnteriorSurfaceDetails({THREE, bodyGroup, body, material: skinMaterial});
 const expected = [
-  'Mons pubis', 'Labia majora left', 'Labia majora right',
-  'Labia minora left', 'Labia minora right', 'Clitoral hood',
-  'Clitoris', 'Urethral meatus', 'Vaginal opening'
+  'Central frontal pad', 'Outer medial fold left', 'Outer medial fold right',
+  'Inner medial fold left', 'Inner medial fold right', 'Upper medial cap',
+  'Central detail', 'Lower central marker', 'Lower central recess'
 ];
 
 assert.deepEqual(anatomy.partNames, expected);
 assert.equal(anatomy.parts.length, expected.length);
 assert.equal(anatomy.group.parent, bodyGroup);
-assert.equal(anatomy.reference, VULVAR_REFERENCE);
+assert.equal(anatomy.reference, ANTERIOR_SURFACE_REFERENCE);
 assert.ok(Number.isFinite(anatomy.forkZ));
 assert.ok(anatomy.scale > 0);
 assert.equal(anatomy.projection.length, expected.length);
@@ -56,11 +56,11 @@ for (const part of anatomy.parts) {
 }
 
 const byName = Object.fromEntries(anatomy.parts.map(part => [part.name, part]));
-assert.ok(byName['Labia majora left'].geometry.boundingBox.max.x < 0);
-assert.ok(byName['Labia majora right'].geometry.boundingBox.min.x > 0);
-assert.ok(byName['Labia minora left'].geometry.boundingBox.max.x < 0);
-assert.ok(byName['Labia minora right'].geometry.boundingBox.min.x > 0);
-assert.ok(byName['Vaginal opening'].geometry.boundingBox.max.z > byName['Vaginal opening'].geometry.boundingBox.min.z);
+assert.ok(byName['Outer medial fold left'].geometry.boundingBox.max.x < 0);
+assert.ok(byName['Outer medial fold right'].geometry.boundingBox.min.x > 0);
+assert.ok(byName['Inner medial fold left'].geometry.boundingBox.max.x < 0);
+assert.ok(byName['Inner medial fold right'].geometry.boundingBox.min.x > 0);
+assert.ok(byName['Lower central recess'].geometry.boundingBox.max.z > byName['Lower central recess'].geometry.boundingBox.min.z);
 
 anatomy.setVisible(false);
 assert.equal(anatomy.group.visible, false);
@@ -71,7 +71,7 @@ assert.equal(anatomy.group.parent, null);
 console.log('Procedural anatomy tests passed: nine closed radial surfaces with finite non-degenerate geometry.');
 
 
-// Reproduce the topological gap at the central pubic midline: real mesh rays
+// Reproduce the topological gap at the central anterior centerline: real mesh rays
 // hit the left/right halves, while the exact waist evaluator must fill only
 // the missing center samples without pulling a remote vertex across the hole.
 function makePlanePatch(minX, maxX) {
@@ -108,11 +108,11 @@ const gapBody = {
   }
 };
 gapGroup.updateMatrixWorld(true);
-const gapAnatomy = createVulvarAnatomy({
+const gapAnatomy = createAnteriorSurfaceDetails({
   THREE, bodyGroup: gapGroup, body: gapBody, material: skinMaterial
 });
-const monsProjection = gapAnatomy.projection.find(item => item.name === 'Mons pubis');
-assert.equal(monsProjection.projected, 0, 'mons uses one consistent parametric source when the evaluator is available');
-assert.ok(monsProjection.parametric > 0, 'mons is generated from DDD anterior surface evaluator');
-assert.equal(monsProjection.fallback, 0, 'parametric samples avoid nearest-neighbour smearing');
+const central frontal padProjection = gapAnatomy.projection.find(item => item.name === 'Central frontal pad');
+assert.equal(central frontal padProjection.projected, 0, 'central frontal pad uses one consistent parametric source when the evaluator is available');
+assert.ok(central frontal padProjection.parametric > 0, 'central frontal pad is generated from DDD anterior surface evaluator');
+assert.equal(central frontal padProjection.fallback, 0, 'parametric samples avoid nearest-neighbour smearing');
 gapAnatomy.dispose();

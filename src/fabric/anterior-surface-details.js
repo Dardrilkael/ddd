@@ -7,37 +7,37 @@ import {BODY_REFERENCE_FRAME} from './body-parameters.js';
  *
  * Studio frame: +X right, +Y anterior, +Z up.
  */
-export const VULVAR_REFERENCE = Object.freeze({
+export const ANTERIOR_SURFACE_REFERENCE = Object.freeze({
   statureCm: 180,
   forkHeightCm: 86.6,
   regions: Object.freeze({
-    monsPubis: {
+    centralFrontalPad: {
       x: [-3.478, 3.478], height: [88.764, 93.634], depth: [3.926, 8.594],
-      morphPeakCm: 0.266, targets: ['PBMGensMonsPubisAdjustment']
+      morphPeakCm: 0.266, targets: ['SurfaceCentralFrontalPadAdjustment']
     },
-    labiaMajora: {
+    outerMedialFold: {
       x: [-1.919, 1.919], height: [88.464, 89.879], depth: [-0.908, 6.203],
-      morphPeakCm: 0.197, targets: ['PBMGensLabiaMajoraSize', 'PBMGensLabiaMajoraShape1/2/3']
+      morphPeakCm: 0.197, targets: ['SurfaceOuterMedialFoldSize', 'SurfaceOuterMedialFoldShape1/2/3']
     },
-    labiaMinora: {
+    innerMedialFold: {
       x: [-0.661, 0.730], height: [88.420, 89.287], depth: [-0.394, 4.925],
-      morphPeakCm: 0.692, targets: ['PBMGensLabiaMinoraSize', 'PBMGensLabiaMinoraShape1/2/3', 'PBMGensLabiaMinoraThickness']
+      morphPeakCm: 0.692, targets: ['SurfaceInnerMedialFoldSize', 'SurfaceInnerMedialFoldShape1/2/3', 'SurfaceInnerMedialFoldThickness']
     },
-    clitoralHood: {
+    upperMedialCap: {
       x: [-0.924, 0.884], height: [88.420, 90.343], depth: [-0.531, 7.143],
-      morphPeakCm: 0.717, targets: ['PBMGensClitoralHoodDepth', 'PBMGensClitoralHoodLength', 'PBMGensClitoralHoodSize']
+      morphPeakCm: 0.717, targets: ['SurfaceUpperMedialCapDepth', 'SurfaceUpperMedialCapLength', 'SurfaceUpperMedialCapSize']
     },
-    clitoris: {
+    centralDetail: {
       x: [-0.151, 0.151], height: [88.849, 89.069], depth: [4.906, 5.153],
-      morphPeakCm: 0.079, targets: ['PBMGensGlansClitorisSize', 'PBMGensGlansClitorisExpose']
+      morphPeakCm: 0.079, targets: ['SurfaceCentralDetailSize', 'SurfaceCentralDetailExpose']
     },
-    urethralMeatus: {
+    lowerCentralMarker: {
       x: [-0.655, 0.273], height: [88.971, 89.452], depth: [2.747, 3.258],
-      morphPeakCm: 0.149, targets: ['PBMGensUrethraOpen', 'PBMGensUrethraDepth']
+      morphPeakCm: 0.149, targets: ['SurfaceDetailUrethraOpen', 'SurfaceDetailUrethraDepth']
     },
-    vaginalOpening: {
+    lowerCentralRecess: {
       x: [-0.924, 1.403], height: [88.786, 89.748], depth: [-0.179, 4.138],
-      morphPeakCm: 0.442, targets: ['PBMGensVaginaOpeningPosition', 'PBMGensOpen', 'PBMGensOpen1', 'PBMGensClosure']
+      morphPeakCm: 0.442, targets: ['SurfaceDetailVaginaOpeningPosition', 'SurfaceDetailOpen', 'SurfaceDetailOpen1', 'SurfaceDetailClosure']
     }
   })
 });
@@ -145,7 +145,7 @@ function makeParametricAnteriorSampler(Three, body) {
 }
 
 /** Ray-projects onto existing DDD skin, then samples its exact pelvis evaluator
- * when the anterior waist mesh has a topological gap around the pubic midline. */
+ * when the anterior waist mesh has a topological gap around the anterior centerline. */
 function makeSurfaceProjector(Three, bodyGroup, body) {
   const query = makeQueryMeshes(Three, body.meshes);
   const raycaster = new Three.Raycaster();
@@ -197,7 +197,7 @@ function buildRadialPatch(Three, project, scale, spec) {
   const samples = new Array(layerSize);
   const side = spec.side ?? 1;
   const centerX = (spec.centerXCm ?? 0) * side * scale;
-  const centerZ = spec.forkZ + (spec.centerHeightCm - VULVAR_REFERENCE.forkHeightCm) * scale;
+  const centerZ = spec.forkZ + (spec.centerHeightCm - ANTERIOR_SURFACE_REFERENCE.forkHeightCm) * scale;
   let projectedSamples = 0;
   let parametricSamples = 0;
   const sampleProjector = spec.parametricOnly && project.parametricAnterior
@@ -216,7 +216,7 @@ function buildRadialPatch(Three, project, scale, spec) {
       const height = spec.centerHeightCm
         + Math.sin(angle) * spec.halfHeightCm * radius
         + (spec.heightCurveCm ?? 0) * Math.cos(angle) * Math.cos(angle) * radius;
-      const z = spec.forkZ + (height - VULVAR_REFERENCE.forkHeightCm) * scale;
+      const z = spec.forkZ + (height - ANTERIOR_SURFACE_REFERENCE.forkHeightCm) * scale;
       const sample = sampleProjector(x, z);
       samples[1 + (ring - 1) * ringSize + segment] = sample;
       if (sample) {
@@ -243,7 +243,7 @@ function buildRadialPatch(Three, project, scale, spec) {
     const angle = segment / angularSegments * Math.PI * 2;
     const radius = ring / radialSegments;
     const x = centerX + side * Math.cos(angle) * spec.halfWidthCm * scale * radius;
-    const z = spec.forkZ + (spec.centerHeightCm - VULVAR_REFERENCE.forkHeightCm
+    const z = spec.forkZ + (spec.centerHeightCm - ANTERIOR_SURFACE_REFERENCE.forkHeightCm
       + Math.sin(angle) * spec.halfHeightCm * radius) * scale;
     let nearest = null, distance = Infinity;
     for (const candidate of valid) {
@@ -326,7 +326,7 @@ function buildRadialPatch(Three, project, scale, spec) {
   geometry.userData.procedural = {
     generator: 'reference-calibrated-radial-surface-v5',
     source: 'sparse FBX morph-target point bounds and displacement magnitudes',
-    referenceHeightCm: VULVAR_REFERENCE.statureCm,
+    referenceHeightCm: ANTERIOR_SURFACE_REFERENCE.statureCm,
     measuredRegion: spec.referenceRegion,
     projectedSamples,
     parametricSamples,
@@ -351,48 +351,48 @@ function createPart(Three, group, project, scale, spec) {
   return mesh;
 }
 
-/** Broad, softly rounded mons pubis, using the measured bilateral target envelope. */
+/** Broad, softly rounded central frontal pad, using the measured bilateral target envelope. */
 export function generateMonsPubis(context, overrides = {}) {
   const {THREE, group, project, scale, forkZ, outerSkin} = context;
   return createPart(THREE, group, project, scale, {
-    forkZ, name: 'Mons pubis', referenceRegion: 'monsPubis', material: outerSkin,
+    forkZ, name: 'Central frontal pad', referenceRegion: 'centralFrontalPad', material: outerSkin,
     centerHeightCm: 91.20, halfWidthCm: 3.48, halfHeightCm: 2.43,
     bulgeCm: 0.266, baseLiftCm: 0.008, profilePower: 1.85,
     radialSegments: 16, angularSegments: 48, parametricOnly: true, ...overrides
   });
 }
 
-/** One independently generated, tapered outer labial fold. */
-export function generateLabiaMajora(context, side, overrides = {}) {
-  if (side !== -1 && side !== 1) throw new RangeError('Labia majora side must be -1 or +1.');
+/** One independently generated, tapered outer medial fold. */
+export function generateOuterMedialFold(context, side, overrides = {}) {
+  if (side !== -1 && side !== 1) throw new RangeError('Outer medial fold side must be -1 or +1.');
   const {THREE, group, project, scale, forkZ, outerSkin} = context;
   return createPart(THREE, group, project, scale, {
-    forkZ, name: side < 0 ? 'Labia majora left' : 'Labia majora right',
-    referenceRegion: 'labiaMajora', material: outerSkin, side,
+    forkZ, name: side < 0 ? 'Outer medial fold left' : 'Outer medial fold right',
+    referenceRegion: 'outerMedialFold', material: outerSkin, side,
     centerXCm: 0.86, centerHeightCm: 89.17, halfWidthCm: 0.66, halfHeightCm: 0.71,
     bulgeCm: 0.197, baseLiftCm: 0.010, profilePower: 1.18,
     radialSegments: 18, angularSegments: 40, ...overrides
   });
 }
 
-/** One independently generated, narrow inner labial fold. */
-export function generateLabiaMinora(context, side, overrides = {}) {
-  if (side !== -1 && side !== 1) throw new RangeError('Labia minora side must be -1 or +1.');
+/** One independently generated, narrow inner medial fold. */
+export function generateInnerMedialFold(context, side, overrides = {}) {
+  if (side !== -1 && side !== 1) throw new RangeError('Inner medial fold side must be -1 or +1.');
   const {THREE, group, project, scale, forkZ, innerSkin} = context;
   return createPart(THREE, group, project, scale, {
-    forkZ, name: side < 0 ? 'Labia minora left' : 'Labia minora right',
-    referenceRegion: 'labiaMinora', material: innerSkin, side,
+    forkZ, name: side < 0 ? 'Inner medial fold left' : 'Inner medial fold right',
+    referenceRegion: 'innerMedialFold', material: innerSkin, side,
     centerXCm: 0.33, centerHeightCm: 88.83, halfWidthCm: 0.23, halfHeightCm: 0.40,
     bulgeCm: 0.56, baseLiftCm: 0.012, profilePower: 1.25,
     radialSegments: 16, angularSegments: 36, ...overrides
   });
 }
 
-/** Tapered clitoral hood surface, shaped by the reference depth and length targets. */
-export function generateClitoralHood(context, overrides = {}) {
+/** Tapered upper medial cap surface, shaped by the reference depth and length targets. */
+export function generateUpperMedialCap(context, overrides = {}) {
   const {THREE, group, project, scale, forkZ, outerSkin} = context;
   return createPart(THREE, group, project, scale, {
-    forkZ, name: 'Clitoral hood', referenceRegion: 'clitoralHood', material: outerSkin,
+    forkZ, name: 'Upper medial cap', referenceRegion: 'upperMedialCap', material: outerSkin,
     centerHeightCm: 89.38, halfWidthCm: 0.90, halfHeightCm: 0.82,
     bulgeCm: 0.56, baseLiftCm: 0.009, profilePower: 1.55,
     radialSegments: 18, angularSegments: 40, ...overrides
@@ -400,10 +400,10 @@ export function generateClitoralHood(context, overrides = {}) {
 }
 
 /** Distinct shallow glans form. */
-export function generateClitoris(context, overrides = {}) {
+export function generateCentralDetail(context, overrides = {}) {
   const {THREE, group, project, scale, forkZ, innerSkin} = context;
   return createPart(THREE, group, project, scale, {
-    forkZ, name: 'Clitoris', referenceRegion: 'clitoris', material: innerSkin,
+    forkZ, name: 'Central detail', referenceRegion: 'centralDetail', material: innerSkin,
     centerHeightCm: 88.96, halfWidthCm: 0.15, halfHeightCm: 0.11,
     bulgeCm: 0.079, baseLiftCm: 0.014, profilePower: 1.1,
     radialSegments: 10, angularSegments: 28, ...overrides
@@ -414,7 +414,7 @@ export function generateClitoris(context, overrides = {}) {
 export function generateUrethralMeatus(context, overrides = {}) {
   const {THREE, group, project, scale, forkZ, insetMaterial} = context;
   return createPart(THREE, group, project, scale, {
-    forkZ, name: 'Urethral meatus', referenceRegion: 'urethralMeatus', material: insetMaterial,
+    forkZ, name: 'Lower central marker', referenceRegion: 'lowerCentralMarker', material: insetMaterial,
     centerHeightCm: 89.30, halfWidthCm: 0.11, halfHeightCm: 0.12,
     recess: true, centerLiftCm: 0.016, rimLiftCm: 0.046,
     radialSegments: 10, angularSegments: 28, renderOrder: 3, ...overrides
@@ -425,7 +425,7 @@ export function generateUrethralMeatus(context, overrides = {}) {
 export function generateVaginalOpening(context, overrides = {}) {
   const {THREE, group, project, scale, forkZ, openingMaterial} = context;
   return createPart(THREE, group, project, scale, {
-    forkZ, name: 'Vaginal opening', referenceRegion: 'vaginalOpening', material: openingMaterial,
+    forkZ, name: 'Lower central recess', referenceRegion: 'lowerCentralRecess', material: openingMaterial,
     centerHeightCm: 89.24, halfWidthCm: 0.27, halfHeightCm: 0.37,
     recess: true, centerLiftCm: 0.012, rimLiftCm: 0.038,
     radialSegments: 12, angularSegments: 32, renderOrder: 3, ...overrides
@@ -437,16 +437,16 @@ export function generateVaginalOpening(context, overrides = {}) {
  * geometry arrays. The generated group is deliberately not inserted into
  * body.meshes, preserving garment and XPBD rest-surface selection.
  */
-export function createVulvarAnatomy({THREE: Three, bodyGroup, body, material}) {
+export function createAnteriorSurfaceDetails({THREE: Three, bodyGroup, body, material}) {
   if (!Three || !bodyGroup || !body?.bridgeMesh?.geometry || !Array.isArray(body.meshes) || !material) {
-    throw new Error('Vulvar anatomy generation needs Three.js, the DDD body, its bridge and skin material.');
+    throw new Error('Anterior surface anatomy generation needs Three.js, the DDD body, its bridge and skin material.');
   }
   bodyGroup.updateMatrixWorld(true);
   const bridgeGeometry = body.bridgeMesh.geometry;
   if (!bridgeGeometry.boundingBox) bridgeGeometry.computeBoundingBox();
   const forkZ = bridgeGeometry.boundingBox.min.z;
   if (!Number.isFinite(forkZ)) throw new Error('DDD bridge has no usable fork landmark.');
-  const scale = BODY_REFERENCE_FRAME.stature / VULVAR_REFERENCE.statureCm;
+  const scale = BODY_REFERENCE_FRAME.stature / ANTERIOR_SURFACE_REFERENCE.statureCm;
   const project = makeSurfaceProjector(Three, bodyGroup, body);
   const group = new Three.Group();
   group.name = 'Procedural external anatomy';
@@ -473,9 +473,9 @@ export function createVulvarAnatomy({THREE: Three, bodyGroup, body, material}) {
   const parts = [];
   try {
     parts.push(generateMonsPubis(context));
-    parts.push(generateLabiaMajora(context, -1), generateLabiaMajora(context, 1));
-    parts.push(generateLabiaMinora(context, -1), generateLabiaMinora(context, 1));
-    parts.push(generateClitoralHood(context), generateClitoris(context));
+    parts.push(generateOuterMedialFold(context, -1), generateOuterMedialFold(context, 1));
+    parts.push(generateInnerMedialFold(context, -1), generateInnerMedialFold(context, 1));
+    parts.push(generateUpperMedialCap(context), generateCentralDetail(context));
     parts.push(generateUrethralMeatus(context), generateVaginalOpening(context));
   } catch (error) {
     for (const part of parts) {
@@ -495,7 +495,7 @@ export function createVulvarAnatomy({THREE: Three, bodyGroup, body, material}) {
     group,
     parts,
     partNames: parts.map(part => part.name),
-    reference: VULVAR_REFERENCE,
+    reference: ANTERIOR_SURFACE_REFERENCE,
     forkZ,
     scale,
     projection: parts.map(part => ({

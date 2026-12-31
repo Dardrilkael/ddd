@@ -11,9 +11,9 @@ import {createParametricBody} from '../src/fabric/parametric-body.js';
 const REFERENCE_CM = 0.04824121; // project scene units per STL centimetre
 const DEFAULT_MIDLINE_Y_CM = 0.98;
 const DIAGNOSTIC_NAMES = [
-  'surfaceOffset', 'centralBlendOffset', 'localizedFeatureOffset', 'cleftOffset',
-  'vulvarFoldOffset', 'outerLabiaOffset', 'innerLabiaOffset', 'interlabialSulcusOffset',
-  'commissureCarryOffset', 'perinealOffset'
+  'surfaceOffset', 'centralBlendOffset', 'localizedFeatureOffset', 'centerGrooveOffset',
+  'anteriorSurfaceFoldOffset', 'outerMedialFoldOffset', 'innerMedialFoldOffset', 'medialGrooveOffset',
+  'frontCenterCarryOffset', 'rearPelvicOffset'
 ];
 
 function argument(name, fallback) {
@@ -91,7 +91,7 @@ try {
 
   const parts = [
     // The lower rows of this shell are the anterior pelvis. It must be
-    // included: the labial contour cannot be calibrated against the bridge
+    // included: the medial contour cannot be calibrated against the bridge
     // alone because the bridge only spans the inner-thigh attachment gap.
     {name: 'torso-pelvic-shell', mesh: body.bodyMesh},
     {name: 'left-pelvic-leg', mesh: body.legMeshes[0]},

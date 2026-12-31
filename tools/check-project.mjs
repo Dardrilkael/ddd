@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const required = [
   'index.html', 'styles.css', 'package.json', 'src/core/scene.js',
-  'src/fabric/body.js', 'src/fabric/vulvar-anatomy.js', 'src/fabric/parametric-body.js', 'src/fabric/body-parameters.js', 'src/fabric/geometry.js',
+  'src/fabric/body.js', 'src/fabric/anterior-surface-details.js', 'src/fabric/parametric-body.js', 'src/fabric/body-parameters.js', 'src/fabric/geometry.js',
   'tools/test-body-parameters.mjs', 'docs/body-parameterization-plan.md',
   'src/fabric/drape.js', 'src/fabric/hosiery.js', 'src/fabric/studio.js',
   'src/fabric/main.js', 'src/fabric/fold-profile.js', 'src/fabric/soft-skin.js',
@@ -15,7 +15,7 @@ const required = [
   'src/fabric/upper-body/sdf-hand-rig.js', 'src/fabric/joints.js',
   'src/fabric/skeleton.js', 'src/fabric/muscles.js', 'src/fabric/follow.js',
   'tools/test-hand-rig.mjs', 'tools/test-hand-motion.mjs', 'tools/test-sdf-hand.mjs', 'tools/test-joints.mjs',
-  'tools/test-hand-reach.mjs', 'tools/test-vulvar-anatomy.mjs', 'docs/vulvar-anatomy-generator.md',
+  'tools/test-hand-reach.mjs', 'tools/test-anterior-surface-details.mjs', 'docs/anterior-surface-details-generator.md',
   'tools/test-upper-body.mjs',
   'tools/test-inner-bridge.mjs', 'tools/export-inner-bridge-reference.mjs',
   'tools/compare-inner-bridge-reference.py', 'tools/requirements-inner-bridge-reference.txt',
@@ -36,8 +36,8 @@ assert.match(html, /FABRIC SIMULATION/);
 const body = fs.readFileSync(path.join(root, 'src/fabric/body.js'), 'utf8');
 assert.match(body, /createParametricBody/);
 assert.doesNotMatch(body, /marchingTetrahedra|lowerBodyDistance|signed-distance field/i);
-assert.match(body, /createVulvarAnatomy/);
-assert.match(body, /vulvarAnatomy/);
+assert.match(body, /createAnteriorSurfaceDetails/);
+assert.match(body, /anteriorSurfaceDetails/);
 const parametricBody = fs.readFileSync(path.join(root, 'src/fabric/parametric-body.js'), 'utf8');
 assert.match(parametricBody, /createParametricBody/);
 assert.match(parametricBody, /userData\.bodySurface/);
