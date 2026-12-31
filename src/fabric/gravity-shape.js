@@ -12,8 +12,11 @@ const SPREAD = 0.15;   // widening on the back
 const OUTWARD = 0.09;  // drift to the sides on the back, scene units
 const SLIDE = 0.12;    // movement along the chest wall per g
 const HZ = 3, DAMPING = 0.4;
+// A steep change between neighbours turns triangles over, so the fields that
+// drive the shape are averaged over the mesh this many times.
+const SMOOTHING = 10;
 
-export function createGravityShape({rest, restNormal, slots, excluded}) {
+export function createGravityShape({rest, restNormal, slots, excluded, edges}) {
   const info = slots.map(slot => slot.geometry.userData?.bodySurface)
     .find(found => found?.stature && Number.isFinite(found.floorZ));
   /** Least-squares y = a + b x + c z through some vertices: the chest wall around a breast. */
@@ -41,7 +44,7 @@ export function createGravityShape({rest, restNormal, slots, excluded}) {
    * whole (flat profile there, so it cannot sharpen) and the same volume is
    * taken from nearer the base.
    */
-  function hanging(breast) {
+  function hanging(breast, standoff) {
     const area = new Map(breast.map(point => [point.index, 0]));
     for (const slot of slots) {
       const index = slot.geometry.index.array;
@@ -52,17 +55,17 @@ export function createGravityShape({rest, restNormal, slots, excluded}) {
         for (const i of [a, b, c]) if (area.has(i)) area.set(i, area.get(i) + share);
       }
     }
-    const depth = breast.reduce((most, point) => Math.max(most, point.out), 0);
+    const depth = breast.reduce((most, point) => Math.max(most, standoff[point.index]), 0);
     if (!depth) return;
     const move = t => t * t * (3 - 2 * t), draw = t => t * (1 - t) ** 2;
     let moved = 0, drawn = 0;
-    for (const {index, out} of breast) {
-      moved += move(out / depth) * area.get(index);
-      drawn += draw(out / depth) * area.get(index);
+    for (const {index} of breast) {
+      moved += move(standoff[index] / depth) * area.get(index);
+      drawn += draw(standoff[index] / depth) * area.get(index);
     }
     const keep = drawn ? moved / drawn : 0;
     for (const point of breast) {
-      const t = point.out / depth;
+      const t = standoff[point.index] / depth;
       point.hang = depth * (move(t) - keep * draw(t));
     }
   }
@@ -89,12 +92,46 @@ export function createGravityShape({rest, restNormal, slots, excluded}) {
       const wall = fitPlane(rim);
       const added = near.map(([index, d]) => ({index, weight: (1 - d ** 3) ** 2, side, apex,
         out: Math.max(0, rest[index * 3 + 1] - wall(rest[index * 3], rest[index * 3 + 2])), hang: 0}));
-      hanging(added);
       points.push(...added);
     }
   }
   const count = excluded.length;
   const offsets = new Float32Array(count * 3);
+
+  const neighbours = Array.from({length: count}, () => []);
+  for (let e = 0; e < edges.length; e += 2) {
+    neighbours[edges[e]].push(edges[e + 1]);
+    neighbours[edges[e + 1]].push(edges[e]);
+  }
+  /** A per-vertex field from the breast points, averaged into its surroundings. */
+  function field(value) {
+    let now = new Float32Array(count), next = new Float32Array(count);
+    for (const point of points) now[point.index] = value(point, point.index * 3);
+    const reach = new Set(points.map(point => point.index));
+    for (let pass = 0; pass < SMOOTHING; pass++) {
+      if (pass % 4 === 0) for (const i of [...reach]) for (const j of neighbours[i]) if (!excluded[j]) reach.add(j);
+      for (const i of reach) {
+        let sum = now[i];
+        for (const j of neighbours[i]) sum += now[j];
+        next[i] = sum / (neighbours[i].length + 1);
+      }
+      for (const i of reach) now[i] = next[i];
+    }
+    return now;
+  }
+  const slide = field(({weight}) => weight);
+  const outward = field(({weight, side}) => weight * side);
+  const across = field(({weight, apex}, o) => weight * (rest[o] - apex[0]));
+  const up = field(({weight, apex}, o) => weight * (rest[o + 2] - apex[2]));
+  const flat = field(({weight, out}) => Math.sqrt(weight) * out);
+  // The hang is a curve of the standoff, so smooth its input: averaging the
+  // result would cancel the filled part against the drawn-in part.
+  const standoff = field(({out}) => out);
+  for (const side of [-1, 1]) hanging(points.filter(point => point.side === side), standoff);
+  const hung = new Float32Array(count);
+  for (const {index, hang} of points) hung[index] = hang;
+  const reached = [];
+  for (let i = 0; i < count; i++) if (slide[i] > 1e-5 || flat[i] > 1e-5 || Math.abs(hung[i]) > 1e-5) reached.push(i);
 
   // Gravity change in g, eased by a soft spring so the shape settles with a wobble.
   const value = [0, 0, 0], speed = [0, 0, 0], shown = [0, 0, 0];
@@ -103,13 +140,11 @@ export function createGravityShape({rest, restNormal, slots, excluded}) {
   function shape() {
     const [gx, gy, gz] = value;
     const back = Math.max(0, -gy), front = Math.max(0, gy);
-    for (const {index, weight, side, apex, out, hang} of points) {
-      const o = index * 3;
-      offsets[o] = weight * (SLIDE * gx + side * OUTWARD * back)
-        + weight * SPREAD * back * (rest[o] - apex[0]);
-      // Depth changes with how far the surface stands off the wall, so it cannot cave in.
-      offsets[o + 1] = HANG * front * hang - Math.sqrt(weight) * out * FLATTEN * back;
-      offsets[o + 2] = weight * SLIDE * gz + weight * SPREAD * back * (rest[o + 2] - apex[2]);
+    for (const i of reached) {
+      const o = i * 3;
+      offsets[o] = SLIDE * gx * slide[i] + OUTWARD * back * outward[i] + SPREAD * back * across[i];
+      offsets[o + 1] = HANG * front * hung[i] - FLATTEN * back * flat[i];
+      offsets[o + 2] = SLIDE * gz * slide[i] + SPREAD * back * up[i];
     }
   }
 

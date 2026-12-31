@@ -608,7 +608,7 @@ export function createSoftSkin({
   const written = new Float32Array(vertexCount * 3);
   const offset = [0, 0, 0];
   let dynamicsShown = false;
-  const gravity = createGravityShape({rest, restNormal, slots, excluded: armMask});
+  const gravity = createGravityShape({rest, restNormal, slots, excluded: armMask, edges: links});
   const gravityKick = [0, 0, 0], gravityPull = [0, 0, 0];
   const surface = createSurfaceSettler({slots, rest, restNormal, edges: links});
   let surfaceMoved = false;
