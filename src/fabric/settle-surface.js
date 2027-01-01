@@ -58,13 +58,22 @@ export function createSurfaceSettler({slots, rest, restNormal, edges}) {
   }
   surfaceNormals(shift, new Uint8Array(count).fill(1), restSurface);
 
+  // An edge that was within its limit stays so until one of its ends moves, so
+  // later passes only look again at edges whose ends have moved since.
+  const movedAt = new Int32Array(count), seenAt = new Int32Array(room.length);
+
   function limit() {
+    movedAt.fill(0); seenAt.fill(-1);
+    let clock = 0;
     let used = 0;
     for (let e = 0; e < room.length; e++) if (moved[pairs[e * 2]] | moved[pairs[e * 2 + 1]]) active[used++] = e;
     for (let pass = 0; pass < PASSES; pass++) {
       let over = false;
       for (let n = 0; n < used; n++) {
-        const e = active[n], a = pairs[e * 2], b = pairs[e * 2 + 1], o = a * 3, q = b * 3;
+        const e = active[n], a = pairs[e * 2], b = pairs[e * 2 + 1];
+        if (movedAt[a] <= seenAt[e] && movedAt[b] <= seenAt[e]) continue;
+        seenAt[e] = clock;
+        const o = a * 3, q = b * 3;
         const x = shift[q] - shift[o], y = shift[q + 1] - shift[o + 1], z = shift[q + 2] - shift[o + 2];
         const squared = x * x + y * y + z * z;
         if (squared <= room[e] * room[e]) continue;
@@ -72,6 +81,7 @@ export function createSurfaceSettler({slots, rest, restNormal, edges}) {
         shift[o] += x * share; shift[o + 1] += y * share; shift[o + 2] += z * share;
         shift[q] -= x * share; shift[q + 1] -= y * share; shift[q + 2] -= z * share;
         changed[a] = changed[b] = 1;
+        movedAt[a] = movedAt[b] = ++clock;
         if (length - room[e] > MOVED) over = true;
       }
       if (!over) break;

@@ -97,20 +97,28 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
     }
   }
   /** Re-read the tissue of every particle; firmness scales the stiffness. */
-  const near = nodes.map(node => [...node.near]);
+  // Each particle's neighbours, end to end in one flat list, which is much
+  // faster to walk than a set per particle.
+  const firstNear = new Int32Array(size + 1);
+  nodes.forEach((node, n) => { firstNear[n + 1] = firstNear[n] + node.near.size; });
+  const near = Int32Array.from(nodes.flatMap(node => [...node.near]));
   const spare = new Float64Array(size * 3);
   /** Average each particle's values with its neighbours, several times. */
   function spread(field, stride, passes) {
+    const length = size * stride;
+    let from = field, to = spare;
     for (let pass = 0; pass < passes; pass++) {
       for (let n = 0; n < size; n++) {
+        const start = firstNear[n], end = firstNear[n + 1], share = end - start + 1;
         for (let k = 0; k < stride; k++) {
-          let sum = field[n * stride + k];
-          for (const id of near[n]) sum += field[id * stride + k];
-          spare[n * stride + k] = sum / (near[n].length + 1);
+          let sum = from[n * stride + k];
+          for (let e = start; e < end; e++) sum += from[near[e] * stride + k];
+          to[n * stride + k] = sum / share;
         }
       }
-      for (let i = 0; i < size * stride; i++) field[i] = spare[i];
+      const swap = from; from = to; to = swap;
     }
+    if (from !== field) for (let i = 0; i < length; i++) field[i] = from[i];
     return field;
   }
   // The bust sags only a little here, so that it does not droop as a block; the
@@ -194,7 +202,9 @@ export function createBodyDynamics(rest, count, tissueOf, neighbourStart, neighb
   const shown = new Float64Array(size * 3);
   const show = () => {
     shown.set(u); spread(shown, 3, SPREAD);
-    steady.set(su); spread(steady, 3, SPREAD);
+    // With no pose sag the steady shape is flat, and averaging it changes nothing.
+    steady.set(su);
+    if (su.some(value => value !== 0)) spread(steady, 3, SPREAD);
   };
   let active = false, hop = 0, clock = 0;
   // A small hop on the spot: 2.5 Hz, about 0.27 g of body acceleration.
