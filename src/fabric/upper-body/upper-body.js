@@ -8,6 +8,7 @@ import {applyNailTexture} from '../nail-texture.js';
 import * as THREE from 'three';
 import {BODY_REFERENCE_FRAME, DEFAULT_BODY_PARAMETERS, normalizeBodyParameters} from '../body-parameters.js';
 import {ARM, DIGIT, FINGERS, HEAD, LANDMARKS as L, SHOULDER, THUMB, TRUNK} from './profiles.js';
+import {sculptFace} from './face.js';
 import {createCurve} from './spline.js';
 import {add, sub, scale, mix, length, normalize, cross, smooth, hermite,
   createBuilder, holeLoop} from './mesh.js';
@@ -1075,7 +1076,9 @@ export function attachUpperBody({THREE: Three = THREE, body, bodyGroup, material
   });
   const head = new Three.Mesh(createHeadGeometry(geometry, Three, bodyParameters), material);
   head.name = head.geometry.name;
+  const face = sculptFace(Three, head);
   blendNeckNormals(Three, geometry, head.geometry);
+  face.keepNeckNormals();
   head.castShadow = true;
   head.receiveShadow = true;
   bodyGroup.add(head);
@@ -1084,7 +1087,7 @@ export function attachUpperBody({THREE: Three = THREE, body, bodyGroup, material
   if (cap) cap.visible = false;
   const {hands, nailMaterial} = attachSdfHands(Three, bodyGroup, geometry, material);
   return {
-    mesh: meshes[0], meshes, head, hands,
+    mesh: meshes[0], meshes, head, face, hands,
     dispose() {
       for (const mesh of meshes) { mesh.removeFromParent(); mesh.geometry.dispose(); }
       head.removeFromParent();

@@ -318,6 +318,26 @@ $('tissueReset').addEventListener('click', () => {
 setStartupStage('Preparing the skin renderer', 81, 'Applying the procedural skin shader and saved texture defaults…');
 await yieldToBrowser();
 const skin = applySkinTexture(THREE, limbMat, bodyGroup);
+upper.face.tintLips();
+// Face controls. "Alive" adds blinking and small glances on top of the sliders.
+const faceInput = id => Number(document.getElementById(id).value);
+const faceAlive = document.getElementById('faceAlive');
+let glance = [0, 0], nextGlance = 0, nextBlink = 2000;
+(function animateFace(now = 0) {
+  let blink = faceInput('faceBlink');
+  if (faceAlive.checked) {
+    if (now > nextGlance) {
+      glance = [(Math.random() - 0.5) * 16, (Math.random() - 0.5) * 8];
+      nextGlance = now + 900 + Math.random() * 2500;
+    }
+    const since = now - nextBlink;
+    if (since > 180) nextBlink = now + 2000 + Math.random() * 4000;
+    else if (since > 0) blink = Math.max(blink, Math.round(Math.sin(Math.PI * since / 180) * 10) / 10);
+  } else glance = [0, 0];
+  upper.face.update({yaw: faceInput('faceYaw') + glance[0], pitch: faceInput('facePitch') + glance[1],
+    blink, open: faceInput('faceMouth')});
+  requestAnimationFrame(animateFace);
+})();
 // The loaded image is kept while the generated skin is shown, to switch back.
 let skinImage = null;
 const skinSource = document.getElementById('skinSource');

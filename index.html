@@ -197,6 +197,33 @@
       </div>
     </details>
 
+    <details class="control-section" id="faceControls">
+      <summary>
+        <span class="section-symbol">◉</span>
+        <span class="summary-copy">Face<small>Eyes, blink and mouth</small></span>
+        <span class="summary-chevron">⌄</span>
+      </summary>
+      <div class="accordion-body">
+        <label><input id="faceAlive" type="checkbox" checked> Blink and glance by itself</label>
+        <label for="faceYaw" class="range-field">
+          <span>Look left / right</span>
+          <input id="faceYaw" type="range" min="-25" max="25" step="1" value="0">
+        </label>
+        <label for="facePitch" class="range-field">
+          <span>Look down / up</span>
+          <input id="facePitch" type="range" min="-18" max="18" step="1" value="0">
+        </label>
+        <label for="faceBlink" class="range-field">
+          <span>Close eyes</span>
+          <input id="faceBlink" type="range" min="0" max="1" step="0.05" value="0">
+        </label>
+        <label for="faceMouth" class="range-field">
+          <span>Open mouth</span>
+          <input id="faceMouth" type="range" min="0" max="1" step="0.05" value="0">
+        </label>
+      </div>
+    </details>
+
     <details class="control-section" id="skinAppearance">
       <summary>
         <span class="section-symbol">04</span>
