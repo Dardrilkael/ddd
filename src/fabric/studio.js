@@ -4,6 +4,7 @@ import {createDrape} from './drape.js';
 import {createHosieryPair} from './hosiery.js';
 import {createBodyOutline} from './body-fit.js';
 import {createSoftSkin} from './soft-skin.js';
+import {createThreadedSoftSkin} from './soft-skin-thread.js';
 import {FOLD_PROFILE_ANCHORS, FOLD_PROFILE_SUBDIVISIONS} from './fold-profile.js';
 
 // How strongly cloth pressed into the body loads the soft skin, and the
@@ -161,9 +162,27 @@ export function createFabricStudio({
   });
 
   // The fitting surface yields like soft tissue under fingertips and garments.
-  const softSkin = body?.meshes?.length
-    ? createSoftSkin({THREE: Three, meshes: [...body.meshes, ...extraSkin], rig, firmness: SKIN_FIRMNESS})
+  const skinMeshes = body?.meshes?.length ? [...body.meshes, ...extraSkin] : null;
+  let softSkin = skinMeshes
+    ? createSoftSkin({THREE: Three, meshes: skinMeshes, rig, firmness: SKIN_FIRMNESS})
     : null;
+  // Add ?thread to the address to run the soft skin in a worker.
+  if (softSkin && typeof Worker === 'function' && new URLSearchParams(globalThis.location?.search).has('thread')) {
+    try {
+      const worker = new Worker(new URL('./soft-skin-worker.js', import.meta.url), {type: 'module'});
+      const port = {postMessage: message => worker.postMessage(message), onmessage: null};
+      worker.onmessage = event => port.onmessage(event);
+      softSkin = createThreadedSoftSkin({THREE: Three, local: softSkin, meshes: skinMeshes, rig,
+        firmness: SKIN_FIRMNESS, port, onFail: error => {
+          console.error('Soft skin worker failed; running on the main thread.', error);
+          worker.terminate();
+        }});
+      worker.onerror = error => port.onmessage({data: {type: 'error', message: error.message || 'could not load'}});
+      console.info('Soft skin is running in a worker.');
+    } catch (error) {
+      console.error('Could not start the soft skin worker; running on the main thread.', error);
+    }
+  }
   const skirtToBody = new Three.Matrix4();
   const contactPoint = new Three.Vector3();
   const contactNormal = new Three.Vector3();

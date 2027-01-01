@@ -10,7 +10,7 @@ function bent(volume) {
   const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
   mesh.name = 'Belly sheet';
   const position = geometry.getAttribute('position'), rest = position.array.slice();
-  const skin = createSoftSkin({meshes: [mesh],
+  const skin = createSoftSkin({THREE, meshes: [mesh],
     regionOf: (_, i) => Math.hypot(rest[i * 3], rest[i * 3 + 2]) < 0.3 ? 'abdomen' : 'waist'});
   if (volume) assert.equal(skin.setVolumetric(true, 'abdomen'), true);
   const rotation = new Float32Array(position.count * 4);

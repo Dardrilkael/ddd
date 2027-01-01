@@ -11,7 +11,7 @@ function makeSkin() {
   geometry.rotateX(-Math.PI / 2);
   const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
   mesh.name = 'Belly sheet';
-  const skin = createSoftSkin({meshes: [mesh], regionOf: () => 'abdomen'});
+  const skin = createSoftSkin({THREE, meshes: [mesh], regionOf: () => 'abdomen'});
   assert.equal(skin.setVolumetric(true, 'abdomen'), true);
   return {skin, position: geometry.getAttribute('position'), rest: geometry.getAttribute('position').array.slice()};
 }

@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import {createTetTissue} from './tet-tissue.js';
 import {createBodyDynamics} from './body-dynamics.js';
 import {createBodyStructures} from './body-structures.js';
@@ -83,8 +82,8 @@ const TISSUE_SMOOTHING = 3;
 const BAND_HEIGHT = 0.1;
 const SEAT_DEPTH = 1.15;
 export const DEFAULT_FIRMNESS = 55;
-const clamp = THREE.MathUtils.clamp;
-const lerp = THREE.MathUtils.lerp;
+const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+const lerp = (a, b, t) => (1 - t) * a + t * b;
 
 /**
  * Tissue of each body part. All three scales run from 0 to 1: `elasticity`
@@ -229,14 +228,14 @@ function classifyTissue(x, y, z, front, landmarks, footMesh, surface) {
  * Knee and ankle heights come from the rig; without one they are estimated
  * from the lowest skin point, as on a normally proportioned leg.
  */
-function findLandmarks(meshes, rest, count, rig) {
+function findLandmarks(Three, meshes, rest, count, rig) {
   const parent = meshes[0].parent;
   parent?.updateWorldMatrix?.(true, false);
   const jointHeight = name => {
     const pivot = rig?.jointRegistry?.get(name)?.pivot;
     if (!pivot) return null;
     pivot.updateWorldMatrix(true, false);
-    const world = pivot.getWorldPosition(new THREE.Vector3());
+    const world = pivot.getWorldPosition(new Three.Vector3());
     return parent ? parent.worldToLocal(world).z : world.z;
   };
   const average = (left, right) => left === null && right === null ? null : ((left ?? 0) + (right ?? 0)) / 2;
@@ -382,7 +381,7 @@ function collectStitches(grid, positions, count, out) {
 }
 
 export function createSoftSkin({
-  THREE: Three = THREE,
+  THREE: Three,
   meshes,
   rig = null,
   firmness = DEFAULT_FIRMNESS,
@@ -498,7 +497,7 @@ export function createSoftSkin({
   const bulgeOf = new Float32Array(vertexCount);
   const outwardLimit = new Float32Array(vertexCount);
   const regionCounts = {};
-  const landmarks = findLandmarks(meshes, rest, vertexCount, rig);
+  const landmarks = findLandmarks(Three, meshes, rest, vertexCount, rig);
 
   /** Replace each value with the mean over its vertex and the neighbours. */
   function smoothField(field) {
@@ -1580,6 +1579,14 @@ export function createSoftSkin({
     setDetail,
     tuneBreast,
     meshes: slots.map(slot => slot.mesh),
+    displacementsOf(mesh) {
+      const slot = slotOf.get(mesh);
+      return displacement.slice(slot.base * 3, (slot.base + slot.count) * 3);
+    },
+    restNormalAt(mesh, local) {
+      const o = (slotOf.get(mesh).base + local) * 3;
+      return [restNormal[o], restNormal[o + 1], restNormal[o + 2]];
+    },
     beginPress,
     movePress,
     endPress,
