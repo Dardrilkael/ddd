@@ -175,6 +175,15 @@ void applyNippleDetail(inout vec3 color) {
 }
 `;
 
+// Light scatters under skin, so it wraps a little past the edge of the shadow,
+// and red travels furthest. Added on top of the ordinary diffuse light.
+const DIRECT_DIFFUSE = 'reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );';
+const SCATTER = `
+  vec3 wrap = vec3(0.2, 0.11, 0.07);
+  float facing = dot(geometryNormal, directLight.direction);
+  vec3 scatter = clamp((facing + wrap) / (1.0 + wrap), 0.0, 1.0) - clamp(facing, 0.0, 1.0) * (1.0 - 0.5 * wrap);
+  reflectedLight.directDiffuse += max(scatter, 0.0) * directLight.color * BRDF_Lambert( material.diffuseColor );`;
+
 const MAX_MARKS = 128;
 const MARKS = `
 uniform vec4 marks[${MAX_MARKS}];
@@ -184,8 +193,8 @@ uniform int markCount;
 
 /** The values that make up one saved skin. */
 export const SKIN_DEFAULTS = Object.freeze(
-  {tone: '#c89478', roughness: 0.62, redness: 1, mottling: 1, poreRelief: 1,
-    joints: 0.5, palms: 0.5, veins: 0.8, sunSpots: 0.4, creases: 1, nipples: 1});
+  {tone: '#cf9a80', roughness: 0.52, redness: 0.9, mottling: 0.6, poreRelief: 0.7,
+    joints: 0.35, palms: 0.5, veins: 0.35, sunSpots: 0.12, creases: 1, nipples: 1});
 const SKIN_RANGES = {roughness: [0.35, 0.9], redness: [0, 2], mottling: [0, 2], poreRelief: [0, 2], veins: [0, 2], joints: [0, 2], palms: [0, 2], sunSpots: [0, 1], creases: [0, 2], nipples: [0, 2]};
 
 /** Makes a complete, in-range skin from loaded data; unknown or bad values keep the default. */
@@ -258,6 +267,8 @@ export function applySkinTexture(Three, material, root) {
       .replace('#include <common>', '#include <common>\nattribute vec3 restPosition;\nattribute vec4 skinTone;\nattribute vec4 detail;\nattribute vec3 handVein;\nattribute vec2 skinZone;\nattribute vec3 skinNipple;\nvarying vec2 vZone;\nvarying vec3 vVein;\nvarying vec4 vJoint;\nvarying vec3 vRest;\nvarying vec4 vTone;\nvarying vec3 vNipple;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = restPosition;\nvTone = skinTone;\nvJoint = detail;\nvVein = handVein;\nvZone = skinZone;\nvNipple = skinNipple;');
     shader.fragmentShader = shader.fragmentShader
+      .replace('#include <lights_physical_pars_fragment>',
+        Three.ShaderChunk.lights_physical_pars_fragment.replace(DIRECT_DIFFUSE, DIRECT_DIFFUSE + SCATTER))
       .replace('#include <common>', `#include <common>\n${NOISE}\n${NIPPLES}\nuniform float sunSpots;\nuniform float redness;\nuniform float mottling;\nuniform float joints;\nuniform float palms;\nvarying vec2 vZone;${VEINS}${RELIEF}${CREASES}${MARKS}${image ? (full ? FULL : IMAGE) : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${image ? 'diffuseColor.rgb *= skinImage();' : GENERATED}
