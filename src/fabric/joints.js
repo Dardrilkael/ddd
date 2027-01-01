@@ -13,6 +13,7 @@ import {createGpuPose} from './gpu-pose.js';
 import {createGpuBend} from './gpu-bend.js';
 import {GAIT_REFERENCE} from './gait-reference.js';
 import {createNearestVertexIndex} from './spatial-index.js';
+import {createContact} from './contact.js';
 
 // Functional ranges are based on published upper-limb ADL task requirements,
  // not presented as universal clinical ROM limits.
@@ -39,6 +40,12 @@ const sampleGaitCycle = (curve, phase) => {
   const x = phase * (curve.length - 1), i = Math.floor(x), f = x - i;
   return curve[i] * (1 - f) + curve[Math.min(i + 1, curve.length - 1)] * f;
 };
+// How far tissue squashes under the body's weight, in scene units (about 4.5 per
+// metre): bone, the softest flesh on top of that, and the breast on top again.
+const GIVE_FIRM = 0.012, GIVE_FLESH = 0.09, GIVE_BREAST = 0.12;
+// Limb of each bone for self-contact: lower and upper trunk, then upper arm,
+// forearm, thigh and shin with foot, left and right.
+const SEGMENT = [0, 2, 3, 4, 5, 5, 6, 7, 8, 9, 9, 0, 1, 1];
 const HAND_DIGITS = ['index', 'middle', 'ring', 'little', 'thumb'];
 const handChain = digit => digit === 'thumb'
   ? [['CMC', 'mcp'], ['MCP', 'pip'], ['IP', 'dip'], ['Tip', 'tip']]
@@ -106,7 +113,8 @@ export const MOTIONS = {
   bendOver: held(1.2, 2, 1.2, {lean: 52, spine: 52, headPitch: -8, '*ShoulderSwing': 90, '*Knee': 8, '*Ankle': 8}),
   squat: held(1, 1.5, 0.9, {lean: 15, '*Hip': 70, '*Knee': 100, '*Ankle': 30, '*ShoulderSwing': 70}),
   lieBack: held(1.8, 3, 1.8, {recline: 90, '*Shoulder': 8}),
-  lieFront: held(1.8, 3, 1.8, {recline: -90, '*Shoulder': 8}),
+  // Face down the feet point, or the toes would hold the body off the floor.
+  lieFront: held(1.8, 3, 1.8, {recline: -90, '*Shoulder': 8, '*Ankle': -30}),
   walk(t) {
     if (!GAIT_REFERENCE.available) {
       // Temporary preview fallback until the published curves have been generated.
@@ -631,6 +639,26 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       hand.matrixWorldNeedsUpdate = true;
     }
   };
+  /** A hand is rigid, so it is lifted as a whole rather than squashed. */
+  const handPoint = V();
+  const restHandsOnFloor = () => {
+    if (!contactOn) return;
+    for (const {hand} of carried) {
+      let lowest = Infinity;
+      hand.traverse(child => {
+        const p = child.geometry?.getAttribute('position');
+        if (!p) return;
+        const matrix = new THREE.Matrix4();
+        for (let o = child; o !== hand; o = o.parent) { o.updateMatrix(); matrix.premultiply(o.matrix); }
+        matrix.premultiply(hand.matrix);
+        const step = Math.max(1, p.count / 300 | 0);
+        for (let i = 0; i < p.count; i += step) {
+          lowest = Math.min(lowest, handPoint.fromBufferAttribute(p, i).applyMatrix4(matrix).z);
+        }
+      });
+      if (lowest < floor) hand.matrix.elements[14] += floor - lowest;
+    }
+  };
   const follow = buffer => {
     for (const [i, links, weights] of tied) {
       let x = 0, y = 0, z = 0;
@@ -756,7 +784,36 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   };
   const floor = info?.floorZ ?? -4.54, sole = V();
   const still0 = {q: new THREE.Quaternion(), t: V()};
-  const trunkFloor = [...rest.keys()].filter(i => !arm[i] && i % 7 === 0);
+  // How deep each vertex may sink before it carries the body.
+  const give = new Float32Array(n).fill(GIVE_FIRM);
+  let softness = null; // (source mesh, vertex) => 0..1, from the soft skin
+  const updateGive = () => {
+    give.fill(GIVE_FIRM);
+    if (softness) {
+      for (const {source, weld} of parts) {
+        for (let i = 0; i < weld.length; i++) give[weld[i]] = GIVE_FIRM + GIVE_FLESH * softness(source, i) ** 2;
+      }
+    }
+    for (const [i, , weight] of chest) give[i] += GIVE_BREAST * weight;
+  };
+  // The head and hands are separate meshes; a few of their points are enough.
+  const samples = object => {
+    const out = [], inverse = bodyGroup.matrixWorld.clone().invert(), matrix = new THREE.Matrix4();
+    object.updateWorldMatrix(true, true);
+    object.traverse(child => {
+      const p = child.geometry?.getAttribute('position');
+      if (!p) return;
+      matrix.multiplyMatrices(inverse, child.matrixWorld);
+      const step = Math.max(1, p.count / 300 | 0);
+      for (let i = 0; i < p.count; i += step) out.push(V().fromBufferAttribute(p, i).applyMatrix4(matrix));
+    });
+    return out;
+  };
+  const extraSupport = [
+    ...(head ? [{bone: 13, points: samples(head)}] : []),
+    ...handRefs.map(({side, hand}) => ({bone: side === 'left' ? 2 : 7, points: samples(hand)}))
+  ];
+  let contactOn = true;
   const updateBones = () => {
     const r = Math.PI / 180;
     // The root carries everything: it bends at the hips, or tips the whole body.
@@ -815,7 +872,8 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     }
     // Raise or lower the whole body so that the lowest sole touches the floor.
     let lowest = Infinity;
-    for (const l of limbs) {
+    // Lying with contact on, the feet carry weight through their own vertices.
+    for (const l of pose.recline && contactOn ? [] : limbs) {
       const foot = bones[(l.side < 0 ? 1 : 6) + 4];
       for (const y of [l.ankle.y - 0.035 * l.H, l.ankle.y + 0.1 * l.H]) {
         sole.set(l.ankle.x, y, floor).applyQuaternion(foot.q).add(foot.t);
@@ -823,11 +881,19 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       }
     }
     // Lying down, the back or front reaches the floor before the soles do.
+    // With contact on, soft tissue gives way first, so the body rests on what is
+    // firm and the flesh around it is squashed flat.
     if (pose.recline) {
-      for (const i of trunkFloor) {
-        const bone = bones[boneIds[i * 4]];
-        sole.copy(rest[i]).applyQuaternion(bone.q).add(bone.t);
-        lowest = Math.min(lowest, sole.z - pose.bob / 100);
+      const reach = (point, bone, sink) => {
+        sole.copy(point).applyQuaternion(bones[bone].q).add(bones[bone].t);
+        lowest = Math.min(lowest, sole.z + sink - pose.bob / 100);
+      };
+      for (let i = 0; i < n; i++) {
+        // Without contact nothing stops a sinking arm, so only the trunk carries.
+        if (contactOn || (!arm[i] && i % 7 === 0)) reach(rest[i], boneIds[i * 4], contactOn ? give[i] : 0);
+      }
+      if (contactOn) {
+        for (const {bone, points} of extraSupport) for (const point of points) reach(point, bone, 0);
       }
     }
     for (const bone of bones) bone.t.z += floor - lowest + pose.lift / 100;
@@ -887,6 +953,62 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       }
     }
   };
+  // Vertices that only belong to hidden caps take no part in contact.
+  let contact = null;
+  const contactRig = () => {
+    if (contact) return contact;
+    const segment = new Int8Array(n).fill(-1);
+    for (const {source, weld, wasVisible} of parts) {
+      if (wasVisible ?? source.visible) for (const w of weld) segment[w] = SEGMENT[boneIds[w * 4]];
+    }
+    // Trunk is segments 0 and 1; see SEGMENT for the limbs.
+    const jointed = [2, 6].flatMap(a => [[a, a + 1], [a + 2, a + 3], [0, a + 2], [1, a + 2]]);
+    const count = 1 + Math.max(...SEGMENT);
+    const shares = new Float32Array(n * count);
+    for (let e = 0; e < n * 4; e++) shares[(e >> 2) * count + SEGMENT[boneIds[e]]] += weights[e];
+    return contact = createContact({rest: restFlat, adjacency, segment, jointed, shares});
+  };
+  const posedNormals = new Float32Array(n * 3);
+  /** The posed elbows, knees and hips, for contact inside their bends. */
+  const hinges = () => limbs.flatMap(l => {
+    const base = l.side < 0 ? 1 : 6, arm = l.side < 0 ? 2 : 6, leg = arm + 2;
+    // With generated shoulder shapes the arm is already raised before bones act.
+    const lift = useShapes ? -l.side * pose[l.key + 'Shoulder'] * Math.PI / 180 : 0;
+    const raised = p => p.clone().sub(l.shoulder).applyAxisAngle(Y, lift).add(l.shoulder);
+    // [point, bone that carries it] for the joint and its two neighbours.
+    const joint = (points, proximal, distal) => ({proximal, distal,
+      atRest: points.map(([point]) => point.toArray()),
+      ...Object.fromEntries(['pivot', 'near', 'far'].map((name, k) => {
+        const [point, bone] = points[k];
+        return [name, point.clone().applyQuaternion(bones[bone].q).add(bones[bone].t).toArray()];
+      }))});
+    const out = [
+      joint([[l.knee, base + 2], [l.hip, 11], [l.ankle, base + 3]], [leg], [leg + 1]),
+      joint([[l.hip, 11], [skeleton.spine.position, 0], [l.knee, base + 2]], [0, 1], [leg])
+    ];
+    if (info) {
+      out.push(joint([[raised(l.elbow), base], [l.shoulder, 13], [raised(skeleton[l.key + 'Wrist'].position), base + 1]],
+        [arm], [arm + 1]));
+    }
+    return out;
+  });
+  /** Keep the posed surface out of the floor and out of itself. */
+  const collide = () => {
+    if (!contactOn) return;
+    for (let i = 0; i < n; i++) {
+      const o = i * 3, r = i * 4, {x: nx, y: ny, z: nz} = restNormal[i];
+      const x = rotation[r], y = rotation[r + 1], z = rotation[r + 2], w = rotation[r + 3];
+      const tx = 2 * (y * nz - z * ny), ty = 2 * (z * nx - x * nz), tz = 2 * (x * ny - y * nx);
+      posedNormals[o] = nx + w * tx + y * tz - z * ty;
+      posedNormals[o + 1] = ny + w * ty + z * tx - x * tz;
+      posedNormals[o + 2] = nz + w * tz + x * ty - y * tx;
+    }
+    contactRig().apply(target, posedNormals, floor, hinges());
+  };
+  /** Deep bends and lying down need contact, which reads every posed vertex. */
+  const touching = () => contactOn && (pose.recline !== 0 || pose.lean > 30 || pose.spine > 25
+    || ['left', 'right'].some(side => pose[side + 'Knee'] > 70 || pose[side + 'Hip'] > 50
+      || pose[side + 'Elbow'] > 90 || pose[side + 'ShoulderReach'] > 30 || pose[side + 'ShoulderReach'] < -30));
   const deform = (gather = true) => {
     if (gather) gatherSoft();
     const bulge = shapeOffsets();
@@ -921,6 +1043,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   for (const [i] of chest) busy[i] = 1;
   for (const [i] of tied) busy[i] = 1;
   for (const i of upperWeld ?? []) if (armWeld.has(i)) busy[i] = 1;
+  for (const part of parts) part.welded = Uint32Array.from(part.index, i => part.weld[i]);
   const faces = parts.map(({weld, index}) => {
     const list = [];
     for (let i = 0; i < index.length; i += 3) {
@@ -953,7 +1076,10 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   /** Normals and positions of the processor-posed copies. */
   const write = () => {
     normals.fill(0);
-    for (const list of faces) {
+    // A contact can move skin that never bends, so then every face counts.
+    const pressed = contactOn ? contact?.pressed : null;
+    const touched = pressed?.some(Boolean);
+    for (const list of touched ? parts.map(part => part.welded) : faces) {
       for (let i = 0; i < list.length; i += 3) {
         const a = list[i], b = list[i + 1], c = list[i + 2];
         const p = a * 3, r = b * 3, s = c * 3;
@@ -973,7 +1099,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
         at[j] = target[o]; at[j + 1] = target[o + 1]; at[j + 2] = target[o + 2];
         let nx = authored[j], ny = authored[j + 1], nz = authored[j + 2];
         // Bent skin also takes the change between its posed and resting normals.
-        const bent = busy[w] && !isTied.has(w);
+        const bent = (busy[w] && !isTied.has(w)) || (touched && pressed[w]);
         if (bent) { nx -= restNormal[w].x; ny -= restNormal[w].y; nz -= restNormal[w].z; }
         const r = w * 4, qx = rotation[r], qy = rotation[r + 1], qz = rotation[r + 2], qw = rotation[r + 3];
         const tx = 2 * (qy * nz - qz * ny), ty = 2 * (qz * nx - qx * nz), tz = 2 * (qx * ny - qy * nx);
@@ -1036,7 +1162,9 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     if (!active || !onGpu || last === null) return;
     deform();
     follow(target);
+    collide();
     carry(target);
+    restHandsOnFloor();
     write();
   }
 
@@ -1050,7 +1178,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     last = time;
     updateBones();
     updateHeadPose();
-    present(!needFull && (wantGpu === 'fast' || renderer !== null) ? wantGpu : false);
+    present(!needFull && !touching() && (wantGpu === 'fast' || renderer !== null) ? wantGpu : false);
     if (onGpu) {
       bendProbe();
       if (onGpu === true && gpuValidationPending) {
@@ -1080,7 +1208,9 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     if (onGpu) for (const i of probe) moved(i);
     else for (let i = 0; i < n; i++) moved(i);
     still = travel < 1e-4 ? still + 1 : 0;
+    if (!onGpu) collide();
     carry(target);
+    restHandsOnFloor();
     if (!onGpu) write();
     followers.update(target, rotation);
     // Read the hand rig after both its phalanx pose and the wrist carry are current.
@@ -1173,6 +1303,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       face: {...hit.face, normal: THREE.Triangle.getNormal(...corners, V())}};
   }
 
+  updateGive();
   markProfilePhase('remaining rig setup');
   report.timings = {
     totalMs: Number((performance.now() - profileStartedAt).toFixed(1)),
@@ -1186,6 +1317,13 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       return active && last !== null ? {pelvis: bones[11], points: target, ids: onGpu ? trunkSample : trunk} : null;
     },
     sync,
+    /** Floor and body-to-body contact; on by default. */
+    set contact(on) { contactOn = Boolean(on); },
+    get contact() { return contactOn; },
+    /** True while the pose is drawn on the processor for the sake of contact. */
+    get contactNeedsVertices() { return active && touching(); },
+    /** How soft each source vertex is, 0..1, which sets how far it squashes. */
+    set softness(of) { softness = of; updateGive(); },
     /** Assign the renderer only when float color render targets are supported. */
     set renderer(value) {
       renderer = value?.extensions?.has?.("EXT_color_buffer_float") ? value : null;

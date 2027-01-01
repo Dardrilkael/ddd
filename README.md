@@ -161,3 +161,13 @@ The controller is an independent DDD implementation; it does not import the refe
 ## Joints
 
 Use **Walk**, **Wave** or the sliders under **Joints** to pose the spine, shoulders, elbows, wrists, hips, knees and ankles (`src/fabric/joints.js`). Turn on **Skeleton** to see the wrist-linked MCP, PIP and DIP joints and phalanx segments for the index, middle, ring and little fingers; the thumb is labeled CMC, MCP and IP. These markers use the hand rig's own deformation matrices, so they follow individual finger gestures as well as whole-arm poses. The skirt and legwear are simulated on the fitting pose only, so they are hidden until **Reset pose**.
+
+## Contact
+
+`src/fabric/contact.js` corrects the posed surface after bones, muscles and soft tissue. The skin simulation itself works in the rest pose and cannot see the floor or the other limbs.
+
+- **Floor.** Lying down, the body rests on its firm parts: softer tissue may sink by a few millimetres to about two centimetres (more at the breast) before it carries weight, and is then flattened, spreading a little sideways. Hands are rigid and are lifted instead.
+- **Joints.** Inside a bent knee, elbow or hip the two sides meet on the plane halfway between them.
+- **Other limbs.** Shallow overlaps, such as an arm against the chest, are found by proximity and shared equally. Very deep crossings are left alone.
+
+It is a geometric correction, not a simulation: volume is not conserved exactly and there is no friction. Poses that need it are posed on the processor even when **GPU pose** is on. **Body contact** under Joints switches it off for comparison, and `npm run test:contact` checks it without body data.

@@ -533,6 +533,7 @@ startupMetrics.joints = joints.report().timings;
 let skeletonShown = false;
 // Off by default: compare it against processor posing with this switch.
 joints.anchors = fabric.softSkin.anchors;
+joints.softness = (mesh, i) => fabric.softSkin.meshes.includes(mesh) ? fabric.softSkin.tissueAt(mesh, i).elasticity : 0;
 joints.renderer = renderer;
 const gpuPoseButton = $('gpuPose');
 function syncGpuPoseButton() {
@@ -542,6 +543,7 @@ function syncGpuPoseButton() {
   gpuPoseButton.textContent = failure ? 'GPU pose: CPU fallback'
     : !requested ? 'GPU pose: off'
       : drawing ? 'GPU pose: ' + (requested === 'fast' ? 'fast' : 'smooth')
+        : joints.contactNeedsVertices ? 'GPU pose: on · CPU contact'
         : joints.active && joints.needsVertices ? 'GPU pose: on · CPU edit'
           : 'GPU pose: on · waiting';
   gpuPoseButton.setAttribute('aria-pressed', String(Boolean(requested)));
@@ -549,7 +551,9 @@ function syncGpuPoseButton() {
     ? 'GPU/CPU positional mismatch: max ' + failure.worst.toFixed(5)
       + ', mean ' + failure.mean.toFixed(5) + '. CPU posing is active.'
     : requested && !drawing
-      ? joints.needsVertices
+      ? joints.contactNeedsVertices
+        ? 'Lying down and deep bends are posed on the processor so that contact can be resolved.'
+        : joints.needsVertices
         ? 'GPU skinning is temporarily paused while an interaction needs every posed vertex.'
         : 'GPU skinning starts when a body pose is active.'
       : '';
@@ -569,6 +573,11 @@ $('handContact').addEventListener('click', () => {
   if (!handContactOn) handContact.release();
   $('handContact').textContent = handContactOn ? 'Hand contact: on' : 'Hand contact: off';
   $('handContact').setAttribute('aria-pressed', String(handContactOn));
+});
+$('contactToggle').addEventListener('click', () => {
+  joints.contact = !joints.contact;
+  $('contactToggle').textContent = joints.contact ? 'Body contact: on' : 'Body contact: off';
+  $('contactToggle').setAttribute('aria-pressed', String(joints.contact));
 });
 $('skeletonToggle').addEventListener('click', () => joints.showSkeleton(skeletonShown = !skeletonShown));
 let motion = null, motionStart = 0, posed = false;
