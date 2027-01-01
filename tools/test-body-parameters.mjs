@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {createUpperBodyGeometry} from '../src/fabric/upper-body/upper-body.js';
 import {
+  applyBodyHeight,
   BODY_PARAMETER_FIELDS,
   BODY_REFERENCE_FRAME,
   BODY_PARAMETERS_SCHEMA,
@@ -14,7 +15,7 @@ import {
   resetBodyParameters
 } from '../src/fabric/body-parameters.js';
 
-assert.equal(BODY_PARAMETER_FIELDS.length, 21);
+assert.equal(BODY_PARAMETER_FIELDS.length, 22);
 assert.equal(BODY_PARAMETERS_SCHEMA, 'body-parameters-v1');
 assert.deepEqual(BODY_REFERENCE_FRAME, {floorZ: -4.54, stature: 7.68, sourceHeightOffset: 4});
 assert.equal(normalizeBodyParameters({hipWidth: 0.75}).hipWidth, 0.75);
@@ -237,3 +238,19 @@ console.log(JSON.stringify({
   pelvisMorph: 'validated',
   upperBodyMorph: {changedVertices: upperChangedVertices, maximumDisplacement: upperMaximumDelta}
 }, null, 2));
+
+// Height sizes the body about the floor: the soles stay where they were.
+{
+  const THREE = await import('three');
+  for (const height of [0.75, 1.25]) {
+    const group = new THREE.Group();
+    group.rotation.x = -Math.PI / 2;
+    group.updateMatrixWorld(true);
+    const at = z => group.localToWorld(new THREE.Vector3(0, 0, z));
+    const floor = BODY_REFERENCE_FRAME.floorZ, top = floor + BODY_REFERENCE_FRAME.stature;
+    const feet = at(floor), stature = at(top).distanceTo(feet);
+    applyBodyHeight(group, {height});
+    assert.ok(at(floor).distanceTo(feet) < 1e-9);
+    assert.ok(Math.abs(at(top).distanceTo(feet) - stature * height) < 1e-9);
+  }
+}

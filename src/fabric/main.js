@@ -12,7 +12,7 @@ import {createHandMotionController} from './hand-motion.js';
 import {createVideoRecorder} from './video-recorder.js';
 import {
   BODY_PARAMETER_FIELDS, readBodyParameters, writeBodyParameters, resetBodyParameters,
-  normalizeBodyParameters, bodyParameterSnapshot
+  normalizeBodyParameters, bodyParameterSnapshot, applyBodyHeight
 } from './body-parameters.js';
 const $ = id => document.getElementById(id);
 const app = createScene(THREE, {alpha: true});
@@ -128,6 +128,7 @@ setStartupStage('Generating the body geometry', 23, 'Building the fitted legs, f
 await yieldToBrowser();
 const body = createBody({THREE, bodyGroup, material: limbMat, bodyData, bodyParameters});
 const bodySource = 'parametric-surface';
+applyBodyHeight(bodyGroup, bodyParameters);
 
 // Body proportions are deliberately applied on rebuild, so garments, rig anchors,
 // and soft-tissue rest shapes are created against the same geometry.

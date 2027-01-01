@@ -18,6 +18,7 @@ const REGION_PARAMETER_KEYS = Object.freeze({
 });
 
 export const BODY_PARAMETER_FIELDS = Object.freeze([
+  {key: 'height', label: 'Overall height', group: 'Size', min: 75, max: 125, step: 1},
   {key: 'torsoWidth', label: 'Torso width', group: 'Torso', min: 75, max: 125, step: 1},
   {key: 'torsoDepth', label: 'Torso depth', group: 'Torso', min: 75, max: 125, step: 1},
   {key: 'abdomenWidth', label: 'Abdomen width', group: 'Torso', min: 75, max: 125, step: 1},
@@ -296,6 +297,21 @@ export function applyBodyParameterMorph(geometry, input, region, {side = 0, mirr
     geometry.computeBoundingSphere();
   }
   return {applied: changedVertices > 0, changedVertices, maximumDisplacement};
+}
+
+/**
+ * Overall height sizes the whole body group about the floor, so skin, joints,
+ * clothing and soft tissue stay fitted to each other. The group is Z up in its
+ * own frame.
+ */
+export function applyBodyHeight(group, input) {
+  const {height} = normalizeBodyParameters(input);
+  if (height === 1) return;
+  const shift = group.position.clone().set(0, 0, BODY_REFERENCE_FRAME.floorZ * (1 - height))
+    .multiply(group.scale).applyQuaternion(group.quaternion);
+  group.position.add(shift);
+  group.scale.multiplyScalar(height);
+  group.updateMatrixWorld(true);
 }
 
 export function bodyParameterSnapshot(parameters = DEFAULT_BODY_PARAMETERS) {
