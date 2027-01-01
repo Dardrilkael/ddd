@@ -194,7 +194,7 @@ uniform int markCount;
 /** The values that make up one saved skin. */
 export const SKIN_DEFAULTS = Object.freeze(
   {tone: '#cf9a80', roughness: 0.52, redness: 0.9, mottling: 0.6, poreRelief: 0.7,
-    joints: 0.35, palms: 0.5, veins: 0.35, sunSpots: 0.12, creases: 1, nipples: 1});
+    joints: 0.2, palms: 0.5, veins: 0.35, sunSpots: 0.12, creases: 1, nipples: 1});
 const SKIN_RANGES = {roughness: [0.35, 0.9], redness: [0, 2], mottling: [0, 2], poreRelief: [0, 2], veins: [0, 2], joints: [0, 2], palms: [0, 2], sunSpots: [0, 1], creases: [0, 2], nipples: [0, 2]};
 
 /** Makes a complete, in-range skin from loaded data; unknown or bad values keep the default. */

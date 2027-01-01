@@ -836,6 +836,20 @@ function handUnit(v) {
 }
 
 /**
+ * The neck and head are separate meshes that share one ring of points. Give both
+ * the same normals there, or the join shades as a hard dark line.
+ */
+export function blendNeckNormals(Three, upper, head) {
+  const body = upper.getAttribute('normal'), top = head.getAttribute('normal');
+  const a = new Three.Vector3(), b = new Three.Vector3();
+  upper.userData.bodySurface.neckRing.forEach((i, column) => {
+    a.fromBufferAttribute(body, i).add(b.fromBufferAttribute(top, column)).normalize();
+    body.setXYZ(i, a.x, a.y, a.z);
+    top.setXYZ(column, a.x, a.y, a.z);
+  });
+}
+
+/**
  * Register the SDF hand from its actual wrist opening, not a free affine fit.
  * The wrist boundary fixes transverse scale and orientation. Finger landmarks
  * only refine the longitudinal scale, so the fit cannot shear or tilt the hand.
@@ -951,6 +965,39 @@ function openCuff(geometry) {
   geometry.computeVertexNormals();
 }
 
+/**
+ * The hand's cuff overlaps the end of the forearm and catches the light at a
+ * different angle, which draws a band round the wrist. Lean the cuff's normals
+ * toward the forearm's, fading out over the heel of the hand.
+ */
+function blendWristNormals(Three, hand, matrix, body, wrist, axis, reach) {
+  const p = body.getAttribute('position'), n = body.getAttribute('normal');
+  const centre = new Three.Vector3(...wrist), point = new Three.Vector3();
+  const near = [];
+  for (let i = 0; i < p.count; i++) {
+    // Skip the forearm's hidden end cap, whose normals point along the arm.
+    const along = n.getX(i) * axis[0] + n.getY(i) * axis[1] + n.getZ(i) * axis[2];
+    if (Math.abs(along) < 0.5 && point.fromBufferAttribute(p, i).distanceTo(centre) < reach) near.push(i);
+  }
+  const position = hand.getAttribute('position'), normal = hand.getAttribute('normal');
+  // Normals go into body space by the inverse transpose, and back by the transpose.
+  const back = new Three.Matrix3().setFromMatrix4(matrix).transpose();
+  const own = new Three.Vector3(), other = new Three.Vector3();
+  for (let v = 0; v < position.count; v++) {
+    const weight = smoothBetween(-0.1, 0.4, position.getY(v));
+    if (weight <= 0 || !near.length) continue;
+    point.fromBufferAttribute(position, v).applyMatrix4(matrix);
+    let best = near[0], bestDistance = Infinity;
+    for (const i of near) {
+      const d = (p.getX(i) - point.x) ** 2 + (p.getY(i) - point.y) ** 2 + (p.getZ(i) - point.z) ** 2;
+      if (d < bestDistance) { best = i; bestDistance = d; }
+    }
+    other.fromBufferAttribute(n, best).applyMatrix3(back).normalize();
+    own.fromBufferAttribute(normal, v).lerp(other, weight).normalize();
+    normal.setXYZ(v, own.x, own.y, own.z);
+  }
+}
+
 function attachSdfHands(Three, bodyGroup, bodyGeometry, material) {
   const landmarks = bodyGeometry.userData.bodySurface.landmarks;
   const template = createSdfHandGeometry();
@@ -969,6 +1016,11 @@ function attachSdfHands(Three, bodyGroup, bodyGeometry, material) {
       const fit = fitSdfHandTransform(Three, landmarks, side);
       group.matrixAutoUpdate = false;
       group.matrix.copy(fit.matrix);
+      const wrist = side === 'left' ? [-landmarks.wrist[0], ...landmarks.wrist.slice(1)] : landmarks.wrist;
+      const along = landmarks.wristFrame.axis;
+      const axis = side === 'left' ? [-along[0], ...along.slice(1)] : along;
+      blendWristNormals(Three, geometry, fit.matrix, bodyGeometry, wrist, axis,
+        3 * Math.max(fit.wristRadii.front, fit.wristRadii.out));
       group.userData.landmarkFitRms = fit.digitRms;
       group.userData.digitFitRms = fit.digitRms;
       group.userData.wristBoundaryFitRms = fit.wristRms;
@@ -1023,6 +1075,7 @@ export function attachUpperBody({THREE: Three = THREE, body, bodyGroup, material
   });
   const head = new Three.Mesh(createHeadGeometry(geometry, Three, bodyParameters), material);
   head.name = head.geometry.name;
+  blendNeckNormals(Three, geometry, head.geometry);
   head.castShadow = true;
   head.receiveShadow = true;
   bodyGroup.add(head);

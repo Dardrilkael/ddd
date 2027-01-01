@@ -198,6 +198,11 @@ export function bindHand(geometry,plates){
       tip:vector(...f[4]).applyMatrix4(currentMatrices[4+3*i])
     }))
   }
+  // The wrist cuff never moves and carries normals blended with the forearm's,
+  // so keep them when the rest of the hand is refit.
+  const authored=geometry.getAttribute('normal')?.array.slice()
+  const movingSet=new Set(moving)
+  const cuff=authored?Array.from({length:p.count},(_,k)=>k).filter(k=>rest.getY(k)>-.1&&!movingSet.has(k)):[]
   function pose(values,middle=values,tips=values){
     const {matrices,arcs}=transforms(values,middle,tips)
     currentMatrices=matrices
@@ -223,6 +228,8 @@ export function bindHand(geometry,plates){
     }
     p.needsUpdate=true
     geometry.computeVertexNormals()
+    const normal=geometry.getAttribute('normal')
+    for(const k of cuff)normal.array.set(authored.subarray(k*3,k*3+3),k*3)
     geometry.boundingSphere=null
   }
   return {owner,pose,jointPositions}
