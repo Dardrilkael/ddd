@@ -45,19 +45,25 @@ function setStartupStage(name, percent, detail = name) {
   if (startupMetrics.currentStage) {
     startupMetrics.stages.push({
       name: startupMetrics.currentStage,
-      durationMs: Number((now - startupMetrics.currentStageStartedAt).toFixed(1))
+      durationMs: Number((now - startupMetrics.currentStageStartedAt).toFixed(1)),
+      // The part of it spent waiting for the browser to draw, not building.
+      waitMs: Number(stageWaitMs.toFixed(1))
     });
   }
   startupMetrics.currentStage = name;
   startupMetrics.currentStageStartedAt = now;
+  stageWaitMs = 0;
   startupTitle.textContent = name;
   startupDetail.textContent = detail;
   startupProgress.style.width = percent + '%';
   startupPercent.textContent = percent + '%';
   startupTrack.setAttribute('aria-valuenow', String(percent));
 }
-function yieldToBrowser() {
-  return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+let stageWaitMs = 0;
+async function yieldToBrowser() {
+  const from = performance.now();
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  stageWaitMs += performance.now() - from;
 }
 function failStartup(error) {
   startupMetrics.failed = String(error?.message ?? error ?? 'Unknown startup error');
