@@ -27,6 +27,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run check:syntax
+      - run: npm run test:fixed-step
       - run: npm run test:anterior-surface-details
       - run: npm run test:geometry
       - run: npm run test:soft-skin

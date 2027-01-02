@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {MODELS, selectedModel} from './models.js';
 import {createScene} from '../core/scene.js';
+import {createFixedStep} from '../core/fixed-step.js';
 import {applySkinTexture, readSkinSettings, SKIN_DEFAULTS} from './skin-texture.js';
 import {createBody, loadBodySurfaceData} from './body.js';
 import {createFabricStudio} from './studio.js';
@@ -600,7 +601,7 @@ $('contactToggle').addEventListener('click', () => {
   $('contactToggle').setAttribute('aria-pressed', String(joints.contact));
 });
 $('skeletonToggle').addEventListener('click', () => joints.showSkeleton(skeletonShown = !skeletonShown));
-let motion = null, motionStart = 0, posed = false;
+let motion = null, motionTime = 0, posed = false;
 const poseInputs = new Map();
 for (const {name, label, min, max} of JOINTS) {
   const field = document.createElement('label');
@@ -686,7 +687,7 @@ await yieldToBrowser();
 
 function startMotion(name) {
   motion = MOTIONS[name];
-  motionStart = performance.now();
+  motionTime = 0;
   if (name === 'wave') {
     handMotion.setGesture('right', 'wave');
     handGestureInput.value = 'wave';
@@ -995,9 +996,31 @@ function countFrame(time) {
   fpsSince = time;
 }
 
-let previousTime = 0, structureUiFrames = 0;
-/** Simulate dt seconds and draw. motionSeconds is how far into the current motion we are. */
-function advance(dt, motionSeconds, clock) {
+// The pose and every simulation advance in steps of one size, whatever the frame
+// rate, so the physics never sees a jump in the motion.
+const simClock = createFixedStep();
+let previousTime = 0, simTime = 0, structureUiFrames = 0;
+
+/** Move the pose and the simulation on by one fixed step. */
+function simulate(dt) {
+  simTime += dt;
+  if (motion) {
+    joints.setPose(motion(motionTime));
+    // A motion with a duration plays once; walk and wave loop.
+    if (motionTime > motion.duration) motion = null;
+    motionTime += dt;
+    syncPoseInputs();
+  }
+  handMotion.step(dt);
+  joints.update(simTime);
+  if (handContactOn) handContact.update();
+  fabric.softSkin.drive(joints.motion, dt);
+  fabric.setPose(joints.posedBody);
+  fabric.step(dt);
+}
+
+/** Run the given number of steps, then draw once. */
+function advance(steps) {
   controls.update();
   bodyGroup.updateMatrixWorld(true);
   if (activeDrag?.kind === 'skin' && skinPointer) {
@@ -1009,22 +1032,11 @@ function advance(dt, motionSeconds, clock) {
     const hit = found && joints.toRestHit(found);
     if (hit) fabric.softSkin.movePress(activeDrag.press, bodyGroup.worldToLocal(hit.point.clone()), skinLocalNormal(hit));
   }
-  if (motion) {
-    joints.setPose(motion(motionSeconds));
-    syncPoseInputs();
-    // A motion with a duration plays once; walk and wave loop.
-    if (motionSeconds > motion.duration) motion = null;
-  }
   syncGarments();
   // Dragging on the skin and hand contact read every posed vertex.
   joints.needsVertices = activeDrag?.kind === 'skin' || handContactOn;
-  handMotion.step(dt);
-  joints.update(clock);
+  for (let i = 0; i < steps; i++) simulate(simClock.step);
   syncGpuPoseButton();
-  if (handContactOn) handContact.update();
-  fabric.softSkin.drive(joints.motion, dt);
-  fabric.setPose(joints.posedBody);
-  fabric.step(dt);
   if (!structuresDialog.hidden && ++structureUiFrames % 30 === 0) syncStructureMetrics();
   renderer.render(scene, camera);
 }
@@ -1043,7 +1055,7 @@ async function startRecording() {
     const recorder = await createVideoRecorder({canvas: renderer.domElement, fps: VIDEO_FPS, background: '#d9d6d2'});
     recording = {recorder, total: Math.round(seconds * VIDEO_FPS)};
     // A motion already running is filmed from its start.
-    motionStart = performance.now();
+    motionTime = 0;
     recordButton.setAttribute('aria-pressed', 'true');
     recordButton.textContent = 'Stop and save video';
   } catch (error) {
@@ -1080,8 +1092,7 @@ recordButton.addEventListener('click', () => recording ? stopRecording() : start
 function recordFrame() {
   const {recorder, total} = recording;
   if (recorder.busy) return;
-  const seconds = recorder.count / VIDEO_FPS;
-  advance(1 / VIDEO_FPS, seconds, previousTime / 1000 + seconds);
+  advance(Math.round(1 / (VIDEO_FPS * simClock.step)));
   try {
     recorder.add();
   } catch (error) {
@@ -1091,18 +1102,16 @@ function recordFrame() {
   }
   recordButton.textContent = `Stop and save · frame ${recorder.count}/${total}`;
   if (recorder.count >= total) {
-    // Live playback carries the motion on from where the video ended.
-    motionStart = performance.now() - recorder.count / VIDEO_FPS * 1000;
     stopRecording();
   }
 }
 
 renderer.setAnimationLoop(time => {
   countFrame(time);
-  const dt = previousTime ? Math.min((time - previousTime) / 1000, 0.055) : 1 / 60;
+  const elapsed = previousTime ? (time - previousTime) / 1000 : simClock.step;
   previousTime = time;
   if (recording) recordFrame();
-  else advance(dt, (performance.now() - motionStart) / 1000, time / 1000);
+  else advance(simClock.take(elapsed));
 });
 setStartupStage('Studio ready', 100, 'The model, garment tools and simulation are ready.');
 startupMetrics.readyAt = Number((performance.now() - startupMetrics.startedAt).toFixed(1));

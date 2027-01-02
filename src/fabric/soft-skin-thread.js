@@ -4,7 +4,6 @@
  * settings) and takes over if the worker fails. Each frame the calls and the
  * pose go to the worker, and the positions and normals come back one frame later.
  */
-const MAX_DT = 0.1;
 const LOADS = new Set(['addLoad', 'addVertexLoad', 'clearLoads']);
 const attributes = mesh => [mesh.geometry.getAttribute('position'), mesh.geometry.getAttribute('normal')];
 
@@ -58,7 +57,9 @@ export function createThreadedSoftSkin({THREE: Three, local, meshes, rig, firmne
   };
 
   function send() {
-    const dt = Math.min(waiting, MAX_DT);
+    // All the time since the last pose, so velocities come out right. The
+    // soft skin limits how many steps it takes by itself.
+    const dt = waiting;
     const posed = motion && {
       points: motion.points, rotation: motion.rotation,
       parts: motion.parts.map(part => ({mesh: indexOf.get(part.source), weld: part.weld}))
