@@ -179,7 +179,7 @@ void applyNippleDetail(inout vec3 color) {
 // and red travels furthest. Added on top of the ordinary diffuse light.
 const DIRECT_DIFFUSE = 'reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );';
 const SCATTER = `
-  vec3 wrap = vec3(0.2, 0.11, 0.07);
+  vec3 wrap = vec3(0.14, 0.1, 0.08);
   float facing = dot(geometryNormal, directLight.direction);
   vec3 scatter = clamp((facing + wrap) / (1.0 + wrap), 0.0, 1.0) - clamp(facing, 0.0, 1.0) * (1.0 - 0.5 * wrap);
   reflectedLight.directDiffuse += max(scatter, 0.0) * directLight.color * BRDF_Lambert( material.diffuseColor );`;

@@ -5,7 +5,7 @@ export function createScene(THREE,{alpha=false}={}){
  const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true,alpha});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;document.body.appendChild(renderer.domElement);
  const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.dampingFactor=.075;controls.minDistance=5;controls.maxDistance=36;
  // The world is z up: without this the hemisphere's sky would come from the front.
- const sky=new THREE.HemisphereLight(0xeef3ff,0x6e5a50,1.05);sky.position.set(0,0,1);scene.add(sky);
+ const sky=new THREE.HemisphereLight(0xeef3ff,0xb3a6a0,1.15);sky.position.set(0,0,1);scene.add(sky);
  // A warm key from the front left, a weak cool fill, and two rims that outline the silhouette.
  const key=new THREE.DirectionalLight(0xfff0e2,2.1);key.position.set(-5,6,5);scene.add(key);const fill=new THREE.DirectionalLight(0xdfe8f5,.55);fill.position.set(6,5,0);scene.add(fill);const rim=new THREE.DirectionalLight(0xcfe0ff,1.5);rim.position.set(5,-6,3);scene.add(rim);const rearFill=new THREE.DirectionalLight(0xffe3d0,.9);rearFill.position.set(-6,-5,2);scene.add(rearFill);
  // Only the key casts shadows. Its box covers the figure standing, walking or lying down.
