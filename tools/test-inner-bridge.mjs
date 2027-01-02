@@ -58,8 +58,9 @@ for (const value of centerGrooveOffset.array) minimumCleftOffset = Math.min(mini
 const referenceCm = 0.04824121; // project scene units per STL centimetre
 const sceneUnitsPerMeter = referenceCm * 100;
 const minimumCleftOffsetMeters = minimumCleftOffset / sceneUnitsPerMeter;
-// A groove or ridges down the midline read as a raised cord, so they stay off.
-assert.ok(minimumCleftOffset === 0, 'midline groove is back: ' + minimumCleftOffsetMeters);
+// The anterior midline has a restrained recessed separation, not a raised cord.
+assert.ok(minimumCleftOffsetMeters < -0.0003 && minimumCleftOffsetMeters >= -0.0007,
+  'central separation is missing or too deep: ' + minimumCleftOffsetMeters);
 assert.ok(centerGrooveOffset.array.every(value => value <= 1e-8),
   'center groove displacement must be recessed, never raised');
 
@@ -73,7 +74,8 @@ for (const [name, attribute] of Object.entries(foldAttributes)) {
 const maximum = attribute => attribute.array.reduce((value, sample) => Math.max(value, sample), 0);
 const minimum = attribute => attribute.array.reduce((value, sample) => Math.min(value, sample), 0);
 const innerMaximumMeters = maximum(foldAttributes.inner) / sceneUnitsPerMeter;
-assert.ok(innerMaximumMeters === 0, 'inner ridges are back: ' + innerMaximumMeters);
+assert.ok(innerMaximumMeters >= 0.0008 && innerMaximumMeters <= 0.0016,
+  'paired inner medial folds are missing or too prominent: ' + innerMaximumMeters);
 
 const peakIndex = attribute => {
   let bestIndex = 0, bestValue = -Infinity;
@@ -152,6 +154,36 @@ for (let row = 0; row < position.count / columns; row++) {
 }
 assert.ok(maximumFoldAsymmetry < 1e-6,
   'medial folds must remain bilaterally symmetric: ' + maximumFoldAsymmetry);
+
+const anteriorGroinOffset = bridge.geometry.getAttribute('anteriorGroinOffset');
+assert.ok(anteriorGroinOffset && anteriorGroinOffset.count === position.count,
+  'missing integrated anterior groin contour diagnostic');
+let maximumAnteriorGroinMeters = 0;
+let maximumAnteriorGroinAsymmetry = 0;
+for (let row = 0; row < position.count / columns; row++) {
+  const first = row * columns;
+  assert.ok(Math.abs(anteriorGroinOffset.getX(first)) < 1e-8
+    && Math.abs(anteriorGroinOffset.getX(first + columns - 1)) < 1e-8,
+  'anterior groin contour moved a bridge attachment edge at row ' + row);
+  for (let column = 0; column <= 128; column++) {
+    const value = anteriorGroinOffset.getX(first + column);
+    maximumAnteriorGroinMeters = Math.max(maximumAnteriorGroinMeters, value);
+    maximumAnteriorGroinAsymmetry = Math.max(maximumAnteriorGroinAsymmetry,
+      Math.abs(value - anteriorGroinOffset.getX(first + columns - 1 - column)));
+  }
+}
+maximumAnteriorGroinMeters /= sceneUnitsPerMeter;
+assert.ok(maximumAnteriorGroinMeters > 0.003 && maximumAnteriorGroinMeters < 0.009,
+  'paired anterior groin volume is outside its 3-9 mm design band: ' + maximumAnteriorGroinMeters);
+assert.ok(maximumAnteriorGroinAsymmetry < 1e-6,
+  'anterior groin contours must remain bilaterally symmetric: ' + maximumAnteriorGroinAsymmetry);
+for (let row = 0; row < sectionFrontArc.length; row++) {
+  if (sectionFrontArc[row] <= 0.12) continue;
+  for (let column = 0; column < columns; column++) {
+    assert.ok(Math.abs(anteriorGroinOffset.getX(row * columns + column)) < 1e-8,
+      'anterior groin contour leaked onto posterior row ' + row);
+  }
+}
 console.log('medial-fold-profile', JSON.stringify({
   innerMaximumMeters,
   legFoldProfiles,
@@ -269,6 +301,29 @@ assert.ok(minimumRearPelvicCm < -0.08,
 assert.ok(maximumRearPelvicAsymmetry < 1e-6,
   'rear pelvic detail must remain bilaterally symmetric: ' + maximumRearPelvicAsymmetry);
 
+const perinealPlateauOffset = bridge.geometry.getAttribute('perinealPlateauOffset');
+assert.ok(perinealPlateauOffset && perinealPlateauOffset.count === position.count,
+  'missing perineal plateau diagnostic attribute');
+let maximumPerinealPlateauMeters = 0;
+let maximumPerinealPlateauAsymmetry = 0;
+for (let row = 0; row < position.count / columns; row++) {
+  const first = row * columns;
+  assert.ok(Math.abs(perinealPlateauOffset.getX(first)) < 1e-8
+    && Math.abs(perinealPlateauOffset.getX(first + columns - 1)) < 1e-8,
+  'perineal plateau moved a bridge attachment edge at row ' + row);
+  for (let column = 0; column <= 128; column++) {
+    const value = perinealPlateauOffset.getX(first + column);
+    maximumPerinealPlateauMeters = Math.max(maximumPerinealPlateauMeters, value);
+    maximumPerinealPlateauAsymmetry = Math.max(maximumPerinealPlateauAsymmetry,
+      Math.abs(value - perinealPlateauOffset.getX(first + columns - 1 - column)));
+  }
+}
+maximumPerinealPlateauMeters /= sceneUnitsPerMeter;
+assert.ok(maximumPerinealPlateauMeters > 0.0015 && maximumPerinealPlateauMeters <= 0.0032,
+  'perineal transition volume is outside its 1.5-3.2 mm band: ' + maximumPerinealPlateauMeters);
+assert.ok(maximumPerinealPlateauAsymmetry < 1e-6,
+  'perineal plateau must remain bilaterally symmetric: ' + maximumPerinealPlateauAsymmetry);
+
 // Confinement: exactly zero through the pole onto the anterior strip and
 // past the posterior transition on the rear band.
 for (let row = 0; row < sectionFrontArc.length; row++) {
@@ -334,7 +389,9 @@ const offsetAttributes = [
   'innerMedialFoldOffset',
   'medialGrooveOffset',
   'frontCenterCarryOffset',
-  'rearPelvicOffset'
+  'rearPelvicOffset',
+  'anteriorGroinOffset',
+  'perinealPlateauOffset'
 ];
 
 const diagnosticRows = [49, 50].map(row => ({

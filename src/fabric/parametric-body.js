@@ -61,6 +61,7 @@ const REAR_PELVIC_DETAIL_CM = Object.freeze({
   pairedRearRecesses: {amplitude: 0.13, arc: 1.7, arcWidth: 1.1, lateral: 1.5, lateralWidth: 0.90},
   outerRearRecesses: {amplitude: 0.16, arc: 4.8, arcWidth: 1.1, lateral: 1.6, lateralWidth: 1.00},
   posteriorDip: {amplitude: 0.14, arc: 4.7, arcWidth: 1.0, lateral: 0, lateralWidth: 0.75},
+  perinealPlateau: {amplitude: 0.24, arc: 2.65, arcWidth: 1.5, lateralWidth: 1.15},
   centerlineSeam: {amplitude: 0, arcFrom: 1.8, arcTo: 5.2, lateral: 0, lateralWidth: 0.22}
 });
 
@@ -273,6 +274,13 @@ function createEvaluator(config) {
     return {x: side * center + (side < 0 ? 0.009 * gaussianHip : 0), z: depth, width: waistWidth};
   };
   const halfDepth = height => 0.5 * (bodyProfile(height, 2) - bodyProfile(height, 4));
+  // A broad, continuous anterior pelvic volume. This is part of the body
+  // surface itself, not a floating radial patch; the paired low-lateral terms
+  // blend the mound into the inguinal transitions.
+  const anteriorPelvicForm = (lateral, height) =>
+    0.046 * gaussian(height, 3.49, 0.22) * gaussian(lateral, 0, 0.205)
+      + 0.006 * gaussian(height, 3.34, 0.18)
+        * (gaussian(lateral, 0.155, 0.07) + gaussian(lateral, -0.155, 0.07));
   const basePelvis = (height, sinAngle, cosAngle, dimensions = torsoAt(height)) => {
     const lateral = dimensions.width * sinAngle;
     const absoluteLateral = Math.abs(lateral);
@@ -297,7 +305,7 @@ function createEvaluator(config) {
       height,
       midDepth + half * (front - rearPower)
         + rearBlend * ((contourB + contourC - contourA) * rear
-          + (frontFold + rearFold) * front)
+          + (frontFold + rearFold + anteriorPelvicForm(lateral, height)) * front)
     );
   };
 
@@ -358,7 +366,8 @@ function createEvaluator(config) {
       center.x + (profileWidth + medialFold + tension) * sinTheta,
       angle + legCorrection(angle, side),
       center.z + profileDepth * cosTheta
-        + (chest + lowerFold + innerFold + sacral - chestDetail - lateralCrease) * front
+        + (chest + lowerFold + innerFold + sacral - chestDetail - lateralCrease
+          + anteriorPelvicForm(lateralDepth, angle)) * front
         + (centerGroove - upperBlend - posteriorHipBlend) * rear
     );
 
@@ -793,6 +802,7 @@ function createEvaluator(config) {
     samplePelvis: basePelvis,
     sampleFoot: footSurface,
     foldOffsetsAt,
+    anteriorPelvicForm,
     rowMap,
     rowIndex,
     startRow,
@@ -805,16 +815,21 @@ function createEvaluator(config) {
 }
 
 function createLegGeometry(Three, evaluator, side) {
-  const {rowMap, angleMap, edgeOffset, rowEase, surface, startRow, mirrorRow} = evaluator;
+  const {rowMap, angleMap, edgeOffset, rowEase, surface, startRow, mirrorRow,
+    anteriorPelvicForm} = evaluator;
   const columns = ANGULAR_SEGMENTS + 1;
   const outerMedialFoldOffsets = new Float32Array(columns * (ROWS + 1));
   const medialGrooveOffsets = new Float32Array(columns * (ROWS + 1));
+  const anteriorPelvicPadOffsets = new Float32Array(columns * (ROWS + 1));
   const geometry = buildGrid(ANGULAR_SEGMENTS, ROWS, (u, v, row, target) => {
     const mappedRow = rowMap(row);
     const adjusted = rowEase(mappedRow * HEIGHT, edgeOffset(angleMap(u, side), side));
     target.copy(surface(u, adjusted / HEIGHT, side, 0));
     const foldOffsets = evaluator.foldOffsetsAt(target, u, adjusted, side);
     const diagnosticIndex = row * columns + Math.round(u * ANGULAR_SEGMENTS);
+    const theta = (u - 0.5) * TAU;
+    anteriorPelvicPadOffsets[diagnosticIndex] = anteriorPelvicForm(
+      -Math.sin(theta) * side, adjusted) * Math.max(0, Math.cos(theta));
     outerMedialFoldOffsets[diagnosticIndex] = foldOffsets.outerMedialFoldOffset;
     medialGrooveOffsets[diagnosticIndex] = foldOffsets.medialGrooveOffset;
     return target;
@@ -822,6 +837,8 @@ function createLegGeometry(Three, evaluator, side) {
   geometry.setAttribute('outerMedialFoldOffset', new Three.BufferAttribute(outerMedialFoldOffsets, 1));
   geometry.setAttribute('medialGrooveOffset',
     new Three.BufferAttribute(medialGrooveOffsets, 1));
+  geometry.setAttribute('anteriorPelvicPadOffset',
+    new Three.BufferAttribute(anteriorPelvicPadOffsets, 1));
   geometry.name = side < 0 ? 'Body parametric left skin' : 'Body parametric right skin';
   const drawStart = LOWER_FOOT_ROWS * ANGULAR_SEGMENTS * 6;
   geometry.setDrawRange(drawStart, geometry.index.count - drawStart);
@@ -836,6 +853,8 @@ function createLegGeometry(Three, evaluator, side) {
     sourceDrawStartRow: LOWER_FOOT_ROWS,
     sourceSideWedgeStartRow: startRow,
     outerMedialFoldSurface: 'paired front-medial leg skin',
+    anteriorPelvicForm: 'continuous body-surface mound blended into the inguinal transitions',
+    anteriorPelvicPadAmplitudeMeters: 0.00954,
     outerMedialFoldAmplitudeMeters: 0.0028,
     outerMedialFoldCenterMetersFromMidline: [0.017, 0.0178],
     outerMedialFoldSigmaMeters: 0.0102,
@@ -1849,6 +1868,9 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
         * gaussian(arc, REAR_PELVIC_DETAIL_CM.outerRearRecesses.arc, REAR_PELVIC_DETAIL_CM.outerRearRecesses.arcWidth),
       posteriorDip: -REAR_PELVIC_DETAIL_CM.posteriorDip.amplitude
         * gaussian(arc, REAR_PELVIC_DETAIL_CM.posteriorDip.arc, REAR_PELVIC_DETAIL_CM.posteriorDip.arcWidth),
+      perinealPlateau: REAR_PELVIC_DETAIL_CM.perinealPlateau.amplitude
+        * gaussian(arc, REAR_PELVIC_DETAIL_CM.perinealPlateau.arc,
+          REAR_PELVIC_DETAIL_CM.perinealPlateau.arcWidth),
       centerlineSeam: REAR_PELVIC_DETAIL_CM.centerlineSeam.amplitude
         * smooth(REAR_PELVIC_DETAIL_CM.centerlineSeam.arcFrom, REAR_PELVIC_DETAIL_CM.centerlineSeam.arcFrom + 1.0, arc)
         * (1 - smooth(REAR_PELVIC_DETAIL_CM.centerlineSeam.arcTo - 1.2, REAR_PELVIC_DETAIL_CM.centerlineSeam.arcTo, arc))
@@ -1865,6 +1887,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   const sectionOuterRearRecessCm = blurRearPelvicWindow('fossae');
   const sectionPosteriorDipCm = blurRearPelvicWindow('posteriorDip');
   const sectionCenterlineSeamCm = blurRearPelvicWindow('centerlineSeam');
+  const sectionPerinealPlateauCm = blurRearPelvicWindow('perinealPlateau');
 
   // The raw bulge direction flips hard where the strip turns from the
   // under-arc onto the rear wall: the boundary-tangent perpendicular
@@ -1895,7 +1918,9 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   let maximumInnerMedialFoldDisplacement = 0;
   let maximumMedialGrooveDepth = 0;
   let maximumFrontCenterTransitionCarryDisplacement = 0;
+  let maximumAnteriorGroinDisplacement = 0;
   let maximumRearPelvicReliefDisplacement = 0;
+  let maximumPerinealPlateauDisplacement = 0;
   const bridgeColumns = BRIDGE_TRANSVERSE_SEGMENTS + 1;
   const contourOffsets = new Float32Array(bridgeColumns * sections.length);
   const centralBlendOffsets = new Float32Array(bridgeColumns * sections.length);
@@ -1906,7 +1931,9 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   const innerMedialFoldOffsets = new Float32Array(bridgeColumns * sections.length);
   const medialGrooveOffsets = new Float32Array(bridgeColumns * sections.length);
   const frontCenterCarryOffsets = new Float32Array(bridgeColumns * sections.length);
+  const anteriorGroinOffsets = new Float32Array(bridgeColumns * sections.length);
   const rearPelvicOffsets = new Float32Array(bridgeColumns * sections.length);
+  const perinealPlateauOffsets = new Float32Array(bridgeColumns * sections.length);
   const geometry = buildGrid(BRIDGE_TRANSVERSE_SEGMENTS, sections.length - 1, (u, v, row, target) => {
     const s = sections[row];
     const arc = 4 * u * (1 - u);
@@ -1939,11 +1966,25 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     const tendonRidge = gaussian(u, 0.25, 0.12) + gaussian(u, 0.75, 0.12);
 
     const widthSupport = clamp(s.width / 0.18, 0.45, 1);
-    const surfaceContour = s.inside * widthSupport * (
+    const posteriorContour = (
       0.008 * adductorWindow * pairedThighContours
       + 0.0015 * gracilisWindow * gracilisSweep
       - 0.003 * midlineWindow * midlineGroove
       + 0.0015 * tendonBoundary * tendonRidge
+    );
+    // The anterior wedge needs paired proximal-thigh volumes and a shallow
+    // central separation. These are shaped into the bridge itself, not supplied
+    // by disconnected surface patches.
+    const anteriorGroinWindow = smooth(3.06, 3.16, s.height)
+      * (1 - smooth(3.42, 3.56, s.height));
+    const anteriorPairedMasses = gaussian(u, 0.27, 0.135)
+      + gaussian(u, 0.73, 0.135);
+    const anteriorSeparation = gaussian(u, 0.5, 0.055);
+    const anteriorFacing = 1 - smooth(0, 0.10, sectionFrontArc[row]);
+    const anteriorGroinProfile = SCENE_UNITS_PER_METER * anteriorGroinWindow
+      * anteriorFacing * (0.008 * anteriorPairedMasses - 0.0012 * anteriorSeparation);
+    const surfaceContour = widthSupport * (
+      s.inside * posteriorContour + (1 - s.inside) * anteriorGroinProfile
     );
     const pelvicBlend = gaussian(s.height, 3.30, 0.26)
       * gaussian(u, 0.5, 0.34);
@@ -1954,7 +1995,8 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     const centerGrooveWindow = smooth(3.04, 3.15, s.height)
       * (1 - smooth(3.39, 3.53, s.height));
     const centerGrooveGroove = gaussian(u, 0.5, 0.038);
-    const centerGrooveOffset = -(0 * SCENE_UNITS_PER_METER) * edgeEnvelope * centerGrooveWindow * centerGrooveGroove;
+    const centerGrooveOffset = -(0.00055 * SCENE_UNITS_PER_METER)
+      * edgeEnvelope * centerGrooveWindow * centerGrooveGroove * anteriorFacing;
 
     // The narrow medial inner ridge remains on the bridge. The measured
     // outer ridge and its neighbouring recess are evaluated on the paired
@@ -1968,7 +2010,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     const innerMedialFoldCenter = lerp(0.0065, 0.0085, smooth(3.20, 3.38, s.height));
     const foldEnvelope = edgeEnvelope;
     const innerMedialFoldFold = gaussian(lateralDistance, innerMedialFoldCenter, 0.0048);
-    const innerMedialFoldOffset = foldEnvelope * (0 * SCENE_UNITS_PER_METER)
+    const innerMedialFoldOffset = foldEnvelope * (0.0014 * SCENE_UNITS_PER_METER)
       * innerMedialFoldWindow * innerMedialFoldFold;
     // Keep these bridge attributes present for the common CSV schema. Their
     // non-zero values are now recorded on the paired leg geometries.
@@ -1989,6 +2031,11 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
       + centralBlendOffset + centerGrooveOffset + anteriorFoldOffset) + localizedFeatureOffset;
     const column = Math.round(u * BRIDGE_TRANSVERSE_SEGMENTS);
     const offsetIndex = row * bridgeColumns + column;
+    const anteriorGroinOffset = taper * edgeEnvelope * widthSupport
+      * (1 - s.inside) * anteriorGroinProfile;
+    anteriorGroinOffsets[offsetIndex] = anteriorGroinOffset;
+    maximumAnteriorGroinDisplacement = Math.max(
+      maximumAnteriorGroinDisplacement, Math.abs(anteriorGroinOffset));
     contourOffsets[offsetIndex] = addedContourDisplacement;
     centralBlendOffsets[offsetIndex] = taper * centralBlendOffset;
     localizedFeatureOffsets[offsetIndex] = localizedFeatureOffset;
@@ -2041,6 +2088,12 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     const signedLateralCm = (u - 0.5) * s.width / REFERENCE_CM;
     const pairedLateral = (lateral, width) =>
       gaussian(signedLateralCm, lateral, width) + gaussian(signedLateralCm, -lateral, width);
+    const perinealPlateauRelief = edgeEnvelope * taper * REFERENCE_CM
+      * sectionPerinealPlateauCm[row]
+      * gaussian(signedLateralCm, 0, REAR_PELVIC_DETAIL_CM.perinealPlateau.lateralWidth);
+    perinealPlateauOffsets[offsetIndex] = perinealPlateauRelief;
+    maximumPerinealPlateauDisplacement = Math.max(
+      maximumPerinealPlateauDisplacement, Math.abs(perinealPlateauRelief));
     const rearPelvicRelief = edgeEnvelope * taper * REFERENCE_CM * (
       sectionDomeCm[row] * gaussian(signedLateralCm, 0, REAR_PELVIC_DETAIL_CM.dome.lateralWidth)
       + sectionRearPelvicHollowCm[row]
@@ -2048,6 +2101,8 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
       + sectionOuterRearRecessCm[row]
         * pairedLateral(REAR_PELVIC_DETAIL_CM.outerRearRecesses.lateral, REAR_PELVIC_DETAIL_CM.outerRearRecesses.lateralWidth)
       + sectionPosteriorDipCm[row] * gaussian(signedLateralCm, 0, REAR_PELVIC_DETAIL_CM.posteriorDip.lateralWidth)
+      + sectionPerinealPlateauCm[row]
+        * gaussian(signedLateralCm, 0, REAR_PELVIC_DETAIL_CM.perinealPlateau.lateralWidth)
       + sectionCenterlineSeamCm[row] * gaussian(signedLateralCm, 0, REAR_PELVIC_DETAIL_CM.centerlineSeam.lateralWidth)
     );
     rearPelvicOffsets[offsetIndex] = rearPelvicRelief;
@@ -2074,8 +2129,12 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     new Three.BufferAttribute(medialGrooveOffsets, 1));
   geometry.setAttribute('frontCenterCarryOffset',
     new Three.BufferAttribute(frontCenterCarryOffsets, 1));
+  geometry.setAttribute('anteriorGroinOffset',
+    new Three.BufferAttribute(anteriorGroinOffsets, 1));
   geometry.setAttribute('rearPelvicOffset',
     new Three.BufferAttribute(rearPelvicOffsets, 1));
+  geometry.setAttribute('perinealPlateauOffset',
+    new Three.BufferAttribute(perinealPlateauOffsets, 1));
   const columns = BRIDGE_TRANSVERSE_SEGMENTS + 1;
   const rowCount = geometry.getAttribute('position').count / columns;
   const positionArray = geometry.getAttribute('position').array;
@@ -2184,7 +2243,9 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     sectionHeightsMeters: sections.map(section => section.height),
     profile: 'anatomical-inner-thigh-bridge-v2',
     contour: 'paired adductor masses, gracilis ridges, midline separation groove, ischial landmarks',
-    centralRegion: 'rear pelvic surface transition: rear pelvic center mound, flanking paired rear recesses, outer rear recesses, posterior-transition dip and posterior centerline seam',
+    centralRegion: 'lofted anterior groin with paired proximal-thigh volumes and central separation; broad posterior perineal transition with flanking recesses',
+    anteriorGroinContour: 'paired anterior masses and shallow midline separation integrated into the bridge surface',
+    maximumAnteriorGroinDisplacementMeters: maximumAnteriorGroinDisplacement / SCENE_UNITS_PER_METER,
     anteriorFoldContour: 'narrow medial inner fold ridge blended into the bridge; outer ridge and adjacent recess carried by paired front-medial leg surfaces',
     outerMedialFoldSurface: 'paired front-medial leg skins',
     medialGrooveSurface: 'paired front-medial leg skins',
@@ -2193,15 +2254,17 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     maximumFrontCenterTransitionCarryMeters: maximumFrontCenterTransitionCarryDisplacement / SCENE_UNITS_PER_METER,
     frontCenterCarryEdgeFadeSceneUnits: [0.0004, 0.008],
     sectionFrontArc,
-    rearPelvicDetail: 'rear pelvic center mound with flanking paired rear recesses, outer rear recesses, a posterior transition dip and a faint posterior centerline seam, arc-anchored to the fork pole (reference-derived: the reference per-part profiles measure the anterior surface only)',
+    rearPelvicDetail: 'rear pelvic center mound, flanking recesses, outer rear recesses, posterior-transition dip and broad perineal plateau, arc-anchored to the fork pole (reference-derived: the reference per-part profiles measure the anterior surface only)',
+    perinealPlateau: 'broad low-amplitude posterior volume between the fork and posterior transition',
+    maximumPerinealPlateauDisplacementMeters: maximumPerinealPlateauDisplacement / SCENE_UNITS_PER_METER,
     rearPelvicDetailProfileCm: REAR_PELVIC_DETAIL_CM,
     maximumRearPelvicReliefMeters: maximumRearPelvicReliefDisplacement / SCENE_UNITS_PER_METER,
     sectionRearArcCm,
     centralBlendAmplitudeMeters: 0.002,
     localizedFeatureAmplitudeMeters: 0.003,
-    centerGrooveAmplitudeMeters: 0,
+    centerGrooveAmplitudeMeters: 0.00055,
     outerMedialFoldAmplitudeMeters: 0.0028,
-    innerMedialFoldAmplitudeMeters: 0,
+    innerMedialFoldAmplitudeMeters: 0.0014,
     medialGrooveDepthMeters: 0.00085,
     maximumOuterMedialFoldDisplacementMeters: maximumOuterMedialFoldDisplacement / SCENE_UNITS_PER_METER,
     maximumInnerMedialFoldDisplacementMeters: maximumInnerMedialFoldDisplacement / SCENE_UNITS_PER_METER,

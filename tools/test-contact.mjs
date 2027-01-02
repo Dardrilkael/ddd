@@ -27,7 +27,8 @@ function spheres(centres) {
         const a = corners[i + k], b = corners[i + (k + 1) % 3];
         adjacency[a].add(b); adjacency[b].add(a);
       }
-    }+  });
+    }
+  });
   return {points: Float32Array.from(points), normals: Float32Array.from(normals),
     adjacency: adjacency.map(set => [...set]), segment: Int8Array.from(segment)};
 }
