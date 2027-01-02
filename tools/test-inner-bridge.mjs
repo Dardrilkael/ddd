@@ -177,8 +177,11 @@ assert.ok(maximumAnteriorGroinMeters > 0.0015 && maximumAnteriorGroinMeters < 0.
   'paired anterior groin contour is outside its 1.5-5 mm design band: ' + maximumAnteriorGroinMeters);
 assert.ok(maximumAnteriorGroinAsymmetry < 1e-6,
   'anterior groin contours must remain bilaterally symmetric: ' + maximumAnteriorGroinAsymmetry);
-for (let row = 0; row < sectionFrontArc.length; row++) {
-  if (sectionFrontArc[row] <= 0.12) continue;
+const sectionAnteriorWeight = refinement.sectionAnteriorWeight ?? [];
+assert.equal(sectionAnteriorWeight.length, position.count / columns,
+  'bridge refinement is missing its anterior-facing mask');
+for (let row = 0; row < sectionAnteriorWeight.length; row++) {
+  if (sectionAnteriorWeight[row] > 0.05) continue;
   for (let column = 0; column < columns; column++) {
     assert.ok(Math.abs(anteriorGroinOffset.getX(row * columns + column)) < 1e-8,
       'anterior groin contour leaked onto posterior row ' + row);
@@ -207,8 +210,8 @@ assert.ok(maximumAnteriorPelvicPadMeters >= 0.007 && maximumAnteriorPelvicPadMet
   'central anterior pelvic volume is outside its 7-11 mm design band: ' + maximumAnteriorPelvicPadMeters);
 assert.ok(maximumAnteriorPelvicPadAsymmetry < 1e-6,
   'central anterior pelvic volume must remain bilaterally symmetric: ' + maximumAnteriorPelvicPadAsymmetry);
-for (let row = 0; row < sectionFrontArc.length; row++) {
-  if (sectionFrontArc[row] <= 0.12) continue;
+for (let row = 0; row < sectionAnteriorWeight.length; row++) {
+  if (sectionAnteriorWeight[row] > 0.05) continue;
   for (let column = 0; column < columns; column++) {
     assert.ok(Math.abs(anteriorPelvicPadOffset.getX(row * columns + column)) < 1e-8,
       'anterior pelvic mound leaked onto posterior row ' + row);

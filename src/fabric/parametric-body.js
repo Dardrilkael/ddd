@@ -1964,20 +1964,18 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     const anteriorPairedMasses = gaussian(u, 0.27, 0.135)
       + gaussian(u, 0.73, 0.135);
     const anteriorSeparation = gaussian(u, 0.5, 0.055);
-    const anteriorFacing = 1 - smooth(0, 0.10, sectionFrontArc[row]);
-    const anteriorGroinContour = SCENE_UNITS_PER_METER * anteriorFacing
+    const anteriorGroinContour = SCENE_UNITS_PER_METER
       * anteriorGroinWindow * (0.0045 * anteriorPairedMasses - 0.0008 * anteriorSeparation);
     // Broad central mons volume: lofted into the front bridge so it shares the
     // same topology and motion as the surrounding pelvic and thigh surfaces.
     const anteriorPelvicMoundWindow = gaussian(s.height, 3.49, 0.24)
       * (1 - smooth(3.73, 3.86, s.height));
-    const anteriorPelvicMound = SCENE_UNITS_PER_METER * anteriorFacing
+    const anteriorPelvicMound = SCENE_UNITS_PER_METER
       * 0.010 * anteriorPelvicMoundWindow * gaussian(u, 0.5, 0.27);
-    const surfaceContour = widthSupport * (
-      s.inside * posteriorContour
-        + (1 - s.inside) * anteriorGroinContour
-        + anteriorPelvicMound
-    );
+    // `inside` is the anterior-facing part of this ring (1 at angle PI,
+    // 0 at the posterior midline). Keep all anterior volume on that side.
+    const surfaceContour = widthSupport * s.inside
+      * (posteriorContour + anteriorGroinContour + anteriorPelvicMound);
     const pelvicBlend = gaussian(s.height, 3.30, 0.26)
       * gaussian(u, 0.5, 0.34);
     const centralBlendOffset = edgeEnvelope * (0.002 * SCENE_UNITS_PER_METER) * pelvicBlend;
@@ -1988,12 +1986,12 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
       * (1 - smooth(3.39, 3.53, s.height));
     const centerGrooveGroove = gaussian(u, 0.5, 0.038);
     const centerGrooveOffset = -(0.00055 * SCENE_UNITS_PER_METER)
-      * edgeEnvelope * centerGrooveWindow * centerGrooveGroove * anteriorFacing;
+      * edgeEnvelope * centerGrooveWindow * centerGrooveGroove * s.inside;
 
     // The narrow medial inner ridge remains on the bridge. The measured
     // outer ridge and its neighbouring recess are evaluated on the paired
     // front-medial leg skins, where the target lateral offsets are available.
-    const anteriorFace = (1 - s.inside) * smooth(-0.17, -0.03, s.a.z);
+    const anteriorFace = s.inside * smooth(-0.17, -0.03, s.a.z);
     const lateralDistance = Math.abs((u - 0.5) * s.width);
     const innerMedialFoldWindow = anteriorFace
       * smooth(3.12, 3.20, s.height)
@@ -2024,9 +2022,9 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     const column = Math.round(u * BRIDGE_TRANSVERSE_SEGMENTS);
     const offsetIndex = row * bridgeColumns + column;
     const anteriorGroinOffset = taper * edgeEnvelope * widthSupport
-      * (1 - s.inside) * anteriorGroinContour;
+      * s.inside * anteriorGroinContour;
     const anteriorPelvicPadOffset = taper * edgeEnvelope * widthSupport
-      * anteriorPelvicMound;
+      * s.inside * anteriorPelvicMound;
     anteriorGroinOffsets[offsetIndex] = anteriorGroinOffset;
     anteriorPelvicPadOffsets[offsetIndex] = anteriorPelvicPadOffset;
     maximumAnteriorGroinDisplacement = Math.max(
@@ -2255,6 +2253,7 @@ function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
     maximumFrontCenterTransitionCarryMeters: maximumFrontCenterTransitionCarryDisplacement / SCENE_UNITS_PER_METER,
     frontCenterCarryEdgeFadeSceneUnits: [0.0004, 0.008],
     sectionFrontArc,
+    sectionAnteriorWeight: sections.map(section => section.inside),
     rearPelvicDetail: 'rear pelvic center mound, flanking recesses, outer rear recesses, posterior-transition dip and broad perineal plateau, arc-anchored to the fork pole (reference-derived: the reference per-part profiles measure the anterior surface only)',
     perinealPlateau: 'broad low-amplitude posterior volume between the fork and posterior transition',
     maximumPerinealPlateauDisplacementMeters: maximumPerinealPlateauDisplacement / SCENE_UNITS_PER_METER,
