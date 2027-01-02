@@ -1703,6 +1703,36 @@ function weldNearDuplicateBridgeRowVertices(
   };
 }
 
+/**
+ * Vault the bridge across its width, so it curves up from each thigh instead of
+ * turning a sharp corner into a flat strip. The edge columns, shared with the
+ * legs, keep their positions and normals.
+ */
+function roundBridge(geometry, columns) {
+  const position = geometry.getAttribute('position'), normal = geometry.getAttribute('normal');
+  const rows = position.count / columns, before = normal.array.slice();
+  for (let row = 0; row < rows; row++) {
+    const first = row * columns, last = first + columns - 1;
+    const half = Math.hypot(position.getX(last) - position.getX(first),
+      position.getY(last) - position.getY(first)) / 2;
+    for (let column = 1; column < columns - 1; column++) {
+      const u = 2 * column / (columns - 1) - 1;
+      position.setZ(first + column, position.getZ(first + column) + 0.2 * half * (1 - u * u));
+    }
+  }
+  position.needsUpdate = true;
+  geometry.computeVertexNormals();
+  for (let row = 0; row < rows; row++) {
+    for (const v of [row * columns, row * columns + columns - 1]) {
+      normal.array.set(before.subarray(v * 3, v * 3 + 3), v * 3);
+    }
+  }
+  normal.needsUpdate = true;
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
 function createInnerBridgeGeometry(Three, evaluator, legGeometries) {
   const {surface, openingAt, rowMap, rowEase, edgeOffset, startRow, mirrorRow} = evaluator;
   const point = (angle, side, height) => surface(
@@ -2340,7 +2370,8 @@ export function createParametricBody({
     meshes.push(mesh);
     return mesh;
   };
-  const bridgeMesh = addSkin(createInnerBridgeGeometry(Three, evaluator, legMeshes.map(mesh => mesh.geometry)));
+  const bridgeMesh = addSkin(roundBridge(
+    createInnerBridgeGeometry(Three, evaluator, legMeshes.map(mesh => mesh.geometry)), BRIDGE_TRANSVERSE_SEGMENTS + 1));
   addSkin(createWaistCapGeometry(Three, torsoGeometry, config));
 
 
