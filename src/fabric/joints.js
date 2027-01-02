@@ -555,23 +555,23 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   const muscleBone = (part, side) => bones[part === 'pelvis' ? 11 : (side < 0 ? 1 : 6) + (part === 'thigh' ? 2 : 3)];
   markProfilePhase('muscle and hinge influence maps');
 
-  // The inner-thigh bridge only joins two legs, so it rides on the leg skin beside it.
+  // The inner-thigh bridge only joins two legs. Its edge points are the legs' own
+  // edge points, so they keep the legs' motion; averaging them with neighbours
+  // pulled the edge into the thighs. The points between follow those edges.
   const tied = [];
   const idsOf = test => new Set(parts.filter(p => test(p.source.name)).flatMap(p => [...p.weld]));
   const bridge = idsOf(name => name.includes('inner-thigh bridge'));
   if (bridge.size) {
-    const box = new THREE.Box3().setFromPoints([...bridge].map(i => rest[i])).expandByScalar(0.2);
     const sides = ['left', 'right'].map(key => [...idsOf(name => name.includes(key + ' parametric skin'))]
-      .filter(i => !bridge.has(i) && box.containsPoint(rest[i])));
-    // Exact k-nearest queries replace the previous bridge-vertex × leg-vertex scan.
-    const nearestLeg = sides.map(ids => ids.length ? createNearestVertexIndex(restFlat, ids) : null);
+      .filter(i => bridge.has(i)));
+    const edge = new Set(sides.flat());
+    const nearestEdge = sides.map(ids => ids.length ? createNearestVertexIndex(restFlat, ids) : null);
     if (sides.every(ids => ids.length)) {
       for (const i of bridge) {
+        if (edge.has(i)) continue;
         const point = rest[i];
-        const links = nearestLeg.flatMap(index => index
-          ? index.nearest(point.x, point.y, point.z, 12)
-          : []);
-        const weights = links.map(({distanceSquared}) => 1 / (distanceSquared + 2e-2));
+        const links = nearestEdge.flatMap(index => index.nearest(point.x, point.y, point.z, 4));
+        const weights = links.map(({distanceSquared}) => 1 / (distanceSquared + 1e-6));
         const total = weights.reduce((a, b) => a + b, 0);
         tied.push([i, links.map(({index}) => index * 3), weights.map(w => w / total)]);
       }
@@ -580,7 +580,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
       bridgeVertices: bridge.size,
       leftCandidates: sides[0].length,
       rightCandidates: sides[1].length,
-      indexed: nearestLeg.every((index, side) => !sides[side].length || index?.size === sides[side].length)
+      indexed: nearestEdge.every((index, side) => !sides[side].length || index?.size === sides[side].length)
     };
   } else {
     report.bridge = {bridgeVertices: 0, leftCandidates: 0, rightCandidates: 0, indexed: true};
