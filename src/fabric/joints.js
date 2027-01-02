@@ -1054,6 +1054,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
   });
   // Feet and chest never reach a garment at the hips, so they are left out.
   const trunk = Uint32Array.from(rest.keys()).filter(i => !armWeld.has(i) && rest[i].z > -3.2 && rest[i].z < 0.6);
+  markProfilePhase('pose setup before followers');
   const followers = createFollowers({THREE, bodyGroup, garments, rest, allowed: i => !armWeld.has(i)});
   markProfilePhase('garment follower preprocessing');
   let active = false, last = null, still = 0;

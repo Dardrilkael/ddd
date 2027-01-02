@@ -515,20 +515,29 @@ function fair(mesh, loop, lofted) {
     front = front.flatMap(v => [...neighbors.get(v)]).filter(v => !free.has(v) && free.add(v));
   }
   const support = new Set([...free].flatMap(v => [v, ...neighbors.get(v)]));
-  const laplacian = new Map();
+  // Flat arrays: this loop runs millions of times, and a small array per sum is slow.
+  const points = new Float64Array(mesh.points.length * 3);
+  mesh.points.forEach((p, v) => points.set(p, v * 3));
+  const laplacian = new Float64Array(points.length);
+  const indexed = set => [...set].map(v => ({v, around: Int32Array.from(neighbors.get(v))}));
+  const sums = indexed(support), moved = indexed(free);
   for (let iteration = 0; iteration < FAIR_ITERATIONS; iteration++) {
-    for (const v of support) {
-      let sum = [0, 0, 0];
-      for (const n of neighbors.get(v)) sum = add(sum, mesh.points[n]);
-      laplacian.set(v, sub(scale(sum, 1 / neighbors.get(v).size), mesh.points[v]));
+    for (const {v, around} of sums) {
+      for (let k = 0; k < 3; k++) {
+        let sum = 0;
+        for (let i = 0; i < around.length; i++) sum += points[around[i] * 3 + k];
+        laplacian[v * 3 + k] = sum * (1 / around.length) - points[v * 3 + k];
+      }
     }
-    for (const v of free) {
-      let sum = [0, 0, 0];
-      for (const n of neighbors.get(v)) sum = add(sum, laplacian.get(n));
-      const second = sub(scale(sum, 1 / neighbors.get(v).size), laplacian.get(v));
-      mesh.points[v] = add(mesh.points[v], scale(second, -FAIR_STEP));
+    for (const {v, around} of moved) {
+      for (let k = 0; k < 3; k++) {
+        let sum = 0;
+        for (let i = 0; i < around.length; i++) sum += laplacian[around[i] * 3 + k];
+        points[v * 3 + k] += (sum * (1 / around.length) - laplacian[v * 3 + k]) * -FAIR_STEP;
+      }
     }
   }
+  for (const v of free) mesh.points[v] = [points[v * 3], points[v * 3 + 1], points[v * 3 + 2]];
 }
 
 /** Loft a finger or thumb from a base loop to a rounded tip. */

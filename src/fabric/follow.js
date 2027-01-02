@@ -1,5 +1,6 @@
 /** Close-fitting garments ride on the posed skin: each point keeps its place beside the nearest skin points. */
-const CELL = 0.12, LINKS = 4;
+// Skin is searched in small cells, outward from the point, up to REACH away.
+const CELL = 0.04, RINGS = 6, LINKS = 4;
 
 export function createFollowers({THREE, bodyGroup, garments, rest, allowed}) {
   if (!garments.length) return {show() {}, update() {}, ids: () => ({key: '', ids: []})};
@@ -7,29 +8,58 @@ export function createFollowers({THREE, bodyGroup, garments, rest, allowed}) {
   const sources = garments.flatMap(garment => [garment, ...garment.children.filter(child => child.isMesh)]);
   // A hidden parent hides its source children, but not their copies.
   const shown = source => source.visible && (!garments.includes(source.parent) || source.parent.visible);
-  const grid = new Map();
+  const grid = new Map(), cells = [];
   const key = (x, y, z) => ((x + 512) * 1024 + y + 512) * 1024 + z + 512;
   const cell = v => Math.floor(v / CELL);
   rest.forEach((p, i) => {
     if (!allowed(i)) return;
     const k = key(cell(p.x), cell(p.y), cell(p.z));
-    if (!grid.has(k)) grid.set(k, []);
+    if (!grid.has(k)) {
+      grid.set(k, []);
+      cells.push([cell(p.x), cell(p.y), cell(p.z), grid.get(k)]);
+    }
     grid.get(k).push(i);
   });
   const nearest = p => {
     const found = [];
-    for (let ring = 1; ring <= 8 && found.length < LINKS; ring++) {
-      found.length = 0;
-      for (let x = -ring; x <= ring; x++) for (let y = -ring; y <= ring; y++) for (let z = -ring; z <= ring; z++) {
-        for (const i of grid.get(key(cell(p.x) + x, cell(p.y) + y, cell(p.z) + z)) ?? []) {
-          const d = p.distanceToSquared(rest[i]);
-          let at = found.length;
-          if (at === LINKS && d >= found[at - 1][1]) continue;
-          while (at && found[at - 1][1] > d) at--;
-          found.splice(at, 0, [i, d]);
-          if (found.length > LINKS) found.pop();
+    const cx = cell(p.x), cy = cell(p.y), cz = cell(p.z);
+    const consider = list => {
+      for (const i of list) {
+        const d = p.distanceToSquared(rest[i]);
+        let at = found.length;
+        if (at === LINKS && d >= found[at - 1][1]) continue;
+        while (at && found[at - 1][1] > d) at--;
+        found.splice(at, 0, [i, d]);
+        if (found.length > LINKS) found.pop();
+      }
+    };
+    const visit = (x, y, z) => {
+      const list = grid.get(key(cx + x, cy + y, cz + z));
+      if (list) consider(list);
+    };
+    // One shell of cells at a time. Anything in a later shell is farther than
+    // ring * CELL, so the search ends once all the links are nearer than that.
+    for (let ring = 0; ring <= RINGS; ring++) {
+      for (let x = -ring; x <= ring; x++) {
+        for (let y = -ring; y <= ring; y++) {
+          if (Math.abs(x) === ring || Math.abs(y) === ring) {
+            for (let z = -ring; z <= ring; z++) visit(x, y, z);
+          } else {
+            visit(x, y, -ring);
+            if (ring) visit(x, y, ring);
+          }
         }
       }
+      if (found.length === LINKS && found[LINKS - 1][1] <= (ring * CELL) ** 2) return found;
+    }
+    // Far from the skin, shells are mostly empty: go through the occupied cells
+    // instead, skipping those that cannot hold anything nearer.
+    found.length = 0;
+    const gap = (v, c) => Math.max(0, c * CELL - v, v - (c + 1) * CELL);
+    for (const [x, y, z, list] of cells) {
+      if (found.length === LINKS
+        && gap(p.x, x) ** 2 + gap(p.y, y) ** 2 + gap(p.z, z) ** 2 >= found[LINKS - 1][1]) continue;
+      consider(list);
     }
     return found;
   };

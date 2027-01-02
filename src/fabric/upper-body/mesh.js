@@ -45,11 +45,13 @@ export function createBuilder() {
  */
 export function holeLoop(faces, candidates) {
   const directed = new Set();
-  for (const [a, b, c] of faces) directed.add(a + ':' + b).add(b + ':' + c).add(c + ':' + a);
+  // A directed edge as one number, which is far cheaper than a string key.
+  const SPAN = 2 ** 24, edge = (a, b) => a * SPAN + b;
+  for (const [a, b, c] of faces) directed.add(edge(a, b)).add(edge(b, c)).add(edge(c, a));
   const next = new Map();
   for (const key of directed) {
-    const [a, b] = key.split(':').map(Number);
-    if (candidates.has(a) && candidates.has(b) && !directed.has(b + ':' + a)) next.set(b, a);
+    const a = Math.floor(key / SPAN), b = key % SPAN;
+    if (candidates.has(a) && candidates.has(b) && !directed.has(edge(b, a))) next.set(b, a);
   }
   const start = next.keys().next().value;
   const loop = [start];
