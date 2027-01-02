@@ -65,12 +65,22 @@ export function createBody({
   if (!material) throw new Error('createBody requires a skin material.');
   if (!bodyData) throw new Error('createBody requires body surface data.');
   const body = createParametricBody({THREE: Three, bodyGroup, material, bodyData, bodyParameters});
-  body.anteriorSurfaceDetails = createAnteriorSurfaceDetails({THREE: Three, bodyGroup, body, material});
-  // Not attached to the skeleton, so it is left behind in any pose: keep it off.
-  body.anteriorSurfaceDetails.setVisible(false);
+  // These patches are not attached to the skeleton, so nothing shows them, and
+  // building them casts thousands of rays at the body. Build only on request.
+  let details = null;
+  Object.defineProperty(body, 'anteriorSurfaceDetails', {
+    configurable: true,
+    get() {
+      if (!details) {
+        details = createAnteriorSurfaceDetails({THREE: Three, bodyGroup, body, material});
+        details.setVisible(false);
+      }
+      return details;
+    }
+  });
   const disposeBody = body.dispose.bind(body);
   body.dispose = () => {
-    body.anteriorSurfaceDetails?.dispose();
+    details?.dispose();
     disposeBody();
   };
   return body;
