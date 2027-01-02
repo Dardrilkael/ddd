@@ -850,6 +850,13 @@ export function blendNeckNormals(Three, upper, head) {
   });
 }
 
+let bakedHand = null;
+
+/** Use a hand loaded from assets/ in place of generating it. */
+export function useBakedHand(geometry) {
+  bakedHand = geometry;
+}
+
 /**
  * Register the SDF hand from its actual wrist opening, not a free affine fit.
  * The wrist boundary fixes transverse scale and orientation. Finger landmarks
@@ -1001,7 +1008,7 @@ function blendWristNormals(Three, hand, matrix, body, wrist, axis, reach) {
 
 function attachSdfHands(Three, bodyGroup, bodyGeometry, material) {
   const landmarks = bodyGeometry.userData.bodySurface.landmarks;
-  const template = createSdfHandGeometry();
+  const template = bakedHand?.clone() ?? createSdfHandGeometry();
   openCuff(template);
   const nailMaterial = new Three.MeshPhysicalMaterial({
     color: 0xc9aaa3, roughness: 0.43, metalness: 0,

@@ -5,7 +5,8 @@ import {createFixedStep} from '../core/fixed-step.js';
 import {applySkinTexture, readSkinSettings, SKIN_DEFAULTS} from './skin-texture.js';
 import {createBody, loadBodySurfaceData} from './body.js';
 import {createFabricStudio} from './studio.js';
-import {attachUpperBody} from './upper-body/upper-body.js';
+import {attachUpperBody, useBakedHand} from './upper-body/upper-body.js';
+import {decodeMesh} from '../core/mesh-format.js';
 import {createJoints, JOINTS, MOTIONS} from './joints.js';
 import {createHandContact} from './hand-contact.js';
 import {createHandRig} from './hand-rig.js';
@@ -241,6 +242,14 @@ frameInitialBody();
 startupMetrics.bodyReadyAt = Number((performance.now() - startupMetrics.startedAt).toFixed(1));
 setStartupStage('Body ready · adding the upper body', 43, 'Your body model is now being rendered while the remaining systems load.');
 await yieldToBrowser();
+
+// The hand never changes, so load it ready made. Without the file it is generated.
+try {
+  const response = await fetch(new URL('../../assets/sdf-hand.mesh', import.meta.url));
+  if (response.ok) useBakedHand(decodeMesh(THREE, await response.arrayBuffer()).geometry);
+} catch (error) {
+  console.warn('Saved hand mesh not used:', error);
+}
 
 const upper = attachUpperBody({
   THREE,
