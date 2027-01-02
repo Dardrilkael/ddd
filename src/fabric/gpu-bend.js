@@ -62,6 +62,17 @@ vec3 turned(vec3 p) {
     return materials.get(source).material;
   };
 
+  // The shadow pass needs the same bending, or it casts the standing body.
+  const depth = new THREE.MeshDepthMaterial({depthPacking: THREE.RGBADepthPacking});
+  depth.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n' + HEADER)
+      .replace('#include <begin_vertex>', 'blendBones();\nvec3 transformed = turned(position + aBulge)\n'
+        + '  + 2.0 * (poseQ.w * poseD.xyz - poseD.w * poseQ.xyz + cross(poseQ.xyz, poseD.xyz));');
+  };
+  depth.customProgramCacheKey = () => 'gpu-bend-depth';
+
   const items = parts.map(({source, weld}) => {
     const geometry = new THREE.BufferGeometry(), from = source.geometry;
     // Shared with the source mesh, so soft-skin updates need no copying.
@@ -83,6 +94,9 @@ vec3 turned(vec3 p) {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = source.name + ' (gpu posed)';
     mesh.frustumCulled = false;
+    mesh.castShadow = source.castShadow;
+    mesh.receiveShadow = source.receiveShadow;
+    mesh.customDepthMaterial = depth;
     mesh.visible = false;
     bodyGroup.add(mesh);
     return {mesh, weld, bulge};

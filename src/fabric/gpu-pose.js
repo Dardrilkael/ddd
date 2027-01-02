@@ -279,6 +279,15 @@ export function createGpuPose({THREE, renderer, bodyGroup, parts, bones, data}) 
     }
   };
 
+  const depth = new THREE.MeshDepthMaterial({depthPacking: THREE.RGBADepthPacking});
+  depth.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, drawn);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\n" + HEADER)
+      .replace("#include <begin_vertex>", "vec3 transformed = texelFetch(uPosed, weldCell(), 0).xyz;");
+  };
+  depth.customProgramCacheKey = () => "gpu-pose-depth";
+
   const items = parts.map(({source, weld}) => {
     const geometry = new THREE.BufferGeometry(), from = source.geometry;
     for (const [name, attribute] of Object.entries(from.attributes)) geometry.setAttribute(name, attribute);
@@ -291,6 +300,10 @@ export function createGpuPose({THREE, renderer, bodyGroup, parts, bones, data}) 
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = source.name + " (gpu posed)";
     mesh.frustumCulled = false;
+    mesh.castShadow = source.castShadow;
+    mesh.receiveShadow = source.receiveShadow;
+    // The shadow pass must read the posed points too, or it casts the standing body.
+    mesh.customDepthMaterial = depth;
     mesh.visible = false;
     bodyGroup.add(mesh);
     return mesh;

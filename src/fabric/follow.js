@@ -49,6 +49,8 @@ export function createFollowers({THREE, bodyGroup, garments, rest, allowed}) {
     mesh.name = source.name + ' (posed)';
     mesh.renderOrder = source.renderOrder;
     mesh.frustumCulled = false;
+    mesh.castShadow = source.castShadow;
+    mesh.receiveShadow = source.receiveShadow;
     mesh.visible = false;
     bodyGroup.add(mesh);
     return {source, mesh, geometry, ids, weights};
