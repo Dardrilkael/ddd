@@ -334,7 +334,13 @@ $('tissueReset').addEventListener('click', () => {
 setStartupStage('Preparing the skin renderer', 81, 'Applying the procedural skin shader and saved texture defaults…');
 await yieldToBrowser();
 const skin = applySkinTexture(THREE, limbMat, bodyGroup);
-upper.face.tintLips();
+upper.face.addMakeup();
+$('hairStyle').addEventListener('change', ({target}) => upper.face.hair.setStyle(target.value));
+$('hairColour').addEventListener('input', ({target}) => upper.face.hair.setColour(target.value));
+$('faceMakeup').addEventListener('input', ({target}) => {
+  skin.setMakeup(Number(target.value));
+  $('faceMakeupValue').textContent = Number(target.value).toFixed(2);
+});
 // Face controls. "Alive" adds blinking and small glances on top of the sliders.
 const faceInput = id => Number(document.getElementById(id).value);
 const faceAlive = document.getElementById('faceAlive');

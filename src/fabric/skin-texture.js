@@ -193,8 +193,8 @@ uniform int markCount;
 
 /** The values that make up one saved skin. */
 export const SKIN_DEFAULTS = Object.freeze(
-  {tone: '#cf9a80', roughness: 0.52, redness: 0.9, mottling: 0.6, poreRelief: 0.7,
-    joints: 0.2, palms: 0.5, veins: 0.35, sunSpots: 0.12, creases: 1, nipples: 1});
+  {tone: '#cf9a80', roughness: 0.52, redness: 0.9, mottling: 0.42, poreRelief: 0.7,
+    joints: 0.2, palms: 0.5, veins: 0.2, sunSpots: 0.06, creases: 1, nipples: 1});
 const SKIN_RANGES = {roughness: [0.35, 0.9], redness: [0, 2], mottling: [0, 2], poreRelief: [0, 2], veins: [0, 2], joints: [0, 2], palms: [0, 2], sunSpots: [0, 1], creases: [0, 2], nipples: [0, 2]};
 
 /** Makes a complete, in-range skin from loaded data; unknown or bad values keep the default. */
@@ -246,13 +246,14 @@ export function applySkinTexture(Three, material, root) {
   const joints = {value: settings.joints};
   const palms = {value: settings.palms};
   const nippleDetail = {value: settings.nipples};
+  const makeupStrength = {value: 1};
   // Marks are points in body space, so they never stretch and stay put when posed.
   const marks = {value: Array.from({length: MAX_MARKS}, () => new Three.Vector4())};
   const markColors = {value: Array.from({length: MAX_MARKS}, () => new Three.Color())};
   const markCount = {value: 0};
   material.customProgramCacheKey = () => image ? (full ? 'skin-full' : 'skin-image') : 'skin-procedural';
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, {marks, markColors, markCount, creaseStrength, sunSpots, redness, mottling, poreRelief, veins, joints, palms, nippleDetail});
+    Object.assign(shader.uniforms, {marks, markColors, markCount, creaseStrength, sunSpots, redness, mottling, poreRelief, veins, joints, palms, nippleDetail, makeupStrength});
     if (image) {
       shader.uniforms.skinMap = {value: image};
       shader.uniforms.skinScale = scale;
@@ -264,12 +265,12 @@ export function applySkinTexture(Three, material, root) {
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = skinPart;');
     }
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 restPosition;\nattribute vec4 skinTone;\nattribute vec4 detail;\nattribute vec3 handVein;\nattribute vec2 skinZone;\nattribute vec3 skinNipple;\nvarying vec2 vZone;\nvarying vec3 vVein;\nvarying vec4 vJoint;\nvarying vec3 vRest;\nvarying vec4 vTone;\nvarying vec3 vNipple;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = restPosition;\nvTone = skinTone;\nvJoint = detail;\nvVein = handVein;\nvZone = skinZone;\nvNipple = skinNipple;');
+      .replace('#include <common>', '#include <common>\nattribute vec3 restPosition;\nattribute vec4 skinTone;\nattribute vec4 detail;\nattribute vec3 handVein;\nattribute vec2 skinZone;\nattribute vec3 skinNipple;\nattribute vec3 makeup;\nvarying vec3 vMakeup;\nvarying vec2 vZone;\nvarying vec3 vVein;\nvarying vec4 vJoint;\nvarying vec3 vRest;\nvarying vec4 vTone;\nvarying vec3 vNipple;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = restPosition;\nvTone = skinTone;\nvJoint = detail;\nvVein = handVein;\nvZone = skinZone;\nvNipple = skinNipple;\nvMakeup = makeup;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <lights_physical_pars_fragment>',
         Three.ShaderChunk.lights_physical_pars_fragment.replace(DIRECT_DIFFUSE, DIRECT_DIFFUSE + SCATTER))
-      .replace('#include <common>', `#include <common>\n${NOISE}\n${NIPPLES}\nuniform float sunSpots;\nuniform float redness;\nuniform float mottling;\nuniform float joints;\nuniform float palms;\nvarying vec2 vZone;${VEINS}${RELIEF}${CREASES}${MARKS}${image ? (full ? FULL : IMAGE) : ''}`)
+      .replace('#include <common>', `#include <common>\n${NOISE}\n${NIPPLES}\nuniform float sunSpots;\nuniform float redness;\nuniform float mottling;\nuniform float joints;\nuniform float palms;\nuniform float makeupStrength;\nvarying vec3 vMakeup;\nvarying vec2 vZone;${VEINS}${RELIEF}${CREASES}${MARKS}${image ? (full ? FULL : IMAGE) : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${image ? 'diffuseColor.rgb *= skinImage();' : GENERATED}
         ${image && full ? '' : `diffuseColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.76, 0.74), clamp(vTone.x * redness, 0.0, 1.0));
@@ -280,7 +281,11 @@ export function applySkinTexture(Three, material, root) {
         diffuseColor.rgb *= 1.0 - min(vZone.x * joints, 1.5) * vec3(0.14, 0.25, 0.27);
         diffuseColor.rgb *= 1.0 + min(vZone.y * palms, 1.5) * vec3(0.16, 0.07, 0.06);
         applyCreases(diffuseColor.rgb);
-        applyNippleDetail(diffuseColor.rgb);`)
+        applyNippleDetail(diffuseColor.rgb);
+        vec3 paint = clamp(vMakeup * makeupStrength, 0.0, 1.0);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.48, 0.56), paint.x);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(1.03, 0.82, 0.82), paint.y * 0.7);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.76, 0.64, 0.6), paint.z * 0.6);`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = skinBump(normal);')
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
         for (int i = 0; i < ${MAX_MARKS}; i++) {
@@ -289,7 +294,8 @@ export function applySkinTexture(Three, material, root) {
         }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = clamp(roughnessFactor + skinPores() * 0.08 + vTone.y * 0.25 - vTone.w * 0.03
-          + (1.0 - smoothstep(0.45, 1.0, nippleRadius())) * vNipple.z * nippleDetail * 0.035, roughnessFactor - 0.04, 1.0);`);
+          + (1.0 - smoothstep(0.45, 1.0, nippleRadius())) * vNipple.z * nippleDetail * 0.035, roughnessFactor - 0.04, 1.0);
+        roughnessFactor -= 0.18 * clamp(vMakeup.x * makeupStrength, 0.0, 1.0);`);
   };
   material.needsUpdate = true;
 
@@ -431,6 +437,8 @@ export function applySkinTexture(Three, material, root) {
       sunSpots.value = settings.sunSpots;
       creaseStrength.value = settings.creases;
     },
+    /** Lip colour, blush and eye shading: 0 none, 1 as designed. */
+    setMakeup(value) { makeupStrength.value = value; },
     /** Image repeats per scene unit. */
     setScale(value) { scale.value = value; }
   };

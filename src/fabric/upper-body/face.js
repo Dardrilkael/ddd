@@ -1,4 +1,5 @@
 import {HEAD} from './profiles.js';
+import {createHair} from './hair.js';
 
 /**
  * Rebuilds the head loft with openings for the eyes and mouth, and adds the
@@ -87,10 +88,15 @@ export function sculptFace(Three, head) {
       return [peak[0] + (p[0] - peak[0]) * inward, peak[1] + (p[1] - peak[1]) * inward, p[2] + (peak[2] - p[2]) * up];
     }
     if (!front[c]) return p;
+    // A finer nose: a defined bridge and tip, drawn in at the sides.
+    const x = p[0] / H;
+    const bridge = smooth(0.043, 0.05, h) * (1 - smooth(0.06, 0.072, h));
+    p[1] += H * (0.0019 * bump(x, 0.0042) * bridge + 0.0022 * bump(x, 0.0048) * bump(h - 0.046, 0.0043)
+      - 0.0019 * bump(Math.abs(x) - 0.0112, 0.0042) * bump(h - 0.048, 0.0085));
     // Lips.
     const across = clamp(1 - (p[0] / H / (MOUTH.width * 1.08)) ** 2);
     const below = row.slit === 'mouth' ? row.side < 0 : row.h < MOUTH.h;
-    p[1] += H * across * (below ? 0.0019 * bump(h - 0.0258, 0.0024) : 0.0016 * bump(h - 0.0317, 0.0021));
+    p[1] += H * across * (below ? 0.0028 * bump(h - 0.0256, 0.0027) : 0.0022 * bump(h - 0.0318, 0.0022));
     // Wrap the lids over the eyeball.
     for (const eye of eyes) {
       const dx = p[0] - eye.centre.x, dz = p[2] - eye.centre.z;
@@ -162,14 +168,26 @@ export function sculptFace(Three, head) {
     return mesh;
   });
 
-  const eyeGeometry = new Three.SphereGeometry(R, 48, 32);
+  const eyeGeometry = new Three.SphereGeometry(R, 96, 64);
   // The sphere's pole is on +y, which is forward, so the iris is drawn around it.
   const colour = new Float32Array(eyeGeometry.getAttribute('position').count * 3);
   const shade = new Three.Color();
   for (let i = 0; i < colour.length / 3; i++) {
-    const angle = Math.acos(clamp(eyeGeometry.getAttribute('position').getY(i) / R));
-    shade.set(angle < 0.2 ? 0x0b0806 : angle < 0.47 ? 0x5a3a22 : angle < 0.52 ? 0x2c1c12 : 0xe6ded8)
-      .toArray(colour, i * 3);
+    const at = eyeGeometry.getAttribute('position');
+    const angle = Math.acos(Math.max(-1, Math.min(1, at.getY(i) / R)));
+    const around = Math.atan2(at.getZ(i), at.getX(i));
+    // Hazel iris: fibres, a warm heart round the pupil and a dark outer ring.
+    const fibre = 0.5 + 0.3 * Math.sin(around * 37) + 0.2 * Math.sin(around * 61 + angle * 40);
+    shade.set(0xd8cdc6);
+    if (angle < 0.52) {
+      shade.set(0x5f4a26).lerp(new Three.Color(0x9a6a2c), smooth(0.34, 0.2, angle));
+      shade.multiplyScalar(0.75 + 0.5 * fibre);
+      shade.lerp(new Three.Color(0x1c120b), smooth(0.41, 0.5, angle));
+      shade.lerp(new Three.Color(0x050302), smooth(0.2, 0.165, angle));
+    } else {
+      shade.lerp(new Three.Color(0xb98f86), smooth(0.8, 1.5, angle));
+    }
+    shade.toArray(colour, i * 3);
   }
   eyeGeometry.setAttribute('color', new Three.BufferAttribute(colour, 3));
   const eyeMaterial = new Three.MeshPhysicalMaterial(
@@ -181,10 +199,69 @@ export function sculptFace(Three, head) {
     return ball;
   });
 
+  // A small bright point on each eye, which stays put as the gaze moves.
+  const glintGeometry = new Three.SphereGeometry(R * 0.065, 10, 8);
+  const glintMaterial = new Three.MeshBasicMaterial({color: 0xffffff});
+  const glints = eyes.map(({centre}) => {
+    const glint = new Three.Mesh(glintGeometry, glintMaterial);
+    glint.name = 'Eye catchlight';
+    glint.position.copy(centre).add(new Three.Vector3(-0.22 * R, 1.02 * R, 0.24 * R));
+    return glint;
+  });
+
+  // Lashes grow from the lid edges, so they are rebuilt whenever the lids move.
+  const LASHES = 46, JOINTS = 5;
+  const lids = eyes.map(({sign}) => [1, -1].map(side => {
+    const r = rows.findIndex(row => row.slit === 'eye' && row.side === side);
+    return Array.from({length: columns}, (_, c) => c)
+      .filter(c => inEye(c) && Math.sign(lateral(c, EYE.h)) === sign)
+      .sort((a, b) => lateral(a, EYE.h) - lateral(b, EYE.h)).map(c => [r, c]);
+  }));
+  const lashGeometry = new Three.BufferGeometry();
+  lashGeometry.setAttribute('position',
+    new Three.Float32BufferAttribute(new Float32Array(4 * LASHES * JOINTS * 2 * 3), 3));
+  lashGeometry.setIndex(Array.from({length: 4 * LASHES}, (_, n) => Array.from({length: JOINTS - 1}, (_, i) => {
+    const k = (n * JOINTS + i) * 2;
+    return [k, k + 1, k + 2, k + 1, k + 3, k + 2];
+  })).flat(2));
+  const lashes = new Three.Mesh(lashGeometry,
+    new Three.MeshStandardMaterial({color: 0x140b07, roughness: 0.6, side: Three.DoubleSide}));
+  lashes.name = 'Eyelashes';
+
+  function growLashes(position, ids) {
+    const out = lashGeometry.getAttribute('position');
+    let v = 0;
+    lids.forEach((pair, e) => pair.forEach((lid, lower) => {
+      const edge = lid.map(([r, c]) => new Three.Vector3().fromBufferAttribute(position, ids[r][c]));
+      for (let n = 0; n < LASHES; n++) {
+        const t = (n + 0.5) / LASHES, x = t * (edge.length - 1), i = Math.min(edge.length - 2, Math.floor(x));
+        const root = edge[i].clone().lerp(edge[i + 1], x - i);
+        const sign = eyes[e].sign, outer = sign > 0 ? t : 1 - t;
+        const length = H * (lower ? 0.0013 : 0.0026 + 0.0015 * outer) * Math.sin(Math.PI * (0.1 + 0.8 * t))
+          * (0.85 + 0.3 * ((n * 7) % 5) / 4);
+        // Upper lashes curl up and fall with the lid; lower ones curl down.
+        const rise = lower ? -0.5 : 0.35 - 1.1 * state.blink;
+        const curl = lower ? -0.4 : 0.9 * (1 - state.blink);
+        for (let j = 0; j < JOINTS; j++) {
+          const s = j / (JOINTS - 1), w = 0.0022 * (1 - 0.8 * s) * (lower ? 0.7 : 1);
+          const px = root.x + sign * (outer - 0.4) * length * s;
+          const py = root.y + 0.002 + length * 0.75 * s;
+          const pz = root.z + length * (rise * s + curl * s * s);
+          out.setXYZ(v++, px - w, py, pz);
+          out.setXYZ(v++, px + w, py, pz);
+        }
+      }
+    }));
+    out.needsUpdate = true;
+    lashGeometry.computeVertexNormals();
+    lashGeometry.computeBoundingSphere();
+  }
+
   const state = {yaw: 0, pitch: 0, blink: 0, open: 0};
   let shaped = '', neck = null;
   function update() {
     const key = state.open + ':' + state.blink;
+    for (const glint of glints) glint.visible = state.blink < 0.35;
     // Gaze is in degrees; positive looks to the head's +x and upward.
     for (const ball of balls) ball.rotation.set(state.pitch * Math.PI / 180, 0, -state.yaw * Math.PI / 180);
     if (key === shaped) return;
@@ -195,6 +272,7 @@ export function sculptFace(Three, head) {
     const normal = geometry.getAttribute('normal');
     if (neck) normal.array.set(neck);
     geometry.computeBoundingSphere();
+    growLashes(position, ids);
 
     const at = inside.geometry.getAttribute('position');
     const back = [0, 0, 0];
@@ -224,9 +302,11 @@ export function sculptFace(Three, head) {
   update();
   head.geometry = geometry;
   source.dispose();
-  head.add(...balls, inside, ...teeth);
+  head.add(...balls, ...glints, lashes, inside, ...teeth);
+  const hair = createHair(Three, head);
 
   return {
+    hair,
     update(changes) {
       Object.assign(state, changes);
       update();
@@ -235,16 +315,22 @@ export function sculptFace(Three, head) {
     keepNeckNormals() {
       neck = geometry.getAttribute('normal').array.slice(0, columns * 3);
     },
-    /** Redden the lips. Call after the skin has added its tone attribute. */
-    tintLips() {
-      const tone = geometry.getAttribute('skinTone');
-      if (!tone) return;
+    /** Lip colour, blush and eye shading, read by the skin shader. */
+    addMakeup() {
+      const makeup = new Float32Array(position.count * 3);
       owners.forEach(([row, c], i) => {
-        const p = vertex(row, c, 0, 0);
-        const u = p[0] / H / MOUTH.width, v = (row.h - MOUTH.h) / 0.0045;
-        if (front[c] && u * u + v * v < 1) tone.setX(i, Math.max(tone.getX(i), 1 - smooth(0.6, 1, u * u + v * v)));
+        if (!front[c]) return;
+        const p = vertex(row, c, 0, 0), x = p[0] / H;
+        // Lips: fuller below, with a dip at the middle of the upper edge.
+        const u = x / (MOUTH.width * 0.98), dy = row.h - MOUTH.h;
+        const taper = Math.sqrt(clamp(1 - u * u));
+        const reach = (row.side < 0 || dy < 0 ? 0.0058 : 0.0048 - 0.0011 * bump(x, 0.0032)) * taper;
+        const lip = reach > 0 ? 1 - smooth(0.75, 1.1, Math.abs(dy) / reach) : 0;
+        const blush = bump(Math.abs(x) - 0.026, 0.009) * bump(row.h - 0.047, 0.009);
+        const shade = bump(Math.abs(x) - EYE.x, 0.01) * bump(row.h - EYE.h - 0.005, 0.0035);
+        makeup.set([lip, blush, shade], i * 3);
       });
-      tone.needsUpdate = true;
+      geometry.setAttribute('makeup', new Three.BufferAttribute(makeup, 3));
     }
   };
 }

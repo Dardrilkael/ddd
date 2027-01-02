@@ -803,7 +803,7 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
     object.updateWorldMatrix(true, true);
     object.traverse(child => {
       const p = child.geometry?.getAttribute('position');
-      if (!p) return;
+      if (!p || child.userData.noContact) return;
       matrix.multiplyMatrices(inverse, child.matrixWorld);
       const step = Math.max(1, p.count / 300 | 0);
       for (let i = 0; i < p.count; i += step) out.push(V().fromBufferAttribute(p, i).applyMatrix4(matrix));

@@ -200,10 +200,18 @@
     <details class="control-section" id="faceControls">
       <summary>
         <span class="section-symbol">◉</span>
-        <span class="summary-copy">Face<small>Eyes, blink and mouth</small></span>
+        <span class="summary-copy">Face<small>Hair, makeup, eyes and mouth</small></span>
         <span class="summary-chevron">⌄</span>
       </summary>
       <div class="accordion-body">
+        <label for="hairStyle" class="range-field"><span>Hair</span>
+          <select id="hairStyle"><option value="bob">Bob</option><option value="bun">Low bun</option><option value="none">None</option></select></label>
+        <label for="hairColour" class="range-field"><span>Hair colour</span>
+          <input id="hairColour" type="color" value="#3a2117"></label>
+        <label for="faceMakeup" class="range-field">
+          <span>Makeup <output id="faceMakeupValue">1.00</output></span>
+          <input id="faceMakeup" type="range" min="0" max="1.5" step="0.05" value="1">
+        </label>
         <label><input id="faceAlive" type="checkbox" checked> Blink and glance by itself</label>
         <label for="faceYaw" class="range-field">
           <span>Look left / right</span>
@@ -256,8 +264,8 @@
           <input id="skinRedness" type="range" min="0" max="2" step="0.05" value="0.9">
         </label>
         <label for="skinMottling" class="range-field">
-          <span>Mottling <output id="skinMottlingValue">0.60</output></span>
-          <input id="skinMottling" type="range" min="0" max="2" step="0.05" value="0.6">
+          <span>Mottling <output id="skinMottlingValue">0.42</output></span>
+          <input id="skinMottling" type="range" min="0" max="2" step="0.05" value="0.42">
         </label>
         <label for="skinPoreRelief" class="range-field">
           <span>Pore relief <output id="skinPoreReliefValue">0.70</output></span>
@@ -304,12 +312,12 @@
             <input id="skinCreases" type="range" min="0" max="2" step="0.1" value="1">
           </label>
           <label for="skinVeins" class="range-field region-control">
-            <span>Hand veins <output id="skinVeinsValue">0.35</output></span>
-            <input id="skinVeins" type="range" min="0" max="2" step="0.05" value="0.35">
+            <span>Hand veins <output id="skinVeinsValue">0.20</output></span>
+            <input id="skinVeins" type="range" min="0" max="2" step="0.05" value="0.2">
           </label>
           <label for="skinSunSpots" class="range-field region-control">
-            <span>Sun spots <output id="skinSunSpotsValue">0.12</output></span>
-            <input id="skinSunSpots" type="range" min="0" max="1" step="0.05" value="0.12">
+            <span>Sun spots <output id="skinSunSpotsValue">0.06</output></span>
+            <input id="skinSunSpots" type="range" min="0" max="1" step="0.05" value="0.06">
           </label>
         </div>
       </div>
