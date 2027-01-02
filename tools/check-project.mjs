@@ -68,7 +68,7 @@ assert.match(html, /id="bodyParametersImport"/);
 assert.match(main, /bodyParameterSnapshot/);
 assert.match(main, /createHandRig/);
 assert.match(main, /createHandMotionController/);
-assert.match(main, /handMotion\.step\(dt\);\s*joints\.update\(clock\)/);
+assert.match(main, /handMotion\.step\(dt\);\s*joints\.update\(simTime\)/);
 assert.match(main, /hands: upper\.hands, handRig/);
 assert.match(main, /handMotion\.setGesture/);
 const handRigSource = fs.readFileSync(path.join(root, 'src/fabric/hand-rig.js'), 'utf8');
