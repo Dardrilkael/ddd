@@ -173,8 +173,8 @@ for (let row = 0; row < position.count / columns; row++) {
   }
 }
 maximumAnteriorGroinMeters /= sceneUnitsPerMeter;
-assert.ok(maximumAnteriorGroinMeters > 0.003 && maximumAnteriorGroinMeters < 0.009,
-  'paired anterior groin volume is outside its 3-9 mm design band: ' + maximumAnteriorGroinMeters);
+assert.ok(maximumAnteriorGroinMeters > 0.0015 && maximumAnteriorGroinMeters < 0.005,
+  'paired anterior groin contour is outside its 1.5-5 mm design band: ' + maximumAnteriorGroinMeters);
 assert.ok(maximumAnteriorGroinAsymmetry < 1e-6,
   'anterior groin contours must remain bilaterally symmetric: ' + maximumAnteriorGroinAsymmetry);
 for (let row = 0; row < sectionFrontArc.length; row++) {
@@ -182,6 +182,36 @@ for (let row = 0; row < sectionFrontArc.length; row++) {
   for (let column = 0; column < columns; column++) {
     assert.ok(Math.abs(anteriorGroinOffset.getX(row * columns + column)) < 1e-8,
       'anterior groin contour leaked onto posterior row ' + row);
+  }
+}
+
+const anteriorPelvicPadOffset = bridge.geometry.getAttribute('anteriorPelvicPadOffset');
+assert.ok(anteriorPelvicPadOffset && anteriorPelvicPadOffset.count === position.count,
+  'missing integrated anterior pelvic mound diagnostic');
+let maximumAnteriorPelvicPadMeters = 0;
+let maximumAnteriorPelvicPadAsymmetry = 0;
+for (let row = 0; row < position.count / columns; row++) {
+  const first = row * columns;
+  assert.ok(Math.abs(anteriorPelvicPadOffset.getX(first)) < 1e-8
+    && Math.abs(anteriorPelvicPadOffset.getX(first + columns - 1)) < 1e-8,
+  'anterior pelvic mound moved a bridge attachment edge at row ' + row);
+  for (let column = 0; column <= 128; column++) {
+    const value = anteriorPelvicPadOffset.getX(first + column);
+    maximumAnteriorPelvicPadMeters = Math.max(maximumAnteriorPelvicPadMeters, value);
+    maximumAnteriorPelvicPadAsymmetry = Math.max(maximumAnteriorPelvicPadAsymmetry,
+      Math.abs(value - anteriorPelvicPadOffset.getX(first + columns - 1 - column)));
+  }
+}
+maximumAnteriorPelvicPadMeters /= sceneUnitsPerMeter;
+assert.ok(maximumAnteriorPelvicPadMeters >= 0.007 && maximumAnteriorPelvicPadMeters <= 0.011,
+  'central anterior pelvic volume is outside its 7-11 mm design band: ' + maximumAnteriorPelvicPadMeters);
+assert.ok(maximumAnteriorPelvicPadAsymmetry < 1e-6,
+  'central anterior pelvic volume must remain bilaterally symmetric: ' + maximumAnteriorPelvicPadAsymmetry);
+for (let row = 0; row < sectionFrontArc.length; row++) {
+  if (sectionFrontArc[row] <= 0.12) continue;
+  for (let column = 0; column < columns; column++) {
+    assert.ok(Math.abs(anteriorPelvicPadOffset.getX(row * columns + column)) < 1e-8,
+      'anterior pelvic mound leaked onto posterior row ' + row);
   }
 }
 console.log('medial-fold-profile', JSON.stringify({
@@ -391,6 +421,7 @@ const offsetAttributes = [
   'frontCenterCarryOffset',
   'rearPelvicOffset',
   'anteriorGroinOffset',
+  'anteriorPelvicPadOffset',
   'perinealPlateauOffset'
 ];
 

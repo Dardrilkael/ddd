@@ -64,20 +64,6 @@ const legMetrics = body.legMeshes.map((mesh, index) => {
   return metrics;
 });
 
-const anteriorPelvicPadMetrics = body.legMeshes.map((mesh, index) => {
-  const pad = mesh.geometry.getAttribute('anteriorPelvicPadOffset');
-  assert.ok(pad && pad.count === mesh.geometry.getAttribute('position').count,
-    'Leg ' + index + ' is missing its integrated anterior pelvic form diagnostic');
-  const peakMeters = Math.max(...pad.array) / SCENE_UNITS_PER_METER;
-  assert.ok(peakMeters >= 0.008 && peakMeters <= 0.011,
-    'Leg ' + index + ' anterior pelvic mound is outside its 8-11 mm design band: ' + peakMeters);
-  assert.ok(pad.array.every(value => value >= -1e-8),
-    'Leg ' + index + ' anterior pelvic form contains a negative displacement');
-  return peakMeters;
-});
-assert.ok(Math.abs(anteriorPelvicPadMetrics[0] - anteriorPelvicPadMetrics[1]) < 1e-4,
-  'Anterior pelvic volume is not bilaterally symmetric: ' + JSON.stringify(anteriorPelvicPadMetrics));
-
 const footMetrics = body.footMeshes.map((mesh, index) => {
   const metrics = checkGeometry(mesh, 'Foot ' + index);
   assert.equal(metrics.vertices, 13778);
@@ -96,9 +82,7 @@ const waistMetrics = checkGeometry(
 );
 
 // --- Regressions -----------------------------------------------------------
-// The leg-skin digests intentionally change when the pelvic form is reshaped.
-// Preserve exact source digests for the provided foot assets, which are untouched.
-const EXPECTED_FOOT_DIGESTS = ['f7e82a4122b2abb3', '0c3ba2825ead4bd4'];
+const EXPECTED_SOURCE_DIGESTS = ['3b2694267b3b86b0','f7e82a4122b2abb3','86f809d23b86d434','0c3ba2825ead4bd4','5d838daf59a4e7ba','7c874e070cccf8f8','34c914c1e4962cf4'];
 // Ankles and feet once flared into wide cones, and the thighs had notches.
 for (const mesh of body.legMeshes) {
   const side = mesh.geometry.userData.bodySurface.side;
@@ -127,7 +111,10 @@ for (const mesh of body.legMeshes) {
 {
   const digest = mesh => createHash('sha256').update(Buffer.from(Int32Array.from(
     mesh.geometry.getAttribute('position').array, v => Math.round(v * 1e4)).buffer)).digest('hex').slice(0, 16);
-  assert.deepEqual(body.footMeshes.map(digest), EXPECTED_FOOT_DIGESTS);
+  assert.deepEqual(
+    body.meshes.filter(mesh => mesh !== body.bridgeMesh).map(digest),
+    EXPECTED_SOURCE_DIGESTS
+  );
 }
 
 // The strip between the legs must meet both open leg edges along its full length.
