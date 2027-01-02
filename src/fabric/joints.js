@@ -21,6 +21,7 @@ const PARTS = [['Shoulder', 'shoulder', 0, 90], ['ShoulderSwing', 'shoulder swin
   ['ShoulderReach', 'inward reach / plane angle', -65, 105],
   ['ShoulderRotation', 'external/internal rotation', -55, 79],
   ['Elbow', 'elbow', 0, 130], ['Hip', 'hip', -25, 80],
+  ['HipSide', 'leg out to side', -5, 45],
   ['Knee', 'knee', 0, 120], ['Ankle', 'ankle', -30, 30]];
 export const JOINTS = ['left', 'right'].flatMap(side => PARTS.map(([Part, label, min, max]) =>
   ({name: side + Part, label: (side === 'left' ? 'Left ' : 'Right ') + label, min, max})))
@@ -866,9 +867,11 @@ export function createJoints({THREE, bodyGroup, meshes: sources, garments = [], 
         const hinge = useShapes ? X.clone().applyQuaternion(liftRotation) : X;
         setBone(fore, upper, elbowCentre, about(hinge, bend));
       }
-      setBone(thigh, pelvis, l.hip, about(X, a('Hip') + pose.lean * r));
+      // Positive moves either leg away from the middle.
+      const out = l.side * a('HipSide');
+      setBone(thigh, pelvis, l.hip, about(Y, -out).multiply(about(X, a('Hip') + pose.lean * r)));
       setBone(shin, thigh, l.knee, about(X, -a('Knee')));
-      setBone(foot, shin, l.ankle, about(X, a('Ankle')));
+      setBone(foot, shin, l.ankle, about(Y, out).multiply(about(X, a('Ankle'))));
     }
     // Raise or lower the whole body so that the lowest sole touches the floor.
     let lowest = Infinity;
